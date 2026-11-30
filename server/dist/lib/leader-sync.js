@@ -174,7 +174,7 @@ async function checkAndMoveCandidateToDaera2(candidateId) {
         return;
     try {
         // 1. Fetch candidate with broker and leader details
-        const [cands] = await db_1.pool.query(`SELECT c.id, c.brokerId, c.facePhotoUrl, c.fullBodyPhotoUrl, c.Youtube_URL, c.quickVideoUrl, c.agency, c.passportNumber,
+        const [cands] = await db_1.pool.query(`SELECT c.id, c.brokerId, c.job, c.facePhotoUrl, c.fullBodyPhotoUrl, c.Youtube_URL, c.quickVideoUrl, c.agency, c.passportNumber,
               b.name as brokerName, b.leaderId, b.isLocked,
               l.name as leaderName
        FROM Candidate c
@@ -231,21 +231,34 @@ async function checkAndMoveCandidateToDaera2(candidateId) {
                 }
             }
         }
-        // 2. Ensure GeneratedCV record exists for this candidate under their own agency
+        // 2. Ensure GeneratedCV record exists for non-Calling candidates under their assigned agency
+        const isCallingCandidate = brokerName.trim().toUpperCase() === 'CALLING' ||
+            (cand.job || '').trim().toUpperCase() === 'CALLING';
         try {
             const [existingCvs] = await db_1.pool.query('SELECT id, templateId FROM GeneratedCV WHERE candidateId = ? LIMIT 1', [candidateId]);
+            if (isCallingCandidate) {
+                // Never overwrite a Calling candidate's company agency or selected CV template
+                if (existingCvs && existingCvs.length > 0) {
+                    await db_1.pool.query('UPDATE GeneratedCV SET facePhotoUrl = COALESCE(?, facePhotoUrl), fullBodyPhotoUrl = COALESCE(?, fullBodyPhotoUrl), updatedAt = NOW(3) WHERE candidateId = ?', [cand.facePhotoUrl || null, cand.fullBodyPhotoUrl || null, candidateId]);
+                }
+                return;
+            }
             const validTemplates = ['ussus', 'al-shablan', 'alm', 'almala', 'ka7', 'ku2', 'ma', 'ra', 'vision'];
-            let targetAgency = cand.agency;
-            if (!targetAgency || !validTemplates.includes(targetAgency.toLowerCase())) {
-                const [qr] = await db_1.pool.query('SELECT office, agency FROM QuickRegistration WHERE promotedCandidateId = ? OR UPPER(TRIM(passportNumber)) = UPPER(TRIM(?)) LIMIT 1', [candidateId, cand.passportNumber || '']);
+            const normalizeTmpl = (val) => {
+                if (typeof val !== 'string')
+                    return null;
+                const clean = val.replace(/^tmpl-/i, '').trim().toLowerCase();
+                return validTemplates.includes(clean) ? clean : null;
+            };
+            let targetAgency = normalizeTmpl(existingCvs?.[0]?.templateId) ||
+                normalizeTmpl(cand.agency);
+            if (!targetAgency) {
+                const [qr] = await db_1.pool.query('SELECT agency FROM QuickRegistration WHERE promotedCandidateId = ? OR UPPER(TRIM(passportNumber)) = UPPER(TRIM(?)) LIMIT 1', [candidateId, cand.passportNumber || '']);
                 if (qr && qr.length > 0) {
-                    const qrOffice = qr[0].office || qr[0].agency;
-                    if (qrOffice && validTemplates.includes(qrOffice.toLowerCase())) {
-                        targetAgency = qrOffice.toLowerCase();
-                    }
+                    targetAgency = normalizeTmpl(qr[0].agency);
                 }
             }
-            const finalAgency = (targetAgency && validTemplates.includes(targetAgency.toLowerCase())) ? targetAgency.toLowerCase() : 'alm';
+            const finalAgency = targetAgency || 'alm';
             if (!existingCvs || existingCvs.length === 0) {
                 const newCvId = 'cv' + (0, db_1.generateId)().slice(0, 23);
                 await db_1.pool.query('INSERT INTO GeneratedCV (id, candidateId, templateId, facePhotoUrl, fullBodyPhotoUrl, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, NOW(3), NOW(3))', [newCvId, candidateId, finalAgency, cand.facePhotoUrl || null, cand.fullBodyPhotoUrl || null]);

@@ -21,6 +21,14 @@ import { checkAndMoveCandidateToDaera2, ensureBrokerInDaera1, ensureBrokerInDaer
 
 const router = Router();
 
+const VALID_AGENCY_TEMPLATES = ['ussus', 'al-shablan', 'alm', 'almala', 'ka7', 'ku2', 'ma', 'ra', 'vision'] as const;
+
+const normalizeTemplateId = (val: unknown): string | null => {
+  if (typeof val !== 'string') return null;
+  const clean = val.replace(/^tmpl-/i, '').trim().toLowerCase();
+  return VALID_AGENCY_TEMPLATES.includes(clean as any) ? clean : null;
+};
+
 function formatDbError(error: any): string {
   if (!error) return 'Unknown error';
   return error.message || String(error);
@@ -488,8 +496,14 @@ router.post('/', async (req: Request, res: Response) => {
       }
     } catch (err) {}
 
+    const isCallingCandidate = Boolean(
+      userRole === 'calling' ||
+      body.personalInfo?.brokerId === 'calling-broker' ||
+      body.isCalling
+    );
+
     let finalBrokerId = body.personalInfo?.brokerId;
-    if (userRole === 'calling' || body.personalInfo?.brokerId === 'calling-broker' || body.isCalling) {
+    if (isCallingCandidate) {
       try {
         const [callingBrokers]: any = await pool.query("SELECT id FROM Broker WHERE name = 'Calling' LIMIT 1");
         if (callingBrokers && callingBrokers.length > 0) {
@@ -515,25 +529,55 @@ router.post('/', async (req: Request, res: Response) => {
       }
     }
 
-    // Resolve agency for candidate (check body.agency, body.office, or quick registration)
-    let resolvedAgency = body.agency || body.office;
-    if (!resolvedAgency || resolvedAgency === 'daera') {
-      try {
-        if (body.quickRegistrationId) {
-          const [qr]: any = await pool.query('SELECT office, agency FROM QuickRegistration WHERE id = ? LIMIT 1', [body.quickRegistrationId]);
-          if (qr && qr.length > 0) {
-            resolvedAgency = qr[0].office || qr[0].agency;
+    // Resolve CV template (`office` / `templateId` / `agency`) and `Candidate.agency`.
+    // For Calling candidates, `body.office` holds the chosen CV agency/template while
+    // `body.agency` holds the selected company agency ('daera' | 'coolstaff' | 'boss').
+    let finalTemplateId: string | null = null;
+    let candidateAgency = 'daera';
+
+    if (isCallingCandidate) {
+      finalTemplateId =
+        normalizeTemplateId(body.office) ||
+        normalizeTemplateId(body.templateId) ||
+        normalizeTemplateId(body.agency);
+
+      const rawAgency = typeof body.agency === 'string' ? body.agency.trim().toLowerCase() : '';
+      if (rawAgency) {
+        candidateAgency = rawAgency;
+      } else if (finalTemplateId) {
+        candidateAgency = finalTemplateId;
+      }
+    } else {
+      let resolvedAgency =
+        normalizeTemplateId(body.office) ||
+        normalizeTemplateId(body.templateId) ||
+        normalizeTemplateId(body.agency);
+
+      if (!resolvedAgency) {
+        try {
+          if (body.quickRegistrationId) {
+            const [qr]: any = await pool.query(
+              'SELECT agency FROM QuickRegistration WHERE id = ? LIMIT 1',
+              [body.quickRegistrationId]
+            );
+            if (qr && qr.length > 0) {
+              resolvedAgency = normalizeTemplateId(qr[0].agency);
+            }
+          } else if (body.passportData?.passportNumber) {
+            const [qr]: any = await pool.query(
+              'SELECT agency FROM QuickRegistration WHERE UPPER(TRIM(passportNumber)) = UPPER(TRIM(?)) LIMIT 1',
+              [body.passportData.passportNumber]
+            );
+            if (qr && qr.length > 0) {
+              resolvedAgency = normalizeTemplateId(qr[0].agency);
+            }
           }
-        } else if (body.passportData?.passportNumber) {
-          const [qr]: any = await pool.query('SELECT office, agency FROM QuickRegistration WHERE UPPER(TRIM(passportNumber)) = UPPER(TRIM(?)) LIMIT 1', [body.passportData.passportNumber]);
-          if (qr && qr.length > 0) {
-            resolvedAgency = qr[0].office || qr[0].agency;
-          }
-        }
-      } catch (_) {}
+        } catch (_) {}
+      }
+
+      finalTemplateId = resolvedAgency || 'alm';
+      candidateAgency = finalTemplateId;
     }
-    const validAgencyTemplates = ['ussus', 'al-shablan', 'alm', 'almala', 'ka7', 'ku2', 'ma', 'ra', 'vision'];
-    const finalAgency = (resolvedAgency && validAgencyTemplates.includes(resolvedAgency.toLowerCase())) ? resolvedAgency.toLowerCase() : 'alm';
 
     const candidateId = generateId();
 
@@ -589,7 +633,7 @@ router.post('/', async (req: Request, res: Response) => {
       laborID: laborIdVal || null,
       status: body.status || 'pending',
       salary: body.personalInfo?.salary || '1000SR',
-      agency: finalAgency,
+      agency: candidateAgency,
       brokerId: finalBrokerId || null,
       registeredById: registeredById || null,
       allowVideo: body.allowVideo ?? false,
@@ -599,18 +643,20 @@ router.post('/', async (req: Request, res: Response) => {
 
     await db.insert(candidateTable).values(candidateValues);
 
-    // Ensure candidate has initial GeneratedCV record under their agency
-    try {
-      const cvId = 'cv' + generateId().slice(0, 23);
-      await pool.query(
-        'INSERT INTO GeneratedCV (id, candidateId, templateId, facePhotoUrl, fullBodyPhotoUrl, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, NOW(3), NOW(3))',
-        [cvId, candidateId, finalAgency, facePhotoUrl || null, fullBodyPhotoUrl || null]
-      );
-    } catch (cvErr) {
-      console.warn('[AUTO-CV] Failed to create initial GeneratedCV:', cvErr);
+    // Ensure candidate has initial GeneratedCV record under their selected office/template
+    if (finalTemplateId) {
+      try {
+        const cvId = 'cv' + generateId().slice(0, 23);
+        await pool.query(
+          'INSERT INTO GeneratedCV (id, candidateId, templateId, facePhotoUrl, fullBodyPhotoUrl, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, NOW(3), NOW(3))',
+          [cvId, candidateId, finalTemplateId, facePhotoUrl || null, fullBodyPhotoUrl || null]
+        );
+      } catch (cvErr) {
+        console.warn('[AUTO-CV] Failed to create initial GeneratedCV:', cvErr);
+      }
     }
 
-    if (userRole === 'calling' || body.personalInfo?.brokerId === 'calling-broker' || body.isCalling) {
+    if (isCallingCandidate) {
       const deadline = new Date();
       deadline.setDate(deadline.getDate() + 30);
       await db.update(candidateTable).set({ cvDeadline: deadline }).where(eq(candidateTable.id, candidateId));
@@ -648,10 +694,12 @@ router.post('/', async (req: Request, res: Response) => {
     }
 
     // Check if candidate has both image & video to move to DAERA OFFICE 2
-    try {
-      await checkAndMoveCandidateToDaera2(candidateId);
-    } catch (moveErr) {
-      console.warn('Failed to check and move candidate to DAERA OFFICE 2 on create:', moveErr);
+    if (!isCallingCandidate) {
+      try {
+        await checkAndMoveCandidateToDaera2(candidateId);
+      } catch (moveErr) {
+        console.warn('Failed to check and move candidate to DAERA OFFICE 2 on create:', moveErr);
+      }
     }
 
     const [createdCand]: any = await pool.query('SELECT * FROM `Candidate` WHERE `id` = ? LIMIT 1', [candidateId]);
@@ -930,7 +978,7 @@ router.put('/:id', async (req: Request, res: Response) => {
     ]);
 
     const [existingRows]: any = await pool.query(
-      'SELECT passportNumber, visaDate, registeredById, Youtube_URL, quickVideoUrl, facePhotoUrl, fullBodyPhotoUrl FROM Candidate WHERE id = ? LIMIT 1',
+      'SELECT passportNumber, visaDate, registeredById, Youtube_URL, quickVideoUrl, facePhotoUrl, fullBodyPhotoUrl, agency FROM Candidate WHERE id = ? LIMIT 1',
       [id]
     );
     const existingCandidate = existingRows?.[0];
@@ -985,7 +1033,7 @@ router.put('/:id', async (req: Request, res: Response) => {
       status: body.status,
       isRequested: body.isRequested,
       visaSelected: body.visaSelected,
-      agency: body.agency || 'daera',
+      agency: body.agency || existingCandidate?.agency || 'daera',
       salary: body.personalInfo?.salary || '1000SR',
       allowVideo: videoUrl ? true : (body.allowVideo ?? false),
       visaDate: visaDateVal,
@@ -1118,11 +1166,11 @@ router.patch('/bulk-cv-downloaded', async (req: Request, res: Response) => {
         try {
           const existingCVs = await db.select().from(generatedCvTable).where(eq(generatedCvTable.candidateId, id));
           if (existingCVs.length === 0) {
-            const [cands]: any = await pool.query('SELECT facePhotoUrl, fullBodyPhotoUrl FROM Candidate WHERE id = ? LIMIT 1', [id]);
+            const [cands]: any = await pool.query('SELECT facePhotoUrl, fullBodyPhotoUrl, agency FROM Candidate WHERE id = ? LIMIT 1', [id]);
             if (cands && cands.length > 0) {
               await db.insert(generatedCvTable).values({
                 candidateId: id,
-                templateId: 'alm',
+                templateId: normalizeTemplateId(cands[0].agency) || 'alm',
                 facePhotoUrl: cands[0].facePhotoUrl || '',
                 fullBodyPhotoUrl: cands[0].fullBodyPhotoUrl || ''
               });
@@ -1298,11 +1346,11 @@ router.patch('/:id', async (req: Request, res: Response) => {
     if (cvDownloadedVal === true) {
       const existingCVs = await db.select().from(generatedCvTable).where(eq(generatedCvTable.candidateId, id));
       if (existingCVs.length === 0) {
-        const [cands]: any = await pool.query('SELECT facePhotoUrl, fullBodyPhotoUrl FROM Candidate WHERE id = ? LIMIT 1', [id]);
+        const [cands]: any = await pool.query('SELECT facePhotoUrl, fullBodyPhotoUrl, agency FROM Candidate WHERE id = ? LIMIT 1', [id]);
         if (cands && cands.length > 0) {
           await db.insert(generatedCvTable).values({
             candidateId: id,
-            templateId: 'alm',
+            templateId: normalizeTemplateId(cands[0].agency) || 'alm',
             facePhotoUrl: cands[0].facePhotoUrl || '',
             fullBodyPhotoUrl: cands[0].fullBodyPhotoUrl || ''
           });

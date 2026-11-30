@@ -245,11 +245,11 @@ export async function buildGeneratedCvsList(): Promise<any[]> {
           let tId = (cand.agency && validAgencyTemplates.includes(cand.agency.toLowerCase())) ? cand.agency.toLowerCase() : null;
           if (!tId) {
             const [qr]: any = await pool.query(
-              'SELECT office, agency FROM QuickRegistration WHERE promotedCandidateId = ? OR UPPER(TRIM(passportNumber)) = UPPER(TRIM(?)) LIMIT 1',
+              'SELECT agency FROM QuickRegistration WHERE promotedCandidateId = ? OR UPPER(TRIM(passportNumber)) = UPPER(TRIM(?)) LIMIT 1',
               [cand.id, pNum]
             ).catch(() => [[]]);
             if (qr && qr.length > 0) {
-              const qrOff = qr[0].office || qr[0].agency;
+              const qrOff = qr[0].agency;
               if (qrOff && validAgencyTemplates.includes(qrOff.toLowerCase())) {
                 tId = qrOff.toLowerCase();
               }

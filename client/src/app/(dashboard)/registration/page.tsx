@@ -93,6 +93,7 @@ function RegistrationContent() {
   const [allowVideo, setAllowVideo] = useState(false);
   const [quickRegistrationId, setQuickRegistrationId] = useState<string | null>(null);
   const [quickRegData, setQuickRegData] = useState<any | null>(null);
+  const [candidateAgency, setCandidateAgency] = useState<string>('');
 
   // Musaned drag & drop
   const [isDragOver, setIsDragOver] = useState(false);
@@ -238,6 +239,7 @@ function RegistrationContent() {
 
       setPassportImage(quickRegistration.passportImageUrl || null);
       setVideoUrl(quickRegistration.videoUrl || '');
+      if (quickRegistration.agency) setCandidateAgency(quickRegistration.agency);
       setProcessingComplete(true);
       setMusanedSuccess(true);
       setStep(2); // Go straight to filling personal info
@@ -286,6 +288,7 @@ function RegistrationContent() {
         if (c && isMounted) {
           setPassportData(c.passportData || emptyPassportData);
           setPersonalInfo({ ...(c.personalInfo || emptyPersonalInfo), laborID: c.laborID || c.personalInfo?.laborID || '' });
+          if (c.agency) setCandidateAgency(c.agency);
           setPassportImage(c.passportImageUrl || null);
           setFacePhoto(c.facePhotoUrl || null);
           setFullBodyPhoto(c.fullBodyPhotoUrl || null);
@@ -304,6 +307,7 @@ function RegistrationContent() {
         if (c) {
           setPassportData(c.passportData);
           setPersonalInfo({ ...(c.personalInfo || emptyPersonalInfo), laborID: c.laborID || c.personalInfo?.laborID || '' });
+          if (c.agency) setCandidateAgency(c.agency);
           setPassportImage(c.passportImageUrl || null);
           setFacePhoto(c.facePhotoUrl || null);
           setFullBodyPhoto(c.fullBodyPhotoUrl || null);
@@ -330,6 +334,7 @@ function RegistrationContent() {
         
         setQuickRegistrationId(quickRegId);
         setQuickRegData(data);
+        if (data.agency) setCandidateAgency(data.agency);
         
         setPassportData({
           passportNumber: data.passportNumber || '',
@@ -452,6 +457,7 @@ function RegistrationContent() {
             quickReg = await quickRes.json();
             setQuickRegistrationId(quickReg.id);
             setQuickRegData(quickReg);
+            if (quickReg.agency) setCandidateAgency(quickReg.agency);
             if (quickReg.passportImageUrl) {
               setPassportImage(quickReg.passportImageUrl);
             }
@@ -560,6 +566,7 @@ function RegistrationContent() {
             quickReg = await quickRes.json();
             setQuickRegistrationId(quickReg.id);
             setQuickRegData(quickReg);
+            if (quickReg.agency) setCandidateAgency(quickReg.agency);
             if (quickReg.passportImageUrl) {
               setPassportImage(quickReg.passportImageUrl);
             }
@@ -762,7 +769,7 @@ function RegistrationContent() {
           visaSelected: isEditMode ? (candidates.find(c => c.id === editId)?.visaSelected || false) : false,
           registeredById: session?.user?.id || null,
           quickRegistrationId: quickRegistrationId || null,
-          agency: (personalInfo as any).agency || quickRegData?.agency || quickRegData?.office || 'alm',
+          agency: (personalInfo as any).agency || candidateAgency || quickRegData?.agency || quickRegData?.office || (isEditMode ? candidates.find(c => c.id === editId)?.agency : undefined) || 'alm',
         }),
       });
 
@@ -811,7 +818,7 @@ function RegistrationContent() {
             <Button variant="outline" onClick={() => {
               setSubmitted(false); setStep(1); setPassportImage(null); setFacePhoto(null); setFullBodyPhoto(null);
               setProcessingComplete(false); setPassportData(emptyPassportData);
-              setPersonalInfo(emptyPersonalInfo); setMusanedSuccess(false);
+              setPersonalInfo(emptyPersonalInfo); setCandidateAgency(''); setMusanedSuccess(false);
               setImportMethod('musaned'); setVideoUrl(''); setAllowVideo(false);
             }}>
               Add Another Candidate

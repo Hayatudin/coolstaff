@@ -2,6 +2,7 @@
 
 import React, { useState, useCallback, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/auth-client';
 import { getApiBaseUrl } from '@/lib/utils';
@@ -74,6 +75,7 @@ const preprocessImageForOcr = (dataUrl: string): Promise<string> => {
 
 export default function QuickRegistrationPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { data: session } = useSession();
   const isCalling = (session?.user as any)?.role === 'calling';
 
@@ -437,8 +439,11 @@ export default function QuickRegistrationPage() {
 
       const data = await response.json();
       if (isCalling) {
+        queryClient.invalidateQueries({ queryKey: ['candidates'] });
+        window.dispatchEvent(new Event('app-refresh'));
         router.push(`/candidates/${data.id}`);
       } else {
+        queryClient.invalidateQueries({ queryKey: ['quick-registrations'] });
         router.push(`/quick-registration/preview/${data.id}`);
       }
     } catch (err: any) {
