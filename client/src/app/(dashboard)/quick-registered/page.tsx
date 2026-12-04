@@ -346,6 +346,22 @@ export default function QuickRegisteredPage() {
     router.push('/registration');
   };
 
+  // Super-admin shortcut: skip Musaned CV upload and open Personal Info pre-filled from Quick Registration
+  const handleDirectVerify = (reg: QuickReg) => {
+    if (!isSuperAdmin) return;
+    try {
+      const promoData = {
+        extractedData: {},
+        quickRegistration: reg,
+        directVerify: true,
+      };
+      sessionStorage.setItem('pending_registration_promotion', JSON.stringify(promoData));
+    } catch {
+      // Ignore storage quota errors; URL quick_reg_id loads full data from API
+    }
+    router.push(`/registration?quick_reg_id=${encodeURIComponent(reg.id)}`);
+  };
+
   // Promote: push documents from QR to Candidate
   const handlePromote = async () => {
     if (!verifyTarget) return;
@@ -734,6 +750,18 @@ export default function QuickRegisteredPage() {
 
                                 {r.verificationStatus !== 'promoted' && canVerify && (
                                   <>
+                                    {isSuperAdmin && (
+                                      <button
+                                        onClick={() => {
+                                          setActiveDropdownId(null);
+                                          handleDirectVerify(r);
+                                        }}
+                                        className="w-full px-4 py-2.5 text-sm text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50 transition-colors flex items-center gap-2 font-semibold"
+                                      >
+                                        <CheckCircle2 size={14} className="text-emerald-600" /> Verify now
+                                      </button>
+                                    )}
+
                                     <button
                                       onClick={() => {
                                         setActiveDropdownId(null);

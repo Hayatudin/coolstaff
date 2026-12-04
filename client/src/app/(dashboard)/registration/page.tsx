@@ -4,6 +4,7 @@ import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { PassportData, CandidatePersonalInfo, RegistrationStep, Broker } from '@/types';
 import { cn, compressImage, getApiBaseUrl } from '@/lib/utils';
+import { resolveCandidateNationality } from '@/lib/cvHelpers';
 import { api } from '@/lib/api';
 import StepIndicator from '@/components/registration/StepIndicator';
 import PassportUploader from '@/components/registration/PassportUploader';
@@ -67,6 +68,92 @@ const emptyPersonalInfo: CandidatePersonalInfo = {
   additionalPhones: [], brokerId: '', salary: '1000SR',
 };
 
+const convertDateStr = (dateStr?: string | null): string => {
+  if (!dateStr) return '';
+  if (dateStr.includes('T')) return dateStr.split('T')[0];
+  const separator = dateStr.includes('/') ? '/' : dateStr.includes('-') ? '-' : null;
+  if (separator) {
+    const parts = dateStr.split(separator);
+    if (parts.length === 3) {
+      if (parts[0].length === 4) {
+        return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
+      } else if (parts[2].length === 4) {
+        return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+      }
+    }
+  }
+  return dateStr;
+};
+
+const mapReligionValue = (r?: string | null): string => {
+  if (!r) return '';
+  const upper = r.toUpperCase();
+  if (upper.includes('NON-MUSLIM') || upper.includes('NON MUSLIM')) return 'Non muslim';
+  if (upper.includes('MUSLIM') || upper.includes('ISLAM')) return 'Muslim';
+  if (upper.includes('ORTHODOX')) return 'Orthodox Christian';
+  if (upper.includes('PROTESTANT')) return 'Protestant';
+  if (upper.includes('CATHOLIC')) return 'Catholic';
+  if (upper.includes('CHRISTIAN')) return 'Orthodox Christian';
+  return r;
+};
+
+const normalizeGenderValue = (g?: string | null): string => {
+  if (!g) return '';
+  const upper = g.trim().toUpperCase();
+  if (upper === 'FEMALE' || upper === 'F') return 'Female';
+  if (upper === 'MALE' || upper === 'M') return 'Male';
+  return g.trim();
+};
+
+const normalizeMaritalStatusValue = (m?: string | null): string => {
+  if (!m) return '';
+  const upper = m.trim().toUpperCase();
+  if (upper === 'SINGLE') return 'Single';
+  if (upper === 'MARRIED') return 'Married';
+  return m.trim();
+};
+
+const parseLanguageList = (raw: any): string[] => {
+  if (!raw) return [];
+  if (Array.isArray(raw)) {
+    return raw.map((s) => String(s).trim().toUpperCase()).filter(Boolean);
+  }
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.map((s) => String(s).trim().toUpperCase()).filter(Boolean);
+      }
+    } catch (_) {}
+    return raw
+      .split(/[,&\/;]|\band\b/gi)
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+  }
+  return [];
+};
+
+const parseWorkExperienceList = (raw: any) => {
+  if (!raw) return [];
+  let list = raw;
+  if (typeof raw === 'string') {
+    try {
+      list = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(list)) return [];
+  return list.map((item: any) => ({
+    experienceStatus: item?.experienceStatus || (item?.country ? 'Have experience' : 'New'),
+    country: item?.country ? String(item.country).trim().toUpperCase() : '',
+    yearsOfExperience:
+      item?.yearsOfExperience !== undefined && item?.yearsOfExperience !== null
+        ? String(item.yearsOfExperience)
+        : '',
+  }));
+};
+
 function RegistrationContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -102,9 +189,11 @@ function RegistrationContent() {
   const [candidateExists, setCandidateExists] = useState(false);
   const musanedFileRef = React.useRef<HTMLInputElement>(null);
 
-  const { data: session } = authClient.useSession();
+  const { data: session, isPending: isSessionPending } = authClient.useSession();
   const { candidates } = useCandidates();
   const queryClient = useQueryClient();
+  const quickRegId = searchParams.get('quick_reg_id');
+  const initializedPromoRef = useRef<string | null>(null);
 
   useEffect(() => {
     async function fetchBrokers() {
@@ -117,115 +206,75 @@ function RegistrationContent() {
     fetchBrokers();
   }, []);
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const storedPromo = sessionStorage.getItem('pending_registration_promotion');
-    if (!storedPromo) return;
-
-    try {
-      const { extractedData, quickRegistration } = JSON.parse(storedPromo);
-      console.log('[DEBUG] Loading pending quick registration promotion from session:', { extractedData, quickRegistration });
-
+  const applyQuickRegistrationPromotion = useCallback(
+    (quickRegistration: any, extractedData: any = {}, options?: { isDirectVerify?: boolean }) => {
+      const isDirectVerify = Boolean(options?.isDirectVerify);
       setQuickRegistrationId(quickRegistration.id);
       setQuickRegData(quickRegistration);
 
-      const convertDate = (dateStr?: string): string => {
-        if (!dateStr) return '';
-        if (dateStr.includes('T')) {
-          return dateStr.split('T')[0];
-        }
-        const separator = dateStr.includes('/') ? '/' : dateStr.includes('-') ? '-' : null;
-        if (separator) {
-          const parts = dateStr.split(separator);
-          if (parts.length === 3) {
-            if (parts[0].length === 4) {
-              return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
-            } else if (parts[2].length === 4) {
-              return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
-            }
-          }
-        }
-        return dateStr;
-      };
-
-      const extractedPlaceOfBirth = extractedData.placeOfBirth || extractedData.city || '';
-      const extractedIssuingCountry = extractedData.placeOfIssue || extractedData.issuingCountry || '';
+      const extractedPlaceOfBirth = extractedData?.placeOfBirth || extractedData?.city || '';
+      const extractedIssuingCountry = extractedData?.placeOfIssue || extractedData?.issuingCountry || '';
 
       setPassportData({
-        passportNumber: extractedData.passportNumber || quickRegistration.passportNumber || '',
-        surname: (extractedData.surname || quickRegistration.surname || '').toUpperCase(),
-        givenNames: (extractedData.givenNames || quickRegistration.givenNames || '').toUpperCase(),
-        dateOfBirth: convertDate(extractedData.dateOfBirth) || convertDate(quickRegistration.dateOfBirth) || '',
-        gender: extractedData.gender || quickRegistration.gender || '',
-        nationality: extractedData.nationality || quickRegistration.nationality || '',
+        passportNumber: extractedData?.passportNumber || quickRegistration.passportNumber || '',
+        surname: (extractedData?.surname || quickRegistration.surname || '').toUpperCase(),
+        givenNames: (extractedData?.givenNames || quickRegistration.givenNames || '').toUpperCase(),
+        dateOfBirth: convertDateStr(extractedData?.dateOfBirth) || convertDateStr(quickRegistration.dateOfBirth) || '',
+        gender: normalizeGenderValue(extractedData?.gender) || normalizeGenderValue(quickRegistration.gender) || '',
+        nationality: extractedData?.nationality || quickRegistration.nationality || '',
         issuingCountry: extractedIssuingCountry || quickRegistration.issuingCountry || '',
-        dateOfIssue: convertDate(extractedData.dateOfIssue) || '',
-        dateOfExpiry: convertDate(extractedData.dateOfExpiry) || convertDate(quickRegistration.dateOfExpiry) || '',
+        dateOfIssue: convertDateStr(extractedData?.dateOfIssue) || '',
+        dateOfExpiry: convertDateStr(extractedData?.dateOfExpiry) || convertDateStr(quickRegistration.dateOfExpiry) || '',
         placeOfBirth: extractedPlaceOfBirth || quickRegistration.placeOfBirth || '',
       });
 
-      const mapReligion = (r?: string): string => {
-        if (!r) return '';
-        const upper = r.toUpperCase();
-        if (upper.includes('NON-MUSLIM') || upper.includes('NON MUSLIM')) return 'Non muslim';
-        if (upper.includes('MUSLIM') || upper.includes('ISLAM')) return 'Muslim';
-        if (upper.includes('ORTHODOX')) return 'Orthodox Christian';
-        if (upper.includes('PROTESTANT')) return 'Protestant';
-        if (upper.includes('CATHOLIC')) return 'Catholic';
-        if (upper.includes('CHRISTIAN')) return 'Orthodox Christian';
-        return r;
-      };
+      const cvLangs = parseLanguageList(extractedData?.languages);
+      const quickLangs = parseLanguageList(quickRegistration.languages);
+      const mergedLanguages = cvLangs.length > 0 ? cvLangs : quickLangs;
 
-        const promoWorkExp = (() => {
-          if (extractedData.workExperience && Array.isArray(extractedData.workExperience) && extractedData.workExperience.length > 0) {
-            return extractedData.workExperience;
-          }
-          const rawRegExp = quickRegistration.workExperience || quickRegistration.jobExperience || quickRegistration.personalInfo?.workExperience;
-          if (rawRegExp) {
-            try {
-              const parsed = typeof rawRegExp === 'string' ? JSON.parse(rawRegExp) : rawRegExp;
-              if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-            } catch (e) {}
-          }
-          return emptyPersonalInfo.workExperience;
-        })();
+      const cvExp = parseWorkExperienceList(extractedData?.workExperience);
+      const quickExp = parseWorkExperienceList(
+        quickRegistration.workExperience || quickRegistration.jobExperience || quickRegistration.personalInfo?.workExperience
+      );
+      const promoWorkExp = cvExp.length > 0 ? cvExp : (quickExp.length > 0 ? quickExp : emptyPersonalInfo.workExperience);
+
+      const resolvedEducation = extractedData?.educationLevel || quickRegistration.educationLevel || '';
 
       setPersonalInfo(prev => ({
         ...prev,
-        idNumber: extractedData.passportNumber || quickRegistration.passportNumber || prev.idNumber,
-        job: extractedData.job ? extractedData.job.toUpperCase() : (quickRegistration.job ? quickRegistration.job.toUpperCase() : prev.job),
-        religion: mapReligion(extractedData.religion) || mapReligion(quickRegistration.religion) || prev.religion,
-        maritalStatus: extractedData.maritalStatus || quickRegistration.maritalStatus || prev.maritalStatus,
-        phone: extractedData.phone || prev.phone,
-        email: extractedData.email || prev.email,
-        educationLevel: extractedData.educationLevel || quickRegistration.educationLevel || prev.educationLevel,
-        numberOfChildren: extractedData.numberOfChildren
-          ? parseInt(extractedData.numberOfChildren)
-          : ((quickRegistration.numberOfChildren !== undefined && quickRegistration.numberOfChildren !== null)
-            ? quickRegistration.numberOfChildren
-            : prev.numberOfChildren),
-        height: extractedData.height || prev.height,
-        weight: extractedData.weight || prev.weight,
-        city: extractedData.city || prev.city,
-        address: extractedData.address || prev.address,
-        country: extractedData.nationality ? extractedData.nationality.toUpperCase() : (quickRegistration.nationality ? quickRegistration.nationality.toUpperCase() : prev.country),
-        languages: (() => {
-          const cvLangs = extractedData.languages
-            ? extractedData.languages.split(/[,&\/;]|\band\b/gi).map((s: string) => s.trim().toUpperCase()).filter(Boolean)
-            : [];
-          const quickLangs = quickRegistration && Array.isArray(quickRegistration.languages)
-            ? quickRegistration.languages.map((s: string) => s.toUpperCase())
-            : [];
-          if (cvLangs.length > 0) return cvLangs;
-          if (quickLangs.length > 0) return quickLangs;
-          return prev.languages;
-        })(),
-        skills: extractedData.skills ? extractedData.skills.split(/[,&\/;]|\band\b/gi).map((s: string) => s.trim().toUpperCase()).filter(Boolean) : prev.skills,
-        emergencyContactName: extractedData.emergencyContactName || prev.emergencyContactName,
-        emergencyContactRelation: extractedData.emergencyContactRelation || prev.emergencyContactRelation,
-        emergencyContactPhone: extractedData.emergencyContactPhone || prev.emergencyContactPhone,
-        emergencyContactAddress: extractedData.emergencyContactAddress || prev.emergencyContactAddress,
-        
+        idNumber: extractedData?.passportNumber || quickRegistration.passportNumber || prev.idNumber,
+        job: extractedData?.job
+          ? String(extractedData.job).toUpperCase()
+          : (quickRegistration.job ? String(quickRegistration.job).toUpperCase() : prev.job),
+        religion: mapReligionValue(extractedData?.religion) || mapReligionValue(quickRegistration.religion) || prev.religion,
+        maritalStatus:
+          normalizeMaritalStatusValue(extractedData?.maritalStatus) ||
+          normalizeMaritalStatusValue(quickRegistration.maritalStatus) ||
+          prev.maritalStatus,
+        phone: extractedData?.phone || prev.phone,
+        email: extractedData?.email || prev.email,
+        educationLevel: resolvedEducation ? String(resolvedEducation).toUpperCase() : prev.educationLevel,
+        numberOfChildren: extractedData?.numberOfChildren
+          ? parseInt(extractedData.numberOfChildren, 10)
+          : (quickRegistration.numberOfChildren !== undefined && quickRegistration.numberOfChildren !== null
+              ? Number(quickRegistration.numberOfChildren) || 0
+              : prev.numberOfChildren),
+        height: extractedData?.height || prev.height,
+        weight: extractedData?.weight || prev.weight,
+        city: extractedData?.city || prev.city,
+        address: extractedData?.address || prev.address,
+        country: extractedData?.nationality
+          ? String(extractedData.nationality).toUpperCase()
+          : (quickRegistration.nationality ? String(quickRegistration.nationality).toUpperCase() : prev.country),
+        languages: mergedLanguages.length > 0 ? mergedLanguages : prev.languages,
+        skills: extractedData?.skills
+          ? String(extractedData.skills).split(/[,&\/;]|\band\b/gi).map((s: string) => s.trim().toUpperCase()).filter(Boolean)
+          : prev.skills,
+        emergencyContactName: extractedData?.emergencyContactName || prev.emergencyContactName,
+        emergencyContactRelation: extractedData?.emergencyContactRelation || prev.emergencyContactRelation,
+        emergencyContactPhone: extractedData?.emergencyContactPhone || prev.emergencyContactPhone,
+        emergencyContactAddress: extractedData?.emergencyContactAddress || prev.emergencyContactAddress,
+
         // Broker and Quick Registration files:
         brokerId: quickRegistration.brokerId || quickRegistration.broker?.id || prev.brokerId,
         cocDocumentUrl: quickRegistration.cocDocumentUrl || '',
@@ -239,16 +288,87 @@ function RegistrationContent() {
 
       setPassportImage(quickRegistration.passportImageUrl || null);
       setVideoUrl(quickRegistration.videoUrl || '');
+      if (quickRegistration.allowVideo !== undefined) {
+        setAllowVideo(Boolean(quickRegistration.allowVideo));
+      }
       if (quickRegistration.agency) setCandidateAgency(quickRegistration.agency);
       setProcessingComplete(true);
-      setMusanedSuccess(true);
+      setMusanedSuccess(!isDirectVerify);
       setStep(2); // Go straight to filling personal info
-    } catch (err) {
-      console.error('Failed to parse pending promotion data from storage:', err);
-    } finally {
-      sessionStorage.removeItem('pending_registration_promotion');
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || isEditMode || isSessionPending) return;
+
+    const isSuperAdminUser = (session?.user as any)?.role === 'super_admin';
+    const storedPromo = sessionStorage.getItem('pending_registration_promotion');
+
+    if (storedPromo) {
+      try {
+        const { extractedData, quickRegistration, directVerify } = JSON.parse(storedPromo);
+
+        // Jumping Musaned CV via Verify now is strictly restricted to super_admin
+        if ((directVerify || quickRegId) && !isSuperAdminUser) {
+          sessionStorage.removeItem('pending_registration_promotion');
+          if (quickRegId) router.replace('/registration');
+          return;
+        }
+
+        if (quickRegistration?.id) {
+          sessionStorage.removeItem('pending_registration_promotion');
+          initializedPromoRef.current = quickRegistration.id;
+          applyQuickRegistrationPromotion(quickRegistration, extractedData || {}, {
+            isDirectVerify: Boolean(directVerify),
+          });
+          return;
+        }
+      } catch (err) {
+        console.error('Failed to parse pending promotion data from storage:', err);
+        sessionStorage.removeItem('pending_registration_promotion');
+      }
     }
-  }, []);
+
+    if (!quickRegId) return;
+
+    // Direct quick_reg_id entry without Musaned CV is strictly restricted to super_admin
+    if (!isSuperAdminUser) {
+      router.replace('/registration');
+      return;
+    }
+
+    if (initializedPromoRef.current === quickRegId) return;
+    initializedPromoRef.current = quickRegId;
+
+    let isMounted = true;
+    async function fetchQuickRegistration() {
+      try {
+        const res = await api(`/api/quick-registrations/${quickRegId}`);
+        if (!res.ok) throw new Error('Failed to fetch quick registration data');
+        const data = await res.json();
+        if (!isMounted) return;
+
+        if (data.verificationStatus === 'promoted' && data.promotedCandidateId) {
+          alert('This quick registration has already been verified and promoted to a candidate.');
+          router.replace(`/candidates/${data.promotedCandidateId}`);
+          return;
+        }
+
+        applyQuickRegistrationPromotion(data, {}, { isDirectVerify: true });
+      } catch (err) {
+        console.error(err);
+        if (isMounted) {
+          alert('Failed to load Quick Registration candidate.');
+        }
+      }
+    }
+    fetchQuickRegistration();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [quickRegId, isEditMode, isSessionPending, session, router, applyQuickRegistrationPromotion]);
 
   const handleCreateBroker = async (name: string) => {
     try {
@@ -322,68 +442,6 @@ function RegistrationContent() {
     loadCandidateToEdit();
     return () => { isMounted = false; };
   }, [editId, candidates]);
-
-  const quickRegId = searchParams.get('quick_reg_id');
-  useEffect(() => {
-    if (!quickRegId) return;
-    async function fetchQuickRegistration() {
-      try {
-        const res = await api(`/api/quick-registrations/${quickRegId}`);
-        if (!res.ok) throw new Error('Failed to fetch quick registration data');
-        const data = await res.json();
-        
-        setQuickRegistrationId(quickRegId);
-        setQuickRegData(data);
-        if (data.agency) setCandidateAgency(data.agency);
-        
-        setPassportData({
-          passportNumber: data.passportNumber || '',
-          surname: data.surname || '',
-          givenNames: data.givenNames || '',
-          dateOfBirth: '',
-          gender: data.gender || '',
-          nationality: '',
-          issuingCountry: '',
-          dateOfIssue: '',
-          dateOfExpiry: '',
-          placeOfBirth: '',
-        });
-        
-        const rawRegExp = data.workExperience || data.jobExperience || data.personalInfo?.workExperience;
-        let parsedWorkExp: any[] = [];
-        if (rawRegExp) {
-          try {
-            parsedWorkExp = typeof rawRegExp === 'string' ? JSON.parse(rawRegExp) : rawRegExp;
-          } catch (e) {}
-        }
-
-        setPersonalInfo(prev => ({
-          ...prev,
-          religion: data.religion || '',
-          maritalStatus: data.maritalStatus || '',
-          numberOfChildren: data.numberOfChildren || 0,
-          educationLevel: '',
-          brokerId: data.brokerId || '',
-          additionalPhones: [],
-          workExperience: Array.isArray(parsedWorkExp) && parsedWorkExp.length > 0 ? parsedWorkExp : prev.workExperience,
-          cocDocumentUrl: data.cocDocumentUrl || '',
-          labourIdUrl: data.labourIdUrl || '',
-          laborID: data.laborID || data.laborId || '',
-          candidateIdImageUrl: data.candidateIdImageUrl || '',
-          relativeIdImageUrl: data.relativeIdImageUrl || '',
-          languages: Array.isArray(data.languages) ? data.languages : [],
-        }));
-        
-        setPassportImage(data.passportImageUrl || null);
-        setProcessingComplete(true);
-        setStep(2); // Jump straight to Step 2 (personal info form)
-      } catch (err) {
-        console.error(err);
-        alert('Failed to load Quick Registration candidate.');
-      }
-    }
-    fetchQuickRegistration();
-  }, [quickRegId]);
 
 
   // Auto-fill pre-registered video URLs & photos by passport number
@@ -483,18 +541,6 @@ function RegistrationContent() {
         nationality: data.nationality || quickReg?.nationality || prev.nationality,
       }));
 
-      const mapReligion = (r?: string): string => {
-        if (!r) return '';
-        const upper = r.toUpperCase();
-        if (upper.includes('NON-MUSLIM') || upper.includes('NON MUSLIM')) return 'Non muslim';
-        if (upper.includes('MUSLIM') || upper.includes('ISLAM')) return 'Muslim';
-        if (upper.includes('ORTHODOX')) return 'Orthodox Christian';
-        if (upper.includes('PROTESTANT')) return 'Protestant';
-        if (upper.includes('CATHOLIC')) return 'Catholic';
-        if (upper.includes('CHRISTIAN')) return 'Orthodox Christian';
-        return r;
-      };
-
       setPersonalInfo(prev => {
         const rawRegExp = quickReg?.workExperience || quickReg?.jobExperience || quickReg?.personalInfo?.workExperience;
         let parsedWorkExp: any[] = [];
@@ -507,7 +553,7 @@ function RegistrationContent() {
           ...prev,
           idNumber: data.passportNumber || quickReg?.passportNumber || prev.idNumber,
           job: quickReg?.job ? quickReg.job.toUpperCase() : prev.job,
-          religion: mapReligion(quickReg?.religion) || prev.religion,
+          religion: mapReligionValue(quickReg?.religion) || prev.religion,
           maritalStatus: quickReg?.maritalStatus || prev.maritalStatus,
           educationLevel: quickReg?.educationLevel || prev.educationLevel,
           numberOfChildren: quickReg && quickReg.numberOfChildren !== undefined && quickReg.numberOfChildren !== null ? quickReg.numberOfChildren : prev.numberOfChildren,
@@ -583,74 +629,31 @@ function RegistrationContent() {
         }
       }
 
-      const convertDate = (dateStr?: string): string => {
-        if (!dateStr) return '';
-        if (dateStr.includes('T')) {
-          return dateStr.split('T')[0];
-        }
-        const separator = dateStr.includes('/') ? '/' : dateStr.includes('-') ? '-' : null;
-        if (separator) {
-          const parts = dateStr.split(separator);
-          if (parts.length === 3) {
-            if (parts[0].length === 4) {
-              return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
-            } else if (parts[2].length === 4) {
-              return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
-            }
-          }
-        }
-        return dateStr;
-      };
-
       setPassportData(prev => ({
         ...prev,
         passportNumber: data.passportNumber || quickReg?.passportNumber || prev.passportNumber,
         givenNames: (data.givenNames || quickReg?.givenNames || prev.givenNames).toUpperCase(),
         surname: (data.surname || quickReg?.surname || prev.surname).toUpperCase(),
-        dateOfBirth: convertDate(data.dateOfBirth) || convertDate(quickReg?.dateOfBirth) || prev.dateOfBirth,
+        dateOfBirth: convertDateStr(data.dateOfBirth) || convertDateStr(quickReg?.dateOfBirth) || prev.dateOfBirth,
         nationality: data.nationality || quickReg?.nationality || prev.nationality,
-        dateOfExpiry: convertDate(data.dateOfExpiry) || convertDate(quickReg?.dateOfExpiry) || prev.dateOfExpiry,
-        dateOfIssue: convertDate(data.dateOfIssue) || prev.dateOfIssue,
+        dateOfExpiry: convertDateStr(data.dateOfExpiry) || convertDateStr(quickReg?.dateOfExpiry) || prev.dateOfExpiry,
+        dateOfIssue: convertDateStr(data.dateOfIssue) || prev.dateOfIssue,
         issuingCountry: data.placeOfIssue || data.issuingCountry || prev.issuingCountry,
         gender: data.gender || quickReg?.gender || prev.gender,
         placeOfBirth: data.placeOfBirth || data.city || quickReg?.placeOfBirth || prev.placeOfBirth,
       }));
 
-      const mapReligion = (r?: string): string => {
-        if (!r) return '';
-        const upper = r.toUpperCase();
-        if (upper.includes('NON-MUSLIM') || upper.includes('NON MUSLIM')) return 'Non muslim';
-        if (upper.includes('MUSLIM') || upper.includes('ISLAM')) return 'Muslim';
-        if (upper.includes('ORTHODOX')) return 'Orthodox Christian';
-        if (upper.includes('PROTESTANT')) return 'Protestant';
-        if (upper.includes('CATHOLIC')) return 'Catholic';
-        if (upper.includes('CHRISTIAN')) return 'Orthodox Christian'; // Default to Orthodox if general Christian
-        return r;
-      };
-
       setPersonalInfo(prev => {
-        const cvLangs = data.languages
-          ? data.languages.split(/[,&\/;]|\band\b/gi).map((s: string) => s.trim().toUpperCase()).filter(Boolean)
-          : [];
-        const quickLangs = quickReg && Array.isArray(quickReg.languages)
-          ? quickReg.languages.map((s: string) => s.toUpperCase())
-          : [];
+        const cvLangs = parseLanguageList(data.languages);
+        const quickLangs = parseLanguageList(quickReg?.languages);
         const mergedLanguages = cvLangs.length > 0 ? cvLangs : (quickLangs.length > 0 ? quickLangs : prev.languages);
 
         let finalWorkExp: any[] = [];
         // 1. Check Quick Registration experience first (just like other quick registration info)
         if (quickReg) {
-          const rawRegExp = quickReg.workExperience || quickReg.jobExperience || quickReg.personalInfo?.workExperience;
-          if (rawRegExp) {
-            try {
-              const parsed = typeof rawRegExp === 'string' ? JSON.parse(rawRegExp) : rawRegExp;
-              if (Array.isArray(parsed) && parsed.length > 0) {
-                finalWorkExp = parsed;
-              }
-            } catch (e) {
-              console.warn('Failed to parse quickReg workExperience:', e);
-            }
-          }
+          finalWorkExp = parseWorkExperienceList(
+            quickReg.workExperience || quickReg.jobExperience || quickReg.personalInfo?.workExperience
+          );
         }
 
         // 2. If no quickReg experience found or empty, fallback to Musaned CV extracted experience
@@ -667,7 +670,7 @@ function RegistrationContent() {
           ...prev,
           idNumber: data.passportNumber || quickReg?.passportNumber || prev.idNumber,
           job: data.job ? data.job.toUpperCase() : (quickReg?.job ? quickReg.job.toUpperCase() : prev.job),
-          religion: mapReligion(data.religion) || mapReligion(quickReg?.religion) || prev.religion,
+          religion: mapReligionValue(data.religion) || mapReligionValue(quickReg?.religion) || prev.religion,
           maritalStatus: data.maritalStatus || quickReg?.maritalStatus || prev.maritalStatus,
           phone: data.phone || prev.phone,
           email: data.email || prev.email,
@@ -747,6 +750,11 @@ function RegistrationContent() {
         body: JSON.stringify({
           passportData: {
             ...passportData,
+            nationality:
+              passportData.nationality?.trim() ||
+              ((personalInfo.country || passportData.issuingCountry || passportData.placeOfBirth)
+                ? resolveCandidateNationality({ passportData, personalInfo })
+                : ''),
             placeOfBirth: passportData.placeOfBirth || personalInfo.city || '',
           },
           personalInfo: {
@@ -781,6 +789,7 @@ function RegistrationContent() {
       const data = await response.json();
       clearCandidatesCache();
       queryClient.invalidateQueries({ queryKey: ['candidates'] });
+      queryClient.invalidateQueries({ queryKey: ['quickRegistrations'] });
       queryClient.invalidateQueries({ queryKey: ['generatedCVs'] });
       queryClient.invalidateQueries({ queryKey: ['agency-available-candidates'] });
       if (editId) {
@@ -820,6 +829,9 @@ function RegistrationContent() {
               setProcessingComplete(false); setPassportData(emptyPassportData);
               setPersonalInfo(emptyPersonalInfo); setCandidateAgency(''); setMusanedSuccess(false);
               setImportMethod('musaned'); setVideoUrl(''); setAllowVideo(false);
+              setQuickRegistrationId(null); setQuickRegData(null);
+              initializedPromoRef.current = null;
+              if (quickRegId) router.replace('/registration');
             }}>
               Add Another Candidate
             </Button>
