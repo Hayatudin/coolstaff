@@ -17,7 +17,7 @@ import {
   FileDown
 } from 'lucide-react';
 import { api } from '@/lib/api';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getFileUrl, convertImageToBase64 } from '@/lib/utils';
 import { Candidate } from '@/types';
 import { useSession } from '@/lib/auth-client';
@@ -168,6 +168,7 @@ const getExperienceDisplay = (workExperience: any): string => {
 };
 
 export default function AvailableCandidatesPage() {
+  const queryClient = useQueryClient();
   const { data: session } = useSession();
   const userRole = ((session?.user as any)?.role ?? 'user') as string;
 
@@ -180,7 +181,8 @@ export default function AvailableCandidatesPage() {
       if (!res.ok) throw new Error('Failed to fetch candidates');
       return await res.json();
     },
-    staleTime: 1000 * 60 * 5,
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 
   const [candidates, setCandidates] = useState<AvailableCandidate[]>([]);
@@ -662,6 +664,15 @@ export default function AvailableCandidatesPage() {
   useEffect(() => {
     fetchCandidates();
   }, []);
+
+  useEffect(() => {
+    const handleRefresh = () => {
+      queryClient.invalidateQueries({ queryKey: ['agency-available-candidates'] });
+      refetchAgencyCandidates();
+    };
+    window.addEventListener('app-refresh', handleRefresh);
+    return () => window.removeEventListener('app-refresh', handleRefresh);
+  }, [queryClient, refetchAgencyCandidates]);
   // Pre-load images as Base64 for the single previewing/downloading CV
   useEffect(() => {
     if (!previewCv) {
@@ -703,7 +714,16 @@ export default function AvailableCandidatesPage() {
         method: 'POST'
       });
       if (!res.ok) throw new Error('Failed to select candidate');
-      
+
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: ['agency-available-candidates'] }),
+        queryClient.cancelQueries({ queryKey: ['agency-contracts'] }),
+      ]);
+
+      queryClient.setQueriesData({ queryKey: ['agency-available-candidates'] }, (old: any) =>
+        Array.isArray(old) ? old.filter((c: any) => c.id !== id) : old
+      );
+
       // Remove candidate from available list
       setCandidates(prev => prev.filter(c => c.id !== id));
       setSelectedCheckboxes(prev => {
@@ -711,6 +731,12 @@ export default function AvailableCandidatesPage() {
         next.delete(id);
         return next;
       });
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['agency-available-candidates'] }),
+        queryClient.invalidateQueries({ queryKey: ['agency-contracts'] }),
+      ]);
+
       alert('Candidate successfully selected! The candidate has been moved to the Contracts page.');
     } catch (err: any) {
       alert(err.message || 'Failed to select candidate.');

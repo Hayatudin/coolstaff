@@ -11,6 +11,80 @@ function formatDbError(error) {
         return 'Unknown error';
     return error.message || String(error);
 }
+const parseJsonField = (val) => {
+    if (!val)
+        return null;
+    if (typeof val === 'object')
+        return val;
+    try {
+        return JSON.parse(val);
+    }
+    catch (_) {
+        return null;
+    }
+};
+const QUICK_REG_SELECT = `
+  SELECT qr.*,
+         b.name as brokerName,
+         c.brokerId as candidateBrokerId,
+         cb.name as candidateBrokerName,
+         u.name as registeredByName
+  FROM QuickRegistration qr
+  LEFT JOIN Broker b ON qr.brokerId = b.id
+  LEFT JOIN Candidate c ON (
+    c.id = qr.promotedCandidateId
+    OR (qr.promotedCandidateId IS NULL AND UPPER(TRIM(c.passportNumber)) = UPPER(TRIM(qr.passportNumber)))
+  )
+  LEFT JOIN Broker cb ON c.brokerId = cb.id
+  LEFT JOIN User u ON qr.registeredById = u.id
+`;
+const formatDateOnly = (val) => {
+    if (!val)
+        return null;
+    const d = new Date(val);
+    return isNaN(d.getTime()) ? String(val) : d.toISOString().split('T')[0];
+};
+function formatQuickRegistrationRow(r, fallbackRegisteredBy = 'Walk-in') {
+    const resolvedBrokerId = (r.brokerName ? r.brokerId : null) || r.candidateBrokerId || r.brokerId || null;
+    const resolvedBrokerName = r.brokerName || r.candidateBrokerName || null;
+    return {
+        id: r.id,
+        passportNumber: r.passportNumber,
+        surname: r.surname,
+        givenNames: r.givenNames,
+        dateOfBirth: formatDateOnly(r.dateOfBirth),
+        gender: r.gender,
+        nationality: r.nationality,
+        dateOfExpiry: formatDateOnly(r.dateOfExpiry),
+        issuingCountry: r.issuingCountry,
+        placeOfBirth: r.placeOfBirth,
+        educationLevel: r.educationLevel,
+        jobExperience: r.jobExperience,
+        maritalStatus: r.maritalStatus,
+        numberOfChildren: r.numberOfChildren,
+        passportImageUrl: r.passportImageUrl,
+        religion: r.religion,
+        brokerId: resolvedBrokerId,
+        broker: resolvedBrokerId ? { id: resolvedBrokerId, name: resolvedBrokerName } : null,
+        cocDocumentUrl: r.cocDocumentUrl,
+        labourIdUrl: r.labourIdUrl,
+        laborID: r.laborID,
+        candidateIdImageUrl: r.candidateIdImageUrl,
+        relativeIdImageUrl: r.relativeIdImageUrl,
+        videoUrl: r.videoUrl,
+        relativePhones: parseJsonField(r.relativePhones),
+        verificationStatus: r.verificationStatus,
+        promotedCandidateId: r.promotedCandidateId,
+        agency: r.agency || 'daera',
+        passportType: r.passportType || 'original',
+        languages: parseJsonField(r.languages),
+        allowVideo: r.allowVideo === 1 || r.allowVideo === true,
+        registeredById: r.registeredById,
+        registeredBy: r.registeredByName || fallbackRegisteredBy,
+        createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : new Date().toISOString(),
+        updatedAt: r.updatedAt ? new Date(r.updatedAt).toISOString() : new Date().toISOString(),
+    };
+}
 const router = (0, express_1.Router)();
 // GET /api/quick-registrations/generate-client
 router.get('/generate-client', (req, res) => {
@@ -23,61 +97,22 @@ router.get('/generate-client', (req, res) => {
 router.get('/', async (req, res) => {
     try {
         const [rows] = await db_1.pool.query(`
-      SELECT qr.*, b.name as brokerName, u.name as registeredByName
-      FROM QuickRegistration qr
-      LEFT JOIN Broker b ON qr.brokerId = b.id
-      LEFT JOIN User u ON qr.registeredById = u.id
+      ${QUICK_REG_SELECT}
       ORDER BY qr.createdAt DESC
     `);
-        const parseJson = (val) => {
-            if (!val)
-                return null;
-            if (typeof val === 'object')
-                return val;
-            try {
-                return JSON.parse(val);
+        const uniqueRows = [];
+        const seenIds = new Set();
+        for (const r of rows || []) {
+            if (!r?.id || seenIds.has(r.id))
+                continue;
+            seenIds.add(r.id);
+            uniqueRows.push(r);
+            // Auto-heal any QuickRegistration row whose brokerId was orphaned/null while a matching Candidate still has a brokerId
+            if ((!r.brokerId || !r.brokerName) && r.candidateBrokerId) {
+                db_1.pool.query('UPDATE QuickRegistration SET brokerId = ? WHERE id = ?', [r.candidateBrokerId, r.id]).catch(() => { });
             }
-            catch (_) {
-                return null;
-            }
-        };
-        const registrations = (rows || []).map((r) => ({
-            id: r.id,
-            passportNumber: r.passportNumber,
-            surname: r.surname,
-            givenNames: r.givenNames,
-            dateOfBirth: r.dateOfBirth ? new Date(r.dateOfBirth).toISOString().split('T')[0] : null,
-            gender: r.gender,
-            nationality: r.nationality,
-            dateOfExpiry: r.dateOfExpiry ? new Date(r.dateOfExpiry).toISOString().split('T')[0] : null,
-            issuingCountry: r.issuingCountry,
-            placeOfBirth: r.placeOfBirth,
-            educationLevel: r.educationLevel,
-            jobExperience: r.jobExperience,
-            maritalStatus: r.maritalStatus,
-            numberOfChildren: r.numberOfChildren,
-            passportImageUrl: r.passportImageUrl,
-            religion: r.religion,
-            brokerId: r.brokerId,
-            broker: r.brokerId ? { id: r.brokerId, name: r.brokerName } : null,
-            cocDocumentUrl: r.cocDocumentUrl,
-            labourIdUrl: r.labourIdUrl,
-            laborID: r.laborID,
-            candidateIdImageUrl: r.candidateIdImageUrl,
-            relativeIdImageUrl: r.relativeIdImageUrl,
-            videoUrl: r.videoUrl,
-            relativePhones: parseJson(r.relativePhones),
-            verificationStatus: r.verificationStatus,
-            promotedCandidateId: r.promotedCandidateId,
-            agency: r.agency || 'daera',
-            passportType: r.passportType || 'original',
-            languages: parseJson(r.languages),
-            allowVideo: r.allowVideo === 1 || r.allowVideo === true,
-            registeredById: r.registeredById,
-            registeredBy: r.registeredByName || 'Walk-in',
-            createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : new Date().toISOString(),
-            updatedAt: r.updatedAt ? new Date(r.updatedAt).toISOString() : new Date().toISOString(),
-        }));
+        }
+        const registrations = uniqueRows.map((r) => formatQuickRegistrationRow(r, 'Walk-in'));
         res.json(registrations);
     }
     catch (error) {
@@ -118,14 +153,23 @@ router.post('/', async (req, res) => {
             (0, upload_1.uploadToLocal)(body.videoUrl, 'videos'),
         ]);
         const qrId = (0, db_1.generateId)();
-        let resolvedBrokerId = body.brokerId || null;
-        if (resolvedBrokerId) {
-            try {
-                resolvedBrokerId = await (0, leader_sync_1.ensureBrokerInDaera2)(resolvedBrokerId);
-            }
-            catch (ebErr) {
-                console.warn('Failed to ensure broker in DAERA OFFICE 2 on quick registration:', ebErr);
-            }
+        let resolvedBrokerId = typeof body.brokerId === 'string' && body.brokerId.trim() ? body.brokerId.trim() : null;
+        if (!resolvedBrokerId && typeof body.brokerName === 'string' && body.brokerName.trim()) {
+            const createdOrExisting = await (0, leader_sync_1.findOrCreateBrokerInDaera2ByName)(body.brokerName.trim());
+            resolvedBrokerId = createdOrExisting.id;
+        }
+        if (!resolvedBrokerId) {
+            return res.status(400).json({ error: 'Broker selection is required.' });
+        }
+        const [brokerCheck] = await db_1.pool.query('SELECT id FROM Broker WHERE id = ? LIMIT 1', [resolvedBrokerId]);
+        if (!brokerCheck || brokerCheck.length === 0) {
+            return res.status(400).json({ error: 'Selected broker was not found. Please refresh and select a valid broker.' });
+        }
+        try {
+            resolvedBrokerId = await (0, leader_sync_1.ensureBrokerInDaera2)(resolvedBrokerId);
+        }
+        catch (ebErr) {
+            console.warn('Failed to ensure broker in DAERA OFFICE 2 on quick registration:', ebErr);
         }
         await db_1.db.insert(db_1.quickRegistration).values({
             id: qrId,
@@ -159,15 +203,10 @@ router.post('/', async (req, res) => {
             registeredById,
         });
         const [rows] = await db_1.pool.query(`
-      SELECT qr.*, b.name as brokerName, u.name as registeredByName
-      FROM QuickRegistration qr
-      LEFT JOIN Broker b ON qr.brokerId = b.id
-      LEFT JOIN User u ON qr.registeredById = u.id
+      ${QUICK_REG_SELECT}
       WHERE qr.id = ? LIMIT 1
     `, [qrId]);
-        const registration = rows[0];
-        registration.registeredBy = registration.registeredByName || 'Walk-in';
-        res.status(201).json(registration);
+        res.status(201).json(formatQuickRegistrationRow(rows[0], 'Walk-in'));
     }
     catch (error) {
         console.error('Error creating quick registration:', error);
@@ -179,7 +218,7 @@ router.put('/:id', async (req, res) => {
     try {
         const { id } = req.params;
         const body = req.body;
-        const [existingRows] = await db_1.pool.query('SELECT id FROM QuickRegistration WHERE id = ? LIMIT 1', [id]);
+        const [existingRows] = await db_1.pool.query('SELECT id, brokerId FROM QuickRegistration WHERE id = ? LIMIT 1', [id]);
         if (!existingRows || existingRows.length === 0) {
             return res.status(404).json({ error: 'Quick registration not found' });
         }
@@ -223,14 +262,19 @@ router.put('/:id', async (req, res) => {
         if (body.religion !== undefined)
             updateFields.religion = body.religion;
         if (body.brokerId !== undefined) {
-            let resolvedBrokerId = body.brokerId || null;
-            if (resolvedBrokerId) {
-                try {
-                    resolvedBrokerId = await (0, leader_sync_1.ensureBrokerInDaera2)(resolvedBrokerId);
-                }
-                catch (ebErr) {
-                    console.warn('Failed to ensure broker in DAERA OFFICE 2 on quick registration update:', ebErr);
-                }
+            let resolvedBrokerId = typeof body.brokerId === 'string' && body.brokerId.trim() ? body.brokerId.trim() : null;
+            if (!resolvedBrokerId) {
+                return res.status(400).json({ error: 'Broker selection is required.' });
+            }
+            const [brokerCheck] = await db_1.pool.query('SELECT id FROM Broker WHERE id = ? LIMIT 1', [resolvedBrokerId]);
+            if (!brokerCheck || brokerCheck.length === 0) {
+                return res.status(400).json({ error: 'Selected broker was not found. Please refresh and select a valid broker.' });
+            }
+            try {
+                resolvedBrokerId = await (0, leader_sync_1.ensureBrokerInDaera2)(resolvedBrokerId);
+            }
+            catch (ebErr) {
+                console.warn('Failed to ensure broker in DAERA OFFICE 2 on quick registration update:', ebErr);
             }
             updateFields.brokerId = resolvedBrokerId;
         }
@@ -260,13 +304,10 @@ router.put('/:id', async (req, res) => {
             await db_1.db.update(db_1.quickRegistration).set(updateFields).where((0, drizzle_orm_1.eq)(db_1.quickRegistration.id, id));
         }
         const [rows] = await db_1.pool.query(`
-      SELECT qr.*, b.name as brokerName, u.name as registeredByName
-      FROM QuickRegistration qr
-      LEFT JOIN Broker b ON qr.brokerId = b.id
-      LEFT JOIN User u ON qr.registeredById = u.id
+      ${QUICK_REG_SELECT}
       WHERE qr.id = ? LIMIT 1
     `, [id]);
-        res.json(rows[0]);
+        res.json(formatQuickRegistrationRow(rows[0], 'Registrar'));
     }
     catch (error) {
         console.error('Error updating quick registration:', error);
@@ -277,16 +318,15 @@ router.put('/:id', async (req, res) => {
 router.get('/by-passport/:passportNumber', async (req, res) => {
     try {
         const { passportNumber } = req.params;
-        const [rows] = await db_1.pool.query(`SELECT qr.*, b.name as brokerName, u.name as registeredByName
-       FROM QuickRegistration qr
-       LEFT JOIN Broker b ON qr.brokerId = b.id
-       LEFT JOIN User u ON qr.registeredById = u.id
+        const [rows] = await db_1.pool.query(`${QUICK_REG_SELECT}
        WHERE LOWER(qr.passportNumber) = LOWER(?) LIMIT 1`, [passportNumber]);
         if (!rows || rows.length === 0)
             return res.status(404).json({ error: 'Not found' });
-        const registration = rows[0];
-        registration.registeredBy = registration.registeredByName || 'Registrar';
-        res.json(registration);
+        const row = rows[0];
+        if ((!row.brokerId || !row.brokerName) && row.candidateBrokerId) {
+            db_1.pool.query('UPDATE QuickRegistration SET brokerId = ? WHERE id = ?', [row.candidateBrokerId, row.id]).catch(() => { });
+        }
+        res.json(formatQuickRegistrationRow(row, 'Registrar'));
     }
     catch (error) {
         console.error('Failed to fetch quick registration by passport:', error);
@@ -297,16 +337,15 @@ router.get('/by-passport/:passportNumber', async (req, res) => {
 router.get('/:id', async (req, res) => {
     try {
         const { id } = req.params;
-        const [rows] = await db_1.pool.query(`SELECT qr.*, b.name as brokerName, u.name as registeredByName
-       FROM QuickRegistration qr
-       LEFT JOIN Broker b ON qr.brokerId = b.id
-       LEFT JOIN User u ON qr.registeredById = u.id
+        const [rows] = await db_1.pool.query(`${QUICK_REG_SELECT}
        WHERE qr.id = ? LIMIT 1`, [id]);
         if (!rows || rows.length === 0)
             return res.status(404).json({ error: 'Not found' });
-        const registration = rows[0];
-        registration.registeredBy = registration.registeredByName || 'Registrar';
-        res.json(registration);
+        const row = rows[0];
+        if ((!row.brokerId || !row.brokerName) && row.candidateBrokerId) {
+            db_1.pool.query('UPDATE QuickRegistration SET brokerId = ? WHERE id = ?', [row.candidateBrokerId, row.id]).catch(() => { });
+        }
+        res.json(formatQuickRegistrationRow(row, 'Registrar'));
     }
     catch (error) {
         console.error('Failed to fetch quick registration:', error);

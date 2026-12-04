@@ -188,6 +188,10 @@ router.post('/move-candidates-bulk', async (req, res) => {
             .update(db_1.candidate)
             .set({ brokerId: targetBrokerId })
             .where((0, drizzle_orm_1.inArray)(db_1.candidate.id, candidateIds));
+        await db_1.db
+            .update(db_1.quickRegistration)
+            .set({ brokerId: targetBrokerId })
+            .where((0, drizzle_orm_1.inArray)(db_1.quickRegistration.promotedCandidateId, candidateIds));
         res.json({
             success: true,
             movedCount: candidateIds.length,
@@ -315,8 +319,40 @@ router.delete('/:id', async (req, res) => {
         const broker = await db_1.db.select().from(db_1.broker).where((0, drizzle_orm_1.eq)(db_1.broker.id, id));
         if (broker.length === 0)
             return res.status(404).json({ error: 'Broker not found' });
-        await db_1.db.update(db_1.candidate).set({ brokerId: null }).where((0, drizzle_orm_1.eq)(db_1.candidate.brokerId, id));
-        await db_1.db.update(db_1.quickRegistration).set({ brokerId: null }).where((0, drizzle_orm_1.eq)(db_1.quickRegistration.brokerId, id));
+        const cleanBrokerName = (broker[0].name || '').trim();
+        // Check if another broker with the same normalized name exists so deleting a duplicate preserves assignments
+        let fallbackBrokerId = null;
+        if (cleanBrokerName) {
+            const [siblings] = await db_1.pool.query(`SELECT b.id
+         FROM Broker b
+         LEFT JOIN Leader l ON b.leaderId = l.id
+         WHERE b.id != ? AND UPPER(TRIM(b.name)) = UPPER(TRIM(?))
+         ORDER BY
+           CASE
+             WHEN UPPER(TRIM(l.name)) IN ('DAERA OFFICE 2', 'DAIRA OFFICE 2') THEN 3
+             WHEN UPPER(TRIM(l.name)) IN ('DAERA OFFICE', 'DAIRA OFFICE') THEN 2
+             ELSE 1
+           END DESC,
+           b.createdAt ASC
+         LIMIT 1`, [id, cleanBrokerName]);
+            if (siblings && siblings.length > 0) {
+                fallbackBrokerId = siblings[0].id;
+            }
+        }
+        if (fallbackBrokerId) {
+            await db_1.db.update(db_1.candidate).set({ brokerId: fallbackBrokerId }).where((0, drizzle_orm_1.eq)(db_1.candidate.brokerId, id));
+            await db_1.db.update(db_1.quickRegistration).set({ brokerId: fallbackBrokerId }).where((0, drizzle_orm_1.eq)(db_1.quickRegistration.brokerId, id));
+        }
+        else {
+            const [qrRows] = await db_1.pool.query('SELECT COUNT(id) as count FROM QuickRegistration WHERE brokerId = ?', [id]);
+            const qrCount = Number(qrRows?.[0]?.count || 0);
+            if (qrCount > 0) {
+                return res.status(400).json({
+                    error: `Cannot delete broker "${broker[0].name}" while ${qrCount} quick registration record(s) depend on it. Please move them to another broker first.`
+                });
+            }
+            await db_1.db.update(db_1.candidate).set({ brokerId: null }).where((0, drizzle_orm_1.eq)(db_1.candidate.brokerId, id));
+        }
         await db_1.db.delete(db_1.broker).where((0, drizzle_orm_1.eq)(db_1.broker.id, id));
         res.json({ success: true, message: `Broker "${broker[0].name}" deleted successfully` });
     }

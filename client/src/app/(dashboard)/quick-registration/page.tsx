@@ -170,25 +170,28 @@ export default function QuickRegistrationPage() {
   }, []);
 
   const handleCreateBroker = async (name: string) => {
+    const cleanName = name.trim();
+    if (!cleanName) return;
     try {
       const res = await api('/api/brokers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name.trim(), leaderName: 'DAERA OFFICE 2' })
+        body: JSON.stringify({ name: cleanName, leaderName: 'DAERA OFFICE 2' })
       });
-      if (res.ok) {
-        const newBroker = await res.json();
+      const newBroker = await res.json();
+      if (res.ok && newBroker?.id) {
         setBrokers(prev => {
           const filtered = prev.filter(b => b.id !== newBroker.id);
           return [...filtered, newBroker].sort((a, b) => a.name.trim().localeCompare(b.name.trim(), undefined, { sensitivity: 'base' }));
         });
         setSelectedBrokerId(newBroker.id);
+        queryClient.invalidateQueries({ queryKey: ['brokers'] });
       } else {
-        alert('Failed to create broker');
+        alert(newBroker?.error || 'Failed to create broker');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      alert('Error creating broker');
+      alert(err?.message || 'Error creating broker');
     }
   };
 
@@ -443,6 +446,7 @@ export default function QuickRegistrationPage() {
         window.dispatchEvent(new Event('app-refresh'));
         router.push(`/candidates/${data.id}`);
       } else {
+        queryClient.invalidateQueries({ queryKey: ['quickRegistrations'] });
         queryClient.invalidateQueries({ queryKey: ['quick-registrations'] });
         router.push(`/quick-registration/preview/${data.id}`);
       }

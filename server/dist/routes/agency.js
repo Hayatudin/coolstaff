@@ -161,6 +161,7 @@ router.get('/candidates', async (req, res) => {
             sqlQuery += ' WHERE ' + whereClauses.join(' AND ');
         }
         sqlQuery += ' ORDER BY c.`registeredAt` DESC';
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
         const [rawCands] = await db_1.pool.query(sqlQuery, sqlParams);
         let dbCandidates = [];
         if (rawCands.length > 0) {
@@ -232,6 +233,7 @@ router.get('/available-candidates', async (req, res) => {
         if (!agencyName) {
             return res.status(400).json({ error: 'User is not assigned to any agency' });
         }
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
         // Mirror the Generated CVs page "New" folder for this agency's template so the counts always match
         const agencyTemplateId = agencyName.replace(/^tmpl-/i, '').toLowerCase().trim();
         const allGeneratedCvs = await (0, generated_cvs_1.buildGeneratedCvsList)();
@@ -361,18 +363,18 @@ router.post('/candidates/:id/select', async (req, res) => {
         if (role === 'agency' && !agencyName) {
             return res.status(400).json({ error: 'User is not assigned to any agency' });
         }
-        const [candRow] = await db_1.pool.query('SELECT * FROM `Candidate` WHERE `id` = ? LIMIT 1', [id]);
-        if (!candRow) {
+        const [candRows] = await db_1.pool.query('SELECT * FROM `Candidate` WHERE `id` = ? LIMIT 1', [id]);
+        const candidate = candRows?.[0];
+        if (!candidate) {
             return res.status(404).json({ error: 'Candidate not found' });
         }
-        const candidate = candRow;
         if (role === 'agency') {
             if (candidate.isFlagged) {
                 return res.status(403).json({ error: 'Forbidden: Candidate is flagged' });
             }
             if (candidate.brokerId) {
                 const [brokerRow] = await db_1.pool.query('SELECT `isLocked` FROM `Broker` WHERE `id` = ? LIMIT 1', [candidate.brokerId]);
-                if (brokerRow && (brokerRow.isLocked === 1 || brokerRow.isLocked === true)) {
+                if (brokerRow?.[0] && (brokerRow[0].isLocked === 1 || brokerRow[0].isLocked === true)) {
                     return res.status(403).json({ error: 'Forbidden: Candidate is locked or their broker is locked' });
                 }
             }
@@ -381,14 +383,19 @@ router.post('/candidates/:id/select', async (req, res) => {
             }
         }
         const agencyLabel = agencyName ? agencyName.toUpperCase() : 'AGENCY';
-        await db_1.db.update(db_1.candidate).set({ agencySelected: true }).where((0, drizzle_orm_1.eq)(db_1.candidate.id, id));
-        await db_1.db.insert(db_1.notification).values({
-            title: 'Candidate Selected',
-            message: `Candidate ${candidate.givenNames} ${candidate.surname} (${candidate.passportNumber}) has been selected by agency ${agencyLabel}.`,
-            candidateId: candidate.id
-        });
-        const [updated] = await db_1.pool.query('SELECT * FROM `Candidate` WHERE `id` = ? LIMIT 1', [id]);
-        res.json(updated);
+        await db_1.pool.query('UPDATE `Candidate` SET `agencySelected` = 1 WHERE `id` = ?', [id]);
+        try {
+            await db_1.db.insert(db_1.notification).values({
+                title: 'Candidate Selected',
+                message: `Candidate ${candidate.givenNames} ${candidate.surname} (${candidate.passportNumber}) has been selected by agency ${agencyLabel}.`,
+                candidateId: candidate.id
+            });
+        }
+        catch (notifErr) {
+            console.warn('[AGENCY] Failed to insert select notification:', notifErr);
+        }
+        const [updatedRows] = await db_1.pool.query('SELECT * FROM `Candidate` WHERE `id` = ? LIMIT 1', [id]);
+        res.json(updatedRows?.[0] || null);
     }
     catch (err) {
         console.error('[AGENCY] Failed to select candidate', err);
@@ -411,20 +418,25 @@ router.post('/candidates/:id/deselect', async (req, res) => {
         if (role === 'agency' && !agencyName) {
             return res.status(400).json({ error: 'User is not assigned to any agency' });
         }
-        const [candRow] = await db_1.pool.query('SELECT * FROM `Candidate` WHERE `id` = ? LIMIT 1', [id]);
-        if (!candRow) {
+        const [candRows] = await db_1.pool.query('SELECT * FROM `Candidate` WHERE `id` = ? LIMIT 1', [id]);
+        const candidate = candRows?.[0];
+        if (!candidate) {
             return res.status(404).json({ error: 'Candidate not found' });
         }
-        const candidate = candRow;
         const agencyLabel = agencyName ? agencyName.toUpperCase() : 'AGENCY';
-        await db_1.db.update(db_1.candidate).set({ agencySelected: false }).where((0, drizzle_orm_1.eq)(db_1.candidate.id, id));
-        await db_1.db.insert(db_1.notification).values({
-            title: 'Candidate Deselected',
-            message: `Candidate ${candidate.givenNames} ${candidate.surname} (${candidate.passportNumber}) has been deselected by agency ${agencyLabel} and returned to available candidates.`,
-            candidateId: candidate.id
-        });
-        const [updated] = await db_1.pool.query('SELECT * FROM `Candidate` WHERE `id` = ? LIMIT 1', [id]);
-        res.json(updated);
+        await db_1.pool.query('UPDATE `Candidate` SET `agencySelected` = 0 WHERE `id` = ?', [id]);
+        try {
+            await db_1.db.insert(db_1.notification).values({
+                title: 'Candidate Deselected',
+                message: `Candidate ${candidate.givenNames} ${candidate.surname} (${candidate.passportNumber}) has been deselected by agency ${agencyLabel} and returned to available candidates.`,
+                candidateId: candidate.id
+            });
+        }
+        catch (notifErr) {
+            console.warn('[AGENCY] Failed to insert deselect notification:', notifErr);
+        }
+        const [updatedRows] = await db_1.pool.query('SELECT * FROM `Candidate` WHERE `id` = ? LIMIT 1', [id]);
+        res.json(updatedRows?.[0] || null);
     }
     catch (err) {
         console.error('[AGENCY] Failed to deselect candidate', err);

@@ -287,8 +287,16 @@ export async function checkAndMoveCandidateToDaera2(candidateId: string): Promis
           [currentBrokerId]
         );
         if (remainingInOld && Number(remainingInOld[0]?.count) === 0) {
+          if (targetBrokerId) {
+            try {
+              await pool.query(
+                'UPDATE QuickRegistration SET brokerId = ? WHERE brokerId = ?',
+                [targetBrokerId, currentBrokerId]
+              );
+            } catch (_) {}
+          }
           const [qrCount]: any = await pool.query(
-            'SELECT COUNT(id) as count FROM QuickRegistration WHERE brokerId = ? AND promotedCandidateId IS NULL',
+            'SELECT COUNT(id) as count FROM QuickRegistration WHERE brokerId = ?',
             [currentBrokerId]
           );
           if (!qrCount || Number(qrCount[0]?.count) === 0) {
@@ -444,7 +452,7 @@ export async function moveCandidateToDaera1(candidateId: string): Promise<void> 
         );
         if (remainingInD2 && Number(remainingInD2[0]?.count) === 0) {
           const [qrCount]: any = await pool.query(
-            'SELECT COUNT(id) as count FROM QuickRegistration WHERE brokerId = ? AND promotedCandidateId IS NULL',
+            'SELECT COUNT(id) as count FROM QuickRegistration WHERE brokerId = ?',
             [currentBrokerId]
           );
           if (!qrCount || Number(qrCount[0]?.count) === 0) {
@@ -601,12 +609,12 @@ export async function rebalanceDaeraOfficeCandidates(): Promise<{ movedBackCount
         'SELECT COUNT(id) as count FROM Candidate WHERE brokerId = ?',
         [b.id]
       );
-      if (countRes && countRes[0]?.count === 0) {
+      if (countRes && Number(countRes[0]?.count) === 0) {
         const [qrCount]: any = await pool.query(
-          'SELECT COUNT(id) as count FROM QuickRegistration WHERE brokerId = ? AND promotedCandidateId IS NULL',
+          'SELECT COUNT(id) as count FROM QuickRegistration WHERE brokerId = ?',
           [b.id]
         );
-        if (!qrCount || qrCount[0]?.count === 0) {
+        if (!qrCount || Number(qrCount[0]?.count) === 0) {
           await pool.query('DELETE FROM Broker WHERE id = ?', [b.id]);
           console.log(`[LEADER-SYNC] Cleaned up empty broker "${b.name}" (${b.id}) from DAERA OFFICE 2`);
         }

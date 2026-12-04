@@ -29,7 +29,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { api } from '@/lib/api';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getFileUrl, getDownloadUrl } from '@/lib/utils';
 import { Candidate } from '@/types';
 import { useSession } from '@/lib/auth-client';
@@ -122,6 +122,7 @@ const getVisiblePages = (current: number, total: number) => {
 
 export default function AgencyContractsPage() {
   const [selectedAgency, setSelectedAgency] = useState<string>('all');
+  const queryClient = useQueryClient();
   const { data: session } = useSession();
   const userRole = ((session?.user as any)?.role ?? 'user') as string;
   const isSuperAdmin = userRole === 'super_admin';
@@ -139,7 +140,8 @@ export default function AgencyContractsPage() {
       const data = await res.json();
       return Array.isArray(data) ? data : [];
     },
-    staleTime: 1000 * 60 * 5,
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 
   const [candidates, setCandidates] = useState<AgencyCandidate[]>([]);
@@ -344,6 +346,15 @@ export default function AgencyContractsPage() {
   }, [selectedAgency]);
 
   useEffect(() => {
+    const handleRefresh = () => {
+      queryClient.invalidateQueries({ queryKey: ['agency-contracts'] });
+      refetchAgencyContracts();
+    };
+    window.addEventListener('app-refresh', handleRefresh);
+    return () => window.removeEventListener('app-refresh', handleRefresh);
+  }, [queryClient, refetchAgencyContracts]);
+
+  useEffect(() => {
     setCurrentPage(1);
     setSelectedIds([]);
   }, [searchQuery, activeTabs, filterReligion, filterMinAge, filterMaxAge, selectedAgency, filterDate]);
@@ -395,10 +406,10 @@ export default function AgencyContractsPage() {
       // Update success - get fresh values
       const updatedData = await res.json();
       
-      // Sync local state with exact DB response
-      setCandidates(prev => 
-        prev.map(c => c.id === id ? { 
-          ...c, 
+      // Sync local state and React Query cache with exact DB response
+      const applyUpdated = (list: AgencyCandidate[]) =>
+        list.map(c => c.id === id ? {
+          ...c,
           embassyIssue: updatedData.embassyIssue ?? c.embassyIssue,
           cocStatus: updatedData.cocStatus ?? c.cocStatus,
           medicalStatus: updatedData.medicalStatus ?? c.medicalStatus,
@@ -408,7 +419,11 @@ export default function AgencyContractsPage() {
           selectedType: updatedData.selectedType ?? c.selectedType,
           travelDate: updatedData.travelDate ? new Date(updatedData.travelDate).toISOString() : null,
           agencyStatus: updatedData.agencyStatus ?? c.agencyStatus
-        } : c)
+        } : c);
+
+      setCandidates(applyUpdated);
+      queryClient.setQueryData(['agency-contracts', selectedAgency], (old: any) =>
+        Array.isArray(old) ? applyUpdated(old) : old
       );
     } catch (err) {
       console.error('[UPDATE ERROR]', err);
@@ -431,8 +446,24 @@ export default function AgencyContractsPage() {
         method: 'POST'
       });
       if (!res.ok) throw new Error('Failed to deselect candidate');
-      
+
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: ['agency-contracts'] }),
+        queryClient.cancelQueries({ queryKey: ['agency-available-candidates'] }),
+      ]);
+
+      queryClient.setQueriesData({ queryKey: ['agency-contracts'] }, (old: any) =>
+        Array.isArray(old) ? old.filter((c: any) => c.id !== id) : old
+      );
+
       setCandidates(prev => prev.filter(c => c.id !== id));
+      setSelectedIds(prev => prev.filter(item => item !== id));
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['agency-contracts'] }),
+        queryClient.invalidateQueries({ queryKey: ['agency-available-candidates'] }),
+      ]);
+
       alert('Candidate successfully returned to Available Candidates.');
       window.dispatchEvent(new Event('app-refresh'));
     } catch (err: any) {

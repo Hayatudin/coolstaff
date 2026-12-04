@@ -25,6 +25,7 @@ interface QuickRegistration {
   numberOfChildren: number;
   religion: string | null;
   relativePhones: string[] | null;
+  brokerId?: string | null;
   broker: { id: string; name: string } | null;
   cocDocumentUrl: string | null;
   labourIdUrl: string | null;
@@ -321,6 +322,33 @@ export default function QuickRegistrationPreviewPage({ params }: { params: Promi
     fetchBrokers();
   }, [id]);
 
+  const handleCreateBroker = async (name: string) => {
+    const cleanName = name.trim();
+    if (!cleanName) return;
+    try {
+      const res = await api('/api/brokers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: cleanName, leaderName: 'DAERA OFFICE 2' }),
+      });
+      const newBroker = await res.json();
+      if (res.ok && newBroker?.id) {
+        setBrokers(prev => {
+          const filtered = prev.filter(b => b.id !== newBroker.id);
+          return [...filtered, newBroker].sort((a, b) =>
+            (a.name || '').trim().localeCompare((b.name || '').trim(), 'en', { sensitivity: 'base', numeric: true })
+          );
+        });
+        setEditForm(prev => ({ ...prev, brokerId: newBroker.id }));
+      } else {
+        alert(newBroker?.error || 'Failed to create broker');
+      }
+    } catch (err: any) {
+      console.error(err);
+      alert(err?.message || 'Error creating broker');
+    }
+  };
+
   const handleEditFileChange = (field: string, file: File | null) => {
     if (!file) return;
     const limit = 50 * 1024 * 1024;
@@ -418,7 +446,7 @@ export default function QuickRegistrationPreviewPage({ params }: { params: Promi
       gender: reg.gender || '',
       dateOfBirth: formatDate(reg.dateOfBirth),
       dateOfExpiry: formatDate(reg.dateOfExpiry),
-      brokerId: reg.broker?.id || '',
+      brokerId: reg.brokerId || reg.broker?.id || '',
       issuingCountry: reg.issuingCountry || '',
       placeOfBirth: reg.placeOfBirth || '',
       educationLevel: reg.educationLevel || '',
@@ -442,6 +470,11 @@ export default function QuickRegistrationPreviewPage({ params }: { params: Promi
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editTarget) return;
+
+    if (!editForm.brokerId) {
+      alert('Broker selection is required.');
+      return;
+    }
 
     setIsSaving(true);
     try {
@@ -690,7 +723,7 @@ export default function QuickRegistrationPreviewPage({ params }: { params: Promi
           )}
           <CopyField label="Religion" value={data.religion || ''} icon={<BookOpen size={16} />} />
           <CopyField label="Gender" value={data.gender || ''} icon={<User size={16} />} />
-          <CopyField label="Broker" value={data.broker?.name || ''} icon={<Users size={16} />} />
+          <CopyField label="Broker" value={data.broker?.name || (data as any).brokerName || ''} icon={<Users size={16} />} />
           <CopyField label="Agency" value={data.agency ? data.agency.charAt(0).toUpperCase() + data.agency.slice(1) : 'Daera'} icon={<BookOpen size={16} />} />
           <CopyField label="Marital Status" value={data.maritalStatus || ''} icon={<Heart size={16} />} />
           {data.numberOfChildren > 0 && (
@@ -1325,13 +1358,15 @@ export default function QuickRegistrationPreviewPage({ params }: { params: Promi
                     {/* Broker Connection */}
                     <div className="md:col-span-2">
                       <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-1">
-                        Broker Connection
+                        Broker Connection <span className="text-red-500">*</span>
                       </label>
                       <BrokerSelect
                         brokers={brokers}
                         value={editForm.brokerId}
                         onChange={v => setEditForm(prev => ({ ...prev, brokerId: v }))}
-                        placeholder="Direct / No Broker"
+                        onCreate={handleCreateBroker}
+                        placeholder="Select or add broker..."
+                        required
                       />
                     </div>
 

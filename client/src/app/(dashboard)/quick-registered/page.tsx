@@ -229,6 +229,34 @@ export default function QuickRegisteredPage() {
   const { data: fetchedBrokers = [], isLoading: isBrokersLoading } = useBrokersQuery();
   const invalidateQueries = useInvalidateQueries();
 
+  const handleCreateBroker = async (name: string) => {
+    const cleanName = name.trim();
+    if (!cleanName) return;
+    try {
+      const res = await api('/api/brokers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: cleanName, leaderName: 'DAERA OFFICE 2' }),
+      });
+      const newBroker = await res.json();
+      if (res.ok && newBroker?.id) {
+        setBrokers(prev => {
+          const filtered = prev.filter(b => b.id !== newBroker.id);
+          return [...filtered, newBroker].sort((a, b) =>
+            (a.name || '').trim().localeCompare((b.name || '').trim(), 'en', { sensitivity: 'base', numeric: true })
+          );
+        });
+        setEditForm(prev => ({ ...prev, brokerId: newBroker.id }));
+        invalidateQueries('brokers');
+      } else {
+        alert(newBroker?.error || 'Failed to create broker');
+      }
+    } catch (err: any) {
+      console.error(err);
+      alert(err?.message || 'Error creating broker');
+    }
+  };
+
   useEffect(() => {
     if (fetchedRegs) setRegistrations(fetchedRegs as QuickReg[]);
   }, [fetchedRegs]);
@@ -453,6 +481,11 @@ export default function QuickRegisteredPage() {
     e.preventDefault();
     if (!editTarget) return;
 
+    if (!editForm.brokerId) {
+      alert('Broker selection is required.');
+      return;
+    }
+
     setIsSaving(true);
     try {
       const nameParts = editForm.fullName.trim().split(/\s+/);
@@ -510,6 +543,7 @@ export default function QuickRegisteredPage() {
 
       // Update local state to reflect edited changes
       setRegistrations(prev => prev.map(r => r.id === editTarget.id ? updated : r));
+      invalidateQueries(['quickRegistrations', 'candidates']);
       setEditTarget(null);
     } catch (err: any) {
       alert(err.message || 'An error occurred while saving.');
@@ -1161,13 +1195,15 @@ export default function QuickRegisteredPage() {
                     {/* Broker Connection */}
                     <div className="md:col-span-2">
                       <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-1">
-                        Broker Connection
+                        Broker Connection <span className="text-red-500">*</span>
                       </label>
                       <BrokerSelect
                         brokers={brokers}
                         value={editForm.brokerId}
                         onChange={v => setEditForm(prev => ({ ...prev, brokerId: v }))}
-                        placeholder="Direct / No Broker"
+                        onCreate={handleCreateBroker}
+                        placeholder="Select or add broker..."
+                        required
                       />
                     </div>
 

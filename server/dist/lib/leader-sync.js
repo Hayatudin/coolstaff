@@ -223,7 +223,13 @@ async function checkAndMoveCandidateToDaera2(candidateId) {
             if (currentBrokerId && currentBrokerId !== targetBrokerId) {
                 const [remainingInOld] = await db_1.pool.query('SELECT COUNT(id) as count FROM Candidate WHERE brokerId = ?', [currentBrokerId]);
                 if (remainingInOld && Number(remainingInOld[0]?.count) === 0) {
-                    const [qrCount] = await db_1.pool.query('SELECT COUNT(id) as count FROM QuickRegistration WHERE brokerId = ? AND promotedCandidateId IS NULL', [currentBrokerId]);
+                    if (targetBrokerId) {
+                        try {
+                            await db_1.pool.query('UPDATE QuickRegistration SET brokerId = ? WHERE brokerId = ?', [targetBrokerId, currentBrokerId]);
+                        }
+                        catch (_) { }
+                    }
+                    const [qrCount] = await db_1.pool.query('SELECT COUNT(id) as count FROM QuickRegistration WHERE brokerId = ?', [currentBrokerId]);
                     if (!qrCount || Number(qrCount[0]?.count) === 0) {
                         await db_1.pool.query('DELETE FROM Broker WHERE id = ?', [currentBrokerId]);
                         console.log(`[LEADER-SYNC] Cleaned up empty broker "${brokerName}" (${currentBrokerId}) from DAERA OFFICE`);
@@ -335,7 +341,7 @@ async function moveCandidateToDaera1(candidateId) {
             if (currentBrokerId && currentBrokerId !== targetBrokerId) {
                 const [remainingInD2] = await db_1.pool.query('SELECT COUNT(id) as count FROM Candidate WHERE brokerId = ?', [currentBrokerId]);
                 if (remainingInD2 && Number(remainingInD2[0]?.count) === 0) {
-                    const [qrCount] = await db_1.pool.query('SELECT COUNT(id) as count FROM QuickRegistration WHERE brokerId = ? AND promotedCandidateId IS NULL', [currentBrokerId]);
+                    const [qrCount] = await db_1.pool.query('SELECT COUNT(id) as count FROM QuickRegistration WHERE brokerId = ?', [currentBrokerId]);
                     if (!qrCount || Number(qrCount[0]?.count) === 0) {
                         await db_1.pool.query('DELETE FROM Broker WHERE id = ?', [currentBrokerId]);
                         console.log(`[LEADER-SYNC] Cleaned up empty broker "${brokerName}" (${currentBrokerId}) from DAERA OFFICE 2`);
@@ -453,9 +459,9 @@ async function rebalanceDaeraOfficeCandidates() {
        WHERE UPPER(l.name) IN ('DAERA OFFICE 2', 'DAIRA OFFICE 2')`);
         for (const b of d2Brokers || []) {
             const [countRes] = await db_1.pool.query('SELECT COUNT(id) as count FROM Candidate WHERE brokerId = ?', [b.id]);
-            if (countRes && countRes[0]?.count === 0) {
-                const [qrCount] = await db_1.pool.query('SELECT COUNT(id) as count FROM QuickRegistration WHERE brokerId = ? AND promotedCandidateId IS NULL', [b.id]);
-                if (!qrCount || qrCount[0]?.count === 0) {
+            if (countRes && Number(countRes[0]?.count) === 0) {
+                const [qrCount] = await db_1.pool.query('SELECT COUNT(id) as count FROM QuickRegistration WHERE brokerId = ?', [b.id]);
+                if (!qrCount || Number(qrCount[0]?.count) === 0) {
                     await db_1.pool.query('DELETE FROM Broker WHERE id = ?', [b.id]);
                     console.log(`[LEADER-SYNC] Cleaned up empty broker "${b.name}" (${b.id}) from DAERA OFFICE 2`);
                 }
