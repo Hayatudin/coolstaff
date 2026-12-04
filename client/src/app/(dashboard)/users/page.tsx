@@ -26,6 +26,7 @@ const AGENCIES = [
   { id: 'al-shablan', name: 'AL-Shablan' },
   { id: 'alm', name: 'ALMERSAH' },
   { id: 'almala', name: 'ALMALA' },
+  { id: 'arous', name: 'AROUS' },
   { id: 'ka7', name: 'KAAFAAT' },
   { id: 'ku2', name: 'KHUZAM' },
   { id: 'ma', name: 'MA Standard' },

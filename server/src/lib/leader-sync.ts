@@ -329,7 +329,7 @@ export async function checkAndMoveCandidateToDaera2(candidateId: string): Promis
         return;
       }
 
-      const validTemplates = ['ussus', 'al-shablan', 'alm', 'almala', 'ka7', 'ku2', 'ma', 'ra', 'vision'];
+      const validTemplates = ['ussus', 'al-shablan', 'alm', 'almala', 'arous', 'ka7', 'ku2', 'ma', 'ra', 'vision'];
       const normalizeTmpl = (val: unknown): string | null => {
         if (typeof val !== 'string') return null;
         const clean = val.replace(/^tmpl-/i, '').trim().toLowerCase();

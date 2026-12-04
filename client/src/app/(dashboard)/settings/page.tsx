@@ -151,6 +151,8 @@ export default function SettingsPage() {
 
   const templates = [
     { id: 'alm', name: 'ALM Template' },
+    { id: 'almala', name: 'ALMALA Template' },
+    { id: 'arous', name: 'AROUS Template' },
     { id: 'alshablan', name: 'Al Shablan Template' },
     { id: 'ka7', name: 'KA-7 Template' },
     { id: 'ku2', name: 'KU-2 Template' },

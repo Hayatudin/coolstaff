@@ -15,6 +15,7 @@ const TEMPLATES: Record<string, { name: string; fullName: string }> = {
   'al-shablan': { name: 'AL-Shablan', fullName: 'AL-SHABLAN RECRUITMENT COMPANY' },
   'alm': { name: 'ALMERSAH', fullName: 'ALMERSAH RECRUITMENT AGENCY' },
   'almala': { name: 'ALMALA', fullName: 'ALMALA RECRUITMENT COMPANY' },
+  'arous': { name: 'AROUS', fullName: 'AROUS ALSHAMAL RECRUITMENT COMPANY' },
   'ka7': { name: 'KAAFAAT', fullName: 'KAAFAAT ALAALAM RECRUITMENT COMPANY' },
   'ku2': { name: 'KHUZAM', fullName: 'KHUZAM  RECRUITMENT COMPANY' },
   'ma': { name: 'MA Standard', fullName: 'NAKHLAH RECRUITMENT COMPANY' },

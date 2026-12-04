@@ -74,6 +74,7 @@ const calculateAge = (dob) => {
 const TEMPLATE_MAP = {
     'tmpl-alm': 'CV ALM.docx',
     'tmpl-almala': 'CV Almala.docx',
+    'tmpl-arous': 'CV Almala.docx',
     'tmpl-ka7': 'CV KA-7-v3.docx',
     'tmpl-ku2': 'CV KU2.docx',
     'tmpl-ma': 'CV MA.docx',

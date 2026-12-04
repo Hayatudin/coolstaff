@@ -21,6 +21,7 @@ import { useSession } from '@/lib/auth-client';
 // Import CV templates
 import ALMTemplate from '@/components/cv/templates/ALMTemplate';
 import AlmalaTemplate from '@/components/cv/templates/AlmalaTemplate';
+import ArousTemplate from '@/components/cv/templates/ArousTemplate';
 import KA7Template from '@/components/cv/templates/KA7Template';
 import KU2Template from '@/components/cv/templates/KU2Template';
 import MATemplate from '@/components/cv/templates/MATemplate';
@@ -34,6 +35,7 @@ const TEMPLATES = [
   { id: 'al-shablan', name: 'AL-Shablan', category: 'Classic', color: 'bg-yellow-500', textColor: 'text-yellow-600', bgLight: 'bg-yellow-50', component: AlShablanTemplate },
   { id: 'alm', name: 'ALMERSAH', category: 'Classic', color: 'bg-blue-500', textColor: 'text-blue-600', bgLight: 'bg-blue-50', component: ALMTemplate },
   { id: 'almala', name: 'ALMALA', category: 'Classic', color: 'bg-teal-500', textColor: 'text-teal-600', bgLight: 'bg-teal-50', component: AlmalaTemplate },
+  { id: 'arous', name: 'AROUS', category: 'Classic', color: 'bg-amber-600', textColor: 'text-amber-700', bgLight: 'bg-amber-50', component: ArousTemplate },
   { id: 'ka7', name: 'KAAFAAT', category: 'Professional', color: 'bg-emerald-500', textColor: 'text-emerald-600', bgLight: 'bg-emerald-50', component: KA7Template },
   { id: 'ku2', name: 'KHUZAM', category: 'Minimal', color: 'bg-indigo-500', textColor: 'text-indigo-600', bgLight: 'bg-indigo-50', component: KU2Template },
   { id: 'ma', name: 'MA Standard', category: 'Modern', color: 'bg-orange-500', textColor: 'text-orange-600', bgLight: 'bg-orange-50', component: MATemplate },
@@ -48,6 +50,7 @@ const AGENCIES = [
   { id: 'ka7', name: 'KHAAFAAT' },
   { id: 'alm', name: 'ALMERSAH' },
   { id: 'almala', name: 'ALMALA' },
+  { id: 'arous', name: 'AROUS' },
   { id: 'al-shablan', name: 'AL-Shablan' },
   { id: 'ma', name: 'MA Standard' },
   { id: 'ra', name: 'RAYAAT' },

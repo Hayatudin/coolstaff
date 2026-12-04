@@ -201,7 +201,7 @@ async function buildGeneratedCvsList() {
         const candidatesWithAgency = await db_1.db
             .select()
             .from(db_1.candidate)
-            .where((0, drizzle_orm_1.inArray)(db_1.candidate.agency, ['ussus', 'al-shablan', 'alm', 'almala', 'ka7', 'ku2', 'ma', 'ra', 'vision']));
+            .where((0, drizzle_orm_1.inArray)(db_1.candidate.agency, ['ussus', 'al-shablan', 'alm', 'almala', 'arous', 'ka7', 'ku2', 'ma', 'ra', 'vision']));
         const existingCandidateIds = new Set(generatedCVs.map(cv => cv.candidateId));
         for (const cand of candidatesWithAgency) {
             if (!existingCandidateIds.has(cand.id)) {
@@ -235,7 +235,7 @@ async function buildGeneratedCvsList() {
          JOIN Broker b ON c.brokerId = b.id 
          JOIN Leader l ON b.leaderId = l.id 
          WHERE UPPER(l.name) IN ('DAERA OFFICE 2', 'DAIRA OFFICE 2')`).catch(() => [[]]);
-        const validAgencyTemplates = ['ussus', 'al-shablan', 'alm', 'almala', 'ka7', 'ku2', 'ma', 'ra', 'vision'];
+        const validAgencyTemplates = ['ussus', 'al-shablan', 'alm', 'almala', 'arous', 'ka7', 'ku2', 'ma', 'ra', 'vision'];
         for (const cand of d2Candidates || []) {
             const pNum = (cand.passportNumber || '').trim().toUpperCase();
             const profile = videoProfileMap.get(pNum);

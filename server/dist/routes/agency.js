@@ -40,6 +40,8 @@ function inferAgencyFromEmail(email) {
     const e = email.toLowerCase();
     if (e.includes('ussus'))
         return 'ussus';
+    if (e.includes('arous'))
+        return 'arous';
     if (e.includes('khuzam') || e.includes('ku2'))
         return 'ku2';
     if (e.includes('kafaat') || e.includes('ka7'))

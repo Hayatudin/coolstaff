@@ -251,6 +251,7 @@ export default function DashboardPage() {
       { id: 'al-shablan', name: 'AL-Shablan', color: '#eab308' },
       { id: 'alm', name: 'ALMERSAH', color: '#3b82f6' },
       { id: 'almala', name: 'ALMALA', color: '#14b8a6' },
+      { id: 'arous', name: 'AROUS', color: '#b45309' },
       { id: 'ka7', name: 'KAAFAAT', color: '#10b981' },
       { id: 'ku2', name: 'KHUZAM', color: '#6366f1' },
       { id: 'ma', name: 'MA Standard', color: '#f97316' },
