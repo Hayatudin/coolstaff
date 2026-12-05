@@ -350,15 +350,24 @@ export async function checkAndMoveCandidateToDaera2(candidateId: string): Promis
         }
       }
 
-      const finalAgency = targetAgency || 'alm';
+      if (!targetAgency) {
+        if (existingCvs && existingCvs.length > 0) {
+          await pool.query(
+            'UPDATE GeneratedCV SET facePhotoUrl = COALESCE(?, facePhotoUrl), fullBodyPhotoUrl = COALESCE(?, fullBodyPhotoUrl), updatedAt = NOW(3) WHERE candidateId = ?',
+            [cand.facePhotoUrl || null, cand.fullBodyPhotoUrl || null, candidateId]
+          );
+        }
+        // No CV template has been assigned yet; keep Candidate.agency untouched and don't auto-create an 'alm' CV.
+        return;
+      }
 
       if (!existingCvs || existingCvs.length === 0) {
         const newCvId = 'cv' + generateId().slice(0, 23);
         await pool.query(
           'INSERT INTO GeneratedCV (id, candidateId, templateId, facePhotoUrl, fullBodyPhotoUrl, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, NOW(3), NOW(3))',
-          [newCvId, candidateId, finalAgency, cand.facePhotoUrl || null, cand.fullBodyPhotoUrl || null]
+          [newCvId, candidateId, targetAgency, cand.facePhotoUrl || null, cand.fullBodyPhotoUrl || null]
         );
-        console.log(`[LEADER-SYNC] Created GeneratedCV for candidate ${candidateId} under template "${finalAgency}"`);
+        console.log(`[LEADER-SYNC] Created GeneratedCV for candidate ${candidateId} under template "${targetAgency}"`);
       } else {
         await pool.query(
           'UPDATE GeneratedCV SET facePhotoUrl = COALESCE(?, facePhotoUrl), fullBodyPhotoUrl = COALESCE(?, fullBodyPhotoUrl), updatedAt = NOW(3) WHERE candidateId = ?',
@@ -367,7 +376,7 @@ export async function checkAndMoveCandidateToDaera2(candidateId: string): Promis
       }
 
       // Ensure candidate.agency matches
-      await pool.query('UPDATE Candidate SET agency = ? WHERE id = ?', [finalAgency, candidateId]);
+      await pool.query('UPDATE Candidate SET agency = ? WHERE id = ?', [targetAgency, candidateId]);
     } catch (cvErr) {
       console.warn('[LEADER-SYNC] Error ensuring GeneratedCV:', cvErr);
     }

@@ -264,17 +264,23 @@ async function checkAndMoveCandidateToDaera2(candidateId) {
                     targetAgency = normalizeTmpl(qr[0].agency);
                 }
             }
-            const finalAgency = targetAgency || 'alm';
+            if (!targetAgency) {
+                if (existingCvs && existingCvs.length > 0) {
+                    await db_1.pool.query('UPDATE GeneratedCV SET facePhotoUrl = COALESCE(?, facePhotoUrl), fullBodyPhotoUrl = COALESCE(?, fullBodyPhotoUrl), updatedAt = NOW(3) WHERE candidateId = ?', [cand.facePhotoUrl || null, cand.fullBodyPhotoUrl || null, candidateId]);
+                }
+                // No CV template has been assigned yet; keep Candidate.agency untouched and don't auto-create an 'alm' CV.
+                return;
+            }
             if (!existingCvs || existingCvs.length === 0) {
                 const newCvId = 'cv' + (0, db_1.generateId)().slice(0, 23);
-                await db_1.pool.query('INSERT INTO GeneratedCV (id, candidateId, templateId, facePhotoUrl, fullBodyPhotoUrl, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, NOW(3), NOW(3))', [newCvId, candidateId, finalAgency, cand.facePhotoUrl || null, cand.fullBodyPhotoUrl || null]);
-                console.log(`[LEADER-SYNC] Created GeneratedCV for candidate ${candidateId} under template "${finalAgency}"`);
+                await db_1.pool.query('INSERT INTO GeneratedCV (id, candidateId, templateId, facePhotoUrl, fullBodyPhotoUrl, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, NOW(3), NOW(3))', [newCvId, candidateId, targetAgency, cand.facePhotoUrl || null, cand.fullBodyPhotoUrl || null]);
+                console.log(`[LEADER-SYNC] Created GeneratedCV for candidate ${candidateId} under template "${targetAgency}"`);
             }
             else {
                 await db_1.pool.query('UPDATE GeneratedCV SET facePhotoUrl = COALESCE(?, facePhotoUrl), fullBodyPhotoUrl = COALESCE(?, fullBodyPhotoUrl), updatedAt = NOW(3) WHERE candidateId = ?', [cand.facePhotoUrl || null, cand.fullBodyPhotoUrl || null, candidateId]);
             }
             // Ensure candidate.agency matches
-            await db_1.pool.query('UPDATE Candidate SET agency = ? WHERE id = ?', [finalAgency, candidateId]);
+            await db_1.pool.query('UPDATE Candidate SET agency = ? WHERE id = ?', [targetAgency, candidateId]);
         }
         catch (cvErr) {
             console.warn('[LEADER-SYNC] Error ensuring GeneratedCV:', cvErr);

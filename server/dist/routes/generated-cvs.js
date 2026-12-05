@@ -266,7 +266,7 @@ async function buildGeneratedCvsList() {
                     }
                 }
                 if (!tId)
-                    tId = 'alm';
+                    continue;
                 const mergedCand = {
                     ...cand,
                     facePhotoUrl: facePhotoUrl || '',

@@ -777,7 +777,7 @@ function RegistrationContent() {
           visaSelected: isEditMode ? (candidates.find(c => c.id === editId)?.visaSelected || false) : false,
           registeredById: session?.user?.id || null,
           quickRegistrationId: quickRegistrationId || null,
-          agency: (personalInfo as any).agency || candidateAgency || quickRegData?.agency || quickRegData?.office || (isEditMode ? candidates.find(c => c.id === editId)?.agency : undefined) || 'alm',
+          agency: (personalInfo as any).agency || candidateAgency || quickRegData?.agency || quickRegData?.office || (isEditMode ? candidates.find(c => c.id === editId)?.agency : undefined) || 'daera',
         }),
       });
 
@@ -836,9 +836,14 @@ function RegistrationContent() {
               Add Another Candidate
             </Button>
           )}
-          <a href={`/cv-generator${registeredCandidateId ? `?candidateId=${registeredCandidateId}` : ''}`}>
-            <Button variant="primary">Generate CV</Button>
-          </a>
+          <Button
+            variant="primary"
+            onClick={() =>
+              router.push(`/cv-generator${registeredCandidateId ? `?candidateId=${encodeURIComponent(registeredCandidateId)}` : ''}`)
+            }
+          >
+            Generate CV
+          </Button>
         </div>
       </div>
     );

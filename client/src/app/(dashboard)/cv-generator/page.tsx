@@ -36,10 +36,12 @@ const TEMPLATES: any[] = [
 
 import { useCandidates } from '@/hooks/useCandidates';
 import { authClient } from '@/lib/auth-client';
+import { useQueryClient } from '@tanstack/react-query';
 
 function CVGeneratorContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const urlCandidateId = searchParams.get('candidateId');
 
   const { data: session } = authClient.useSession();
@@ -47,9 +49,23 @@ function CVGeneratorContent() {
   const isSuperAdmin = userRole === 'super_admin';
 
   const { candidates, isLoading, mutate: setCandidates } = useCandidates();
-  const nonCallingCandidates = React.useMemo(() => candidates.filter((c: Candidate) => c.broker?.name !== 'Calling' && !c.broker?.isLocked && !c.isLocked && c.personalInfo?.job !== 'Calling'), [candidates]);
+  const nonCallingCandidates = React.useMemo(
+    () =>
+      candidates.filter(
+        (c: Candidate) =>
+          c.broker?.name !== 'Calling' &&
+          !c.broker?.isLocked &&
+          !c.isLocked &&
+          c.personalInfo?.job !== 'Calling'
+      ),
+    [candidates]
+  );
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(urlCandidateId);
+  const [directCandidate, setDirectCandidate] = useState<Candidate | null>(null);
+  const [isDirectLoading, setIsDirectLoading] = useState(false);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('al-shablan');
+  const userPickedTemplateRef = useRef(false);
+  const syncedCandidateTemplateRef = useRef<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [toastType, setToastType] = useState<'success' | 'error'>('success');
   const [isDownloadOpen, setIsDownloadOpen] = useState(false);
@@ -63,19 +79,99 @@ function CVGeneratorContent() {
     return TEMPLATES;
   }, []);
 
-  // When candidate changes, pre-select their existing template or default
+  const handleSelectCandidate = (id: string) => {
+    userPickedTemplateRef.current = false;
+    syncedCandidateTemplateRef.current = null;
+    setSelectedCandidateId(id);
+  };
+
+  const handleSelectTemplate = (id: string) => {
+    userPickedTemplateRef.current = true;
+    setSelectedTemplateId(id);
+  };
+
+  // Sync URL ?candidateId= whenever it changes
   React.useEffect(() => {
-    if (selectedCandidateId && generatedCvs.length > 0) {
-      const existingCv = generatedCvs.find(cv => cv.candidateId === selectedCandidateId);
-      if (existingCv) {
-        setSelectedTemplateId(existingCv.templateId);
-      } else {
-        setSelectedTemplateId('al-shablan');
+    if (urlCandidateId) {
+      userPickedTemplateRef.current = false;
+      syncedCandidateTemplateRef.current = null;
+      setSelectedCandidateId(urlCandidateId);
+    }
+  }, [urlCandidateId]);
+
+  // Direct fallback fetch so /cv-generator?candidateId=... always shows the candidate immediately,
+  // even while the full /api/candidates list is loading or cached.
+  React.useEffect(() => {
+    if (!selectedCandidateId) {
+      setDirectCandidate(null);
+      return;
+    }
+
+    const existsInList = nonCallingCandidates.some((c: Candidate) => c.id === selectedCandidateId);
+    if (existsInList) {
+      setDirectCandidate(null);
+      return;
+    }
+
+    let cancelled = false;
+    setIsDirectLoading(true);
+    api(`/api/candidates/${encodeURIComponent(selectedCandidateId)}`, { cache: 'no-store' })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return await res.json();
+      })
+      .then((cand) => {
+        if (!cancelled && cand?.id) {
+          setDirectCandidate(cand);
+        }
+      })
+      .catch((err) => {
+        console.warn('Direct candidate fetch failed:', err);
+      })
+      .finally(() => {
+        if (!cancelled) setIsDirectLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCandidateId, nonCallingCandidates]);
+
+  const selectableCandidates = React.useMemo(() => {
+    if (
+      directCandidate &&
+      !nonCallingCandidates.some((c: Candidate) => c.id === directCandidate.id) &&
+      directCandidate.broker?.name !== 'Calling' &&
+      directCandidate.personalInfo?.job !== 'Calling'
+    ) {
+      return [directCandidate, ...nonCallingCandidates];
+    }
+    return nonCallingCandidates;
+  }, [directCandidate, nonCallingCandidates]);
+
+  const selectedCandidate =
+    selectableCandidates.find((c: Candidate) => c.id === selectedCandidateId) || null;
+
+  // Pre-select existing template when candidate already has a saved CV, without overwriting manual clicks
+  React.useEffect(() => {
+    if (!selectedCandidateId) return;
+    if (userPickedTemplateRef.current) return;
+
+    const existingCv = generatedCvs.find((cv) => cv.candidateId === selectedCandidateId);
+    const savedTmpl = (existingCv?.templateId || selectedCandidate?.latestCVTemplate || '')
+      .replace(/^tmpl-/i, '')
+      .toLowerCase();
+
+    if (savedTmpl && TEMPLATES.some((t) => t.id === savedTmpl)) {
+      if (syncedCandidateTemplateRef.current !== `${selectedCandidateId}:${savedTmpl}`) {
+        syncedCandidateTemplateRef.current = `${selectedCandidateId}:${savedTmpl}`;
+        setSelectedTemplateId(savedTmpl);
       }
-    } else {
+    } else if (syncedCandidateTemplateRef.current === null) {
+      syncedCandidateTemplateRef.current = `${selectedCandidateId}:default`;
       setSelectedTemplateId('al-shablan');
     }
-  }, [selectedCandidateId, generatedCvs]);
+  }, [selectedCandidateId, generatedCvs, selectedCandidate?.latestCVTemplate]);
 
   // Fetch existing generated CVs on mount
   React.useEffect(() => {
@@ -89,17 +185,6 @@ function CVGeneratorContent() {
 
   // Ref for the CV container to print or capture
   const cvRef = useRef<HTMLDivElement>(null);
-
-  React.useEffect(() => {
-    // Auto-select if candidateId was passed via URL and exists in data
-    if (urlCandidateId && nonCallingCandidates.length > 0 && !selectedCandidateId) {
-      if (nonCallingCandidates.some((c: Candidate) => c.id === urlCandidateId)) {
-        setSelectedCandidateId(urlCandidateId);
-      }
-    }
-  }, [urlCandidateId, nonCallingCandidates, selectedCandidateId]);
-
-  const selectedCandidate = nonCallingCandidates.find(c => c.id === selectedCandidateId) || null;
 
   const [passportPhotoB64, setPassportPhotoB64] = useState<string | null>(null);
 
@@ -195,23 +280,62 @@ function CVGeneratorContent() {
         }
       } catch (_) {}
 
+      if (!response.ok) {
+        throw new Error(data?.error || 'Failed to save CV');
+      }
+
       const templateName = TEMPLATES.find(t => t.id === selectedTemplateId)?.name || selectedTemplateId;
       showToast(`CV saved in ${templateName} template!`, 'success');
 
-      // Refresh generated CVs list in background
+      setCandidates((prev) =>
+        prev.map((c) =>
+          c.id === selectedCandidateId
+            ? { ...c, latestCVTemplate: selectedTemplateId, agency: selectedTemplateId }
+            : c
+        )
+      );
+      if (directCandidate && directCandidate.id === selectedCandidateId) {
+        setDirectCandidate({ ...directCandidate, latestCVTemplate: selectedTemplateId, agency: selectedTemplateId });
+      }
+
+      // Refresh generated CVs list and invalidate related caches
       try {
         const refreshed = await api('/api/generated-cvs').then(r => r.json());
         if (Array.isArray(refreshed)) setGeneratedCvs(refreshed);
       } catch (_) {}
+      queryClient.invalidateQueries({ queryKey: ['candidates'] });
+      queryClient.invalidateQueries({ queryKey: ['generatedCVs'] });
+      queryClient.invalidateQueries({ queryKey: ['agency-available-candidates'] });
+      if (selectedCandidateId) {
+        queryClient.invalidateQueries({ queryKey: ['candidate', selectedCandidateId] });
+      }
+      window.dispatchEvent(new Event('app-refresh'));
     } catch (err: any) {
       console.warn('Save Error:', err.message || err);
-      showToast('Failed to save CV. Please try again.', 'error');
+      showToast(err?.message || 'Failed to save CV. Please try again.', 'error');
     } finally {
       setIsDownloading(false);
     }
   };
 
   const isReady = selectedCandidate !== null;
+  const isWaitingForCandidate = Boolean(selectedCandidateId) && !selectedCandidate && (isLoading || isDirectLoading);
+
+  const renderSaveButton = (size: 'sm' | 'md' = 'md') => (
+    <Button
+      onClick={handleSave}
+      size={size}
+      className="flex items-center gap-2"
+      disabled={isDownloading}
+    >
+      {isDownloading ? (
+        <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+      ) : (
+        <CheckCircle2 size={size === 'sm' ? 16 : 18} />
+      )}
+      {isDownloading ? 'Saving...' : 'Save Template'}
+    </Button>
+  );
 
   return (
     <div className="print:bg-white print:m-0 print:p-0">
@@ -251,18 +375,7 @@ function CVGeneratorContent() {
         </div>
         {isReady && (
           <div className="relative print:hidden">
-            <Button
-              onClick={handleSave}
-              className="flex items-center gap-2"
-              disabled={isDownloading}
-            >
-              {isDownloading ? (
-                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              ) : (
-                <CheckCircle2 size={18} />
-              )}
-              {isDownloading ? 'Saving...' : 'Save Template'}
-            </Button>
+            {renderSaveButton()}
           </div>
         )}
       </div>
@@ -277,38 +390,52 @@ function CVGeneratorContent() {
               <h2 className="font-semibold text-text-primary">Candidate</h2>
             </div>
             <CandidateSelector
-              candidates={nonCallingCandidates}
+              candidates={selectableCandidates}
               selectedId={selectedCandidateId}
-              onSelect={setSelectedCandidateId}
+              onSelect={handleSelectCandidate}
+              isLoading={isLoading || isDirectLoading}
             />
           </div>
 
           {/* Template Selection Card */}
-          <div className="bg-surface rounded-[1.5rem] border border-border/50 shadow-[0_8px_30px_rgb(0,0,0,0.04)] p-6">
+          <div className="bg-surface rounded-[1.5rem] border border-border/50 shadow-[0_8px_30px_rgb(0,0,0,0.04)] p-6 space-y-4">
             <TemplateGrid
               templates={visibleTemplates}
               selectedId={selectedTemplateId}
-              onSelect={setSelectedTemplateId}
+              onSelect={handleSelectTemplate}
             />
+            {isReady && (
+              <div className="pt-4 border-t border-border flex justify-end">
+                {renderSaveButton()}
+              </div>
+            )}
           </div>
         </div>
 
         {/* Right Panel - CV Preview */}
         <div className="xl:col-span-3">
           <div className="bg-surface rounded-[1.5rem] border border-border/50 shadow-[0_8px_30px_rgb(0,0,0,0.04)] p-6 sticky top-20">
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
               <h2 className="font-semibold text-text-primary">Live CV Layout Preview</h2>
               {isReady && (
-                <span className="px-2.5 py-0.5 bg-success-light text-green-700 text-xs font-medium rounded-full flex items-center gap-1">
-                  <CheckCircle2 size={12} /> Ready
-                </span>
+                <div className="flex items-center gap-3 print:hidden">
+                  <span className="px-2.5 py-0.5 bg-success-light text-green-700 text-xs font-medium rounded-full flex items-center gap-1">
+                    <CheckCircle2 size={12} /> Ready
+                  </span>
+                  {renderSaveButton('sm')}
+                </div>
               )}
             </div>
 
             <div className="border border-border rounded-xl overflow-hidden shadow-inner bg-gray-100 p-4">
               <div className="max-w-[800px] mx-auto shadow-2xl overflow-hidden">
                 <div id="cv-print-area" ref={cvRef}>
-                  {candidateWithFullUrls ? (
+                  {isWaitingForCandidate ? (
+                    <div className="flex flex-col items-center justify-center py-20 text-center bg-white min-h-[700px] print:hidden">
+                      <div className="w-8 h-8 border-4 border-primary/30 border-t-primary rounded-full animate-spin mb-4" />
+                      <p className="text-sm text-text-secondary">Loading candidate details...</p>
+                    </div>
+                  ) : candidateWithFullUrls ? (
                     <>
                       {isPreloading ? (
                         <div className="flex flex-col items-center justify-center py-20 text-center bg-white min-h-[700px]">

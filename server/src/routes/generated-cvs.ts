@@ -255,7 +255,7 @@ export async function buildGeneratedCvsList(): Promise<any[]> {
               }
             }
           }
-          if (!tId) tId = 'alm';
+          if (!tId) continue;
 
           const mergedCand = {
             ...cand,

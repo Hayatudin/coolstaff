@@ -9,9 +9,10 @@ interface CandidateSelectorProps {
   candidates: Candidate[];
   selectedId: string | null;
   onSelect: (id: string) => void;
+  isLoading?: boolean;
 }
 
-export default function CandidateSelector({ candidates, selectedId, onSelect }: CandidateSelectorProps) {
+export default function CandidateSelector({ candidates, selectedId, onSelect, isLoading = false }: CandidateSelectorProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const ref = useRef<HTMLDivElement>(null);
@@ -39,14 +40,14 @@ export default function CandidateSelector({ candidates, selectedId, onSelect }: 
         {selected ? (
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center text-white text-xs font-bold">
-              {selected.passportData.givenNames[0]}{selected.passportData.surname[0]}
+              {(selected.passportData?.givenNames?.[0] || '')}{(selected.passportData?.surname?.[0] || '')}
             </div>
             <div>
-              <p className="text-sm font-medium text-text-primary">{selected.passportData.givenNames} {selected.passportData.surname}</p>
-              <p className="text-xs text-text-tertiary">{selected.passportData.passportNumber} • {selected.passportData.nationality}</p>
+              <p className="text-sm font-medium text-text-primary">{selected.passportData?.givenNames} {selected.passportData?.surname}</p>
+              <p className="text-xs text-text-tertiary">{selected.passportData?.passportNumber}{selected.passportData?.nationality ? ` • ${selected.passportData.nationality}` : ''}</p>
             </div>
           </div>
-        ) : <span className="text-sm text-text-tertiary">Choose a registered candidate...</span>}
+        ) : <span className="text-sm text-text-tertiary">{isLoading && selectedId ? 'Loading candidate...' : 'Choose a registered candidate...'}</span>}
         <ChevronDown size={16} className={cn('text-text-tertiary transition-transform', isOpen && 'rotate-180')} />
       </button>
 
@@ -58,18 +59,20 @@ export default function CandidateSelector({ candidates, selectedId, onSelect }: 
           </div>
           <div className="max-h-56 overflow-y-auto py-1">
             {filtered.length === 0 ? (
-              <p className="px-4 py-3 text-sm text-text-tertiary text-center">No candidates found</p>
+              <p className="px-4 py-3 text-sm text-text-tertiary text-center">
+                {isLoading ? 'Loading candidates...' : 'No candidates found'}
+              </p>
             ) : filtered.map(c => (
               <button key={c.id} type="button" onClick={() => { onSelect(c.id); setIsOpen(false); setSearch(''); }}
                 className={cn('w-full flex items-center justify-between px-4 py-2.5 text-left cursor-pointer hover:bg-primary-50 transition-colors',
                   selectedId === c.id && 'bg-primary-50')}>
                 <div className="flex items-center gap-3">
                   <div className="w-8 h-8 rounded-full bg-gradient-to-br from-primary-light to-accent flex items-center justify-center text-white text-xs font-bold">
-                    {c.passportData.givenNames[0]}{c.passportData.surname[0]}
+                    {(c.passportData?.givenNames?.[0] || '')}{(c.passportData?.surname?.[0] || '')}
                   </div>
                   <div>
-                    <p className="text-sm font-medium text-text-primary">{c.passportData.givenNames} {c.passportData.surname}</p>
-                    <p className="text-xs text-text-tertiary">{c.passportData.passportNumber}</p>
+                    <p className="text-sm font-medium text-text-primary">{c.passportData?.givenNames} {c.passportData?.surname}</p>
+                    <p className="text-xs text-text-tertiary">{c.passportData?.passportNumber}</p>
                   </div>
                 </div>
                 {selectedId === c.id && <Check size={14} className="text-primary" />}

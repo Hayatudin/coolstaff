@@ -473,25 +473,33 @@ router.post('/', async (req, res) => {
             let resolvedAgency = normalizeTemplateId(body.office) ||
                 normalizeTemplateId(body.templateId) ||
                 normalizeTemplateId(body.agency);
-            if (!resolvedAgency) {
+            const rawAgency = typeof body.agency === 'string' ? body.agency.trim().toLowerCase() : '';
+            let qrAgency = null;
+            if (!resolvedAgency || !rawAgency) {
                 try {
                     if (body.quickRegistrationId) {
                         const [qr] = await db_1.pool.query('SELECT agency FROM QuickRegistration WHERE id = ? LIMIT 1', [body.quickRegistrationId]);
-                        if (qr && qr.length > 0) {
-                            resolvedAgency = normalizeTemplateId(qr[0].agency);
+                        if (qr && qr.length > 0 && typeof qr[0].agency === 'string') {
+                            qrAgency = qr[0].agency.trim().toLowerCase() || null;
+                            if (!resolvedAgency)
+                                resolvedAgency = normalizeTemplateId(qr[0].agency);
                         }
                     }
                     else if (body.passportData?.passportNumber) {
                         const [qr] = await db_1.pool.query('SELECT agency FROM QuickRegistration WHERE UPPER(TRIM(passportNumber)) = UPPER(TRIM(?)) LIMIT 1', [body.passportData.passportNumber]);
-                        if (qr && qr.length > 0) {
-                            resolvedAgency = normalizeTemplateId(qr[0].agency);
+                        if (qr && qr.length > 0 && typeof qr[0].agency === 'string') {
+                            qrAgency = qr[0].agency.trim().toLowerCase() || null;
+                            if (!resolvedAgency)
+                                resolvedAgency = normalizeTemplateId(qr[0].agency);
                         }
                     }
                 }
                 catch (_) { }
             }
-            finalTemplateId = resolvedAgency || 'alm';
-            candidateAgency = finalTemplateId;
+            // Only create an initial GeneratedCV when a valid CV template was explicitly chosen;
+            // never auto-assign 'alm' (ALMERSAH) by default before a CV agency is selected.
+            finalTemplateId = resolvedAgency;
+            candidateAgency = resolvedAgency || rawAgency || qrAgency || 'daera';
         }
         const candidateId = (0, db_1.generateId)();
         const candidateValues = {
@@ -1032,10 +1040,11 @@ router.patch('/bulk-cv-downloaded', async (req, res) => {
                     const existingCVs = await db_1.db.select().from(db_1.generatedCv).where((0, drizzle_orm_1.eq)(db_1.generatedCv.candidateId, id));
                     if (existingCVs.length === 0) {
                         const [cands] = await db_1.pool.query('SELECT facePhotoUrl, fullBodyPhotoUrl, agency FROM Candidate WHERE id = ? LIMIT 1', [id]);
-                        if (cands && cands.length > 0) {
+                        const resolvedTemplateId = cands?.[0] ? normalizeTemplateId(cands[0].agency) : null;
+                        if (cands && cands.length > 0 && resolvedTemplateId) {
                             await db_1.db.insert(db_1.generatedCv).values({
                                 candidateId: id,
-                                templateId: normalizeTemplateId(cands[0].agency) || 'alm',
+                                templateId: resolvedTemplateId,
                                 facePhotoUrl: cands[0].facePhotoUrl || '',
                                 fullBodyPhotoUrl: cands[0].fullBodyPhotoUrl || ''
                             });
@@ -1197,10 +1206,11 @@ router.patch('/:id', async (req, res) => {
             const existingCVs = await db_1.db.select().from(db_1.generatedCv).where((0, drizzle_orm_1.eq)(db_1.generatedCv.candidateId, id));
             if (existingCVs.length === 0) {
                 const [cands] = await db_1.pool.query('SELECT facePhotoUrl, fullBodyPhotoUrl, agency FROM Candidate WHERE id = ? LIMIT 1', [id]);
-                if (cands && cands.length > 0) {
+                const resolvedTemplateId = cands?.[0] ? normalizeTemplateId(cands[0].agency) : null;
+                if (cands && cands.length > 0 && resolvedTemplateId) {
                     await db_1.db.insert(db_1.generatedCv).values({
                         candidateId: id,
-                        templateId: normalizeTemplateId(cands[0].agency) || 'alm',
+                        templateId: resolvedTemplateId,
                         facePhotoUrl: cands[0].facePhotoUrl || '',
                         fullBodyPhotoUrl: cands[0].fullBodyPhotoUrl || ''
                     });
