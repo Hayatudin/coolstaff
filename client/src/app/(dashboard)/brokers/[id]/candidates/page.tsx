@@ -753,8 +753,8 @@ export default function BrokerCandidatesPage() {
       if (c.isLocked) return false;
       // Do not download candidates whose medical status is fit
       if (c.medicalStatus?.toLowerCase() === 'fit') return false;
-      if (visaFilter === 'visa-selected') return c.visaSelected === true;
-      return c.visaSelected !== true;
+      if (visaFilter === 'visa-selected') return Boolean(c.visaSelected);
+      return !c.visaSelected;
     });
 
     if (candidatesToDownload.length === 0) {
@@ -1092,9 +1092,10 @@ export default function BrokerCandidatesPage() {
       const matchesSearch = name.includes(query) || passport.includes(query);
 
       // 2. Visa Status Filter
+      const isVisaSelected = Boolean(c.visaSelected);
       const matchesVisa = visaFilter === 'visa-selected'
-        ? c.visaSelected === true
-        : c.visaSelected !== true;
+        ? isVisaSelected
+        : !isVisaSelected;
 
       // 3. Religion Filter
       let matchesReligion = true;

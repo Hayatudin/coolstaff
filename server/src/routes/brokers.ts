@@ -323,6 +323,10 @@ router.get('/:id/candidates', async (req: Request, res: Response) => {
         ...c,
         isLocked: c.isLocked === 1 || c.isLocked === true,
         cvDownloaded: c.cvDownloaded === 1 || c.cvDownloaded === true,
+        visaSelected: c.visaSelected === 1 || c.visaSelected === true,
+        isRequested: c.isRequested === 1 || c.isRequested === true,
+        isFlagged: c.isFlagged === 1 || c.isFlagged === true,
+        allowVideo: c.allowVideo === 1 || c.allowVideo === true,
         price: isSuperAdmin ? (c.price || null) : null,
       })),
     };
