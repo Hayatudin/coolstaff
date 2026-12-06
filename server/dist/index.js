@@ -71,6 +71,7 @@ app.use((req, res, next) => {
     }
     res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, PATCH');
     res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, Cookie');
+    res.header('Access-Control-Expose-Headers', 'Content-Disposition');
     res.header('Access-Control-Allow-Credentials', 'true');
     res.header('Access-Control-Max-Age', '86400');
     // Disable HTTP/3 Alt-Svc to prevent QUIC UDP packet drop on slower networks / desktop hotspots
@@ -90,6 +91,7 @@ app.all('/api/auth/*', async (req, res) => {
     }
     res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, PATCH');
     res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, Cookie');
+    res.header('Access-Control-Expose-Headers', 'Content-Disposition');
     res.header('Access-Control-Allow-Credentials', 'true');
     res.header('Access-Control-Max-Age', '86400');
     res.header('Alt-Svc', 'clear');

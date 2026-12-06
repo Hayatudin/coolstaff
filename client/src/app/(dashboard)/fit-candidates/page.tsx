@@ -17,6 +17,7 @@ import { Candidate } from '@/types';
 
 import { useCandidates, clearCandidatesCache } from '@/hooks/useCandidates';
 import { cn, getFileUrl, convertImageToBase64 } from '@/lib/utils';
+import { buildCvFileName, dataUrlToBlob, downloadBlob } from '@/lib/cvDownload';
 import { authClient } from '@/lib/auth-client';
 
 // Import CV templates
@@ -604,12 +605,11 @@ const normalizeLanguageName = (lang: string): string => {
       setIsDownloading(true);
       try {
         const htmlToImage = await import('html-to-image');
-        const pNo = (downloadingCv.candidate?.passportNumber || downloadingCv.candidate?.passportData?.passportNumber || '').replace(/[^a-zA-Z0-9]/g, '');
-        const given = (downloadingCv.candidate?.givenNames || downloadingCv.candidate?.passportData?.givenNames || '').trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_]/g, '');
-        const sur = (downloadingCv.candidate?.surname || downloadingCv.candidate?.passportData?.surname || '').trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_]/g, '');
-        const namePart = [given, sur].filter(Boolean).join('_') || 'CV';
-        const tmplPart = downloadingCv.templateId ? downloadingCv.templateId.toUpperCase() : '';
-        const fileName = pNo ? `${pNo}_${namePart}${tmplPart ? `_${tmplPart}` : ''}` : `${namePart}${tmplPart ? `_${tmplPart}` : ''}`;
+        const tmplPart = downloadingCv.templateId ? downloadingCv.templateId.replace(/^tmpl-/i, '').toUpperCase() : '';
+        const fileName = buildCvFileName({
+          candidate: downloadingCv.candidate,
+          templateLabel: tmplPart,
+        });
 
         const origH = el.style.height; const origO = el.style.overflow;
         el.style.height = 'auto'; el.style.overflow = 'visible';
@@ -623,14 +623,6 @@ const normalizeLanguageName = (lang: string): string => {
         el.style.height = origH; el.style.overflow = origO;
 
         if (cancelled) return;
-
-        const downloadBlob = (blob: Blob, name: string) => {
-          const url = window.URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.style.display = 'none'; a.href = url; a.download = name;
-          document.body.appendChild(a); a.click();
-          setTimeout(() => { document.body.removeChild(a); window.URL.revokeObjectURL(url); }, 2000);
-        };
 
         if (downloadFormat === 'doc') {
           const payload = {
@@ -654,8 +646,7 @@ const normalizeLanguageName = (lang: string): string => {
           downloadBlob(blob, `${fileName}.docx`);
           showToast('Editable DOCX Downloaded!');
         } else if (downloadFormat === 'jpg') {
-          const res = await fetch(dataUrl);
-          downloadBlob(await res.blob(), `${fileName}.jpg`);
+          downloadBlob(dataUrlToBlob(dataUrl), `${fileName}.jpg`);
           showToast('Downloaded as JPG');
         } else {
           const { jsPDF } = await import('jspdf');
@@ -826,15 +817,16 @@ const normalizeLanguageName = (lang: string): string => {
                 throw new Error('CV template layout element not found in DOM.');
               }
 
-              const pNo = pData.passportNumber || candidate.passportNumber || candidate.id.slice(-6);
-              const namePart = `${givenNames}_${surname}`.trim().replace(/\s+/g, '_');
-
-              const rawTemplateId = candidate.latestCVTemplate || 'alm';
+              const rawTemplateId = candidate.latestCVTemplate || candidate.generatedCVs?.[0]?.templateId || 'alm';
               const templateId = rawTemplateId.replace('tmpl-', '').toLowerCase();
               const templateObj = TEMPLATES.find(t => t.id === templateId);
-              const templateName = templateObj ? templateObj.name.replace(/\s+/g, '_') : 'ALMERSAH';
+              const templateName = (templateObj ? templateObj.name.replace(/\s+/g, '_') : 'ALMERSAH').replace(/[^a-zA-Z0-9_]/g, '');
 
-              const safeName = pNo ? `${pNo}_${namePart}_${templateName}`.replace(/[^a-zA-Z0-9_]/g, '') : `${namePart}_${templateName}`.replace(/[^a-zA-Z0-9_]/g, '');
+              const safeName = buildCvFileName({
+                candidate,
+                templateLabel: templateName,
+                fallbackPassport: candidate.id.slice(-6),
+              });
 
               if (isCancelledRef.current) return;
               const dataUrl = await htmlToImage.toJpeg(element, {
@@ -848,9 +840,7 @@ const normalizeLanguageName = (lang: string): string => {
 
               if (isCancelledRef.current) return;
               if (format === 'jpg') {
-                const imgRes = await fetch(dataUrl);
-                const blob = await imgRes.blob();
-                zip.file(`${safeName}.jpg`, blob);
+                zip.file(`${safeName}.jpg`, dataUrlToBlob(dataUrl));
               } else {
                 const pdf = new jsPDF('p', 'mm', 'a4');
                 const pdfW = pdf.internal.pageSize.getWidth();

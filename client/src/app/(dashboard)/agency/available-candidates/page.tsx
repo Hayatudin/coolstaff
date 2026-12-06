@@ -19,6 +19,7 @@ import {
 import { api } from '@/lib/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getFileUrl, convertImageToBase64 } from '@/lib/utils';
+import { buildCvFileName, dataUrlToBlob, downloadBlob } from '@/lib/cvDownload';
 import { Candidate } from '@/types';
 import { useSession } from '@/lib/auth-client';
 
@@ -341,19 +342,18 @@ export default function AvailableCandidatesPage() {
       alert("Preloading CV images... Please try again in a moment.");
       return;
     }
-    const candidateId = previewCv.candidate.id;
-    const pNo = (previewCv.candidate.passportData?.passportNumber || (previewCv.candidate as any).passportNumber || '').replace(/[^a-zA-Z0-9]/g, '');
-    const givenNames = previewCv.candidate.passportData?.givenNames || (previewCv.candidate as any).givenNames || '';
-    const surname = previewCv.candidate.passportData?.surname || (previewCv.candidate as any).surname || '';
-    const namePart = `${givenNames}_${surname}`.trim().replace(/\s+/g, '_');
-    const safeName = pNo ? `${pNo}_${namePart}`.replace(/[^a-zA-Z0-9_]/g, '') : namePart.replace(/[^a-zA-Z0-9_]/g, '');
+    const resolvedTemplateId = (previewCv.templateId || (previewCv.candidate as any).latestCVTemplate || 'alm').replace(/^tmpl-/i, '');
+    const safeName = buildCvFileName({
+      candidate: previewCv.candidate,
+      templateLabel: resolvedTemplateId.toUpperCase(),
+    });
     
     setIsDownloading(true);
     try {
       if (format === 'doc') {
         const payload = {
           candidateId: previewCv.candidate.id,
-          templateId: `tmpl-${previewCv.templateId || (previewCv.candidate as any).latestCVTemplate || 'alm'}`,
+          templateId: `tmpl-${resolvedTemplateId}`,
           format: 'doc',
           deadline: (previewCv.candidate as any).cvDeadline || new Date().toISOString().split('T')[0],
           facePhoto: getFileUrl(previewCv.candidate.facePhotoUrl || previewCv.candidate.passportImageUrl),
@@ -366,13 +366,7 @@ export default function AvailableCandidatesPage() {
         });
         if (!response.ok) throw new Error('DOCX export failed');
         const blob = await response.blob();
-        const url = window.URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.setAttribute('download', `${safeName}.docx`);
-        document.body.appendChild(link);
-        link.click();
-        link.parentNode?.removeChild(link);
+        downloadBlob(blob, `${safeName}.docx`);
       } else if (format === 'pdf' || format === 'jpg') {
         const el = cvRenderRef.current;
         if (!el) throw new Error('Target element not rendered');
@@ -396,12 +390,7 @@ export default function AvailableCandidatesPage() {
         el.style.overflow = origO;
 
         if (format === 'jpg') {
-          const link = document.createElement('a');
-          link.href = dataUrl;
-          link.download = `${safeName}.jpg`;
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
+          downloadBlob(dataUrlToBlob(dataUrl), `${safeName}.jpg`);
         } else {
           const pdf = new jsPDF('p', 'mm', 'a4');
           const pdfW = pdf.internal.pageSize.getWidth();
@@ -412,14 +401,7 @@ export default function AvailableCandidatesPage() {
             pdf.addPage();
             pdf.addImage(dataUrl, 'JPEG', 0, -297, pdfW, totalH);
           }
-          const blob = pdf.output('blob');
-          const url = window.URL.createObjectURL(blob);
-          const link = document.createElement('a');
-          link.href = url;
-          link.download = `${safeName}.pdf`;
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
+          downloadBlob(pdf.output('blob'), `${safeName}.pdf`);
         }
       }
     } catch (err) {
@@ -561,18 +543,16 @@ export default function AvailableCandidatesPage() {
             const element = document.getElementById(`bulk-render-${candidate.id}`);
             if (!element) return;
 
-            const pData = candidate.passportData || {};
-            const pNo = pData.passportNumber || candidate.passportNumber || candidate.id.slice(-6);
-            const givenNames = pData.givenNames || candidate.givenNames || '';
-            const surname = pData.surname || candidate.surname || '';
-            const namePart = `${givenNames}_${surname}`.trim().replace(/\s+/g, '_');
-
-            const rawTemplateId = candidate.latestCVTemplate || 'alm';
+            const rawTemplateId = candidate.latestCVTemplate || candidate.generatedCVs?.[0]?.templateId || 'alm';
             const templateId = rawTemplateId.replace('tmpl-', '').toLowerCase();
             const templateObj = TEMPLATES.find(t => t.id === templateId);
-            const templateName = templateObj ? templateObj.name.replace(/\s+/g, '_') : 'ALMERSAH';
+            const templateName = (templateObj ? templateObj.name.replace(/\s+/g, '_') : 'ALMERSAH').replace(/[^a-zA-Z0-9_]/g, '');
 
-            const safeName = pNo ? `${pNo}_${namePart}_${templateName}`.replace(/[^a-zA-Z0-9_]/g, '') : `${namePart}_${templateName}`.replace(/[^a-zA-Z0-9_]/g, '');
+            const safeName = buildCvFileName({
+              candidate,
+              templateLabel: templateName,
+              fallbackPassport: candidate.id.slice(-6),
+            });
 
             if (isCancelledRef.current) return;
             const dataUrl = await htmlToImage.toJpeg(element, {
@@ -585,9 +565,7 @@ export default function AvailableCandidatesPage() {
 
             if (isCancelledRef.current) return;
             if (format === 'jpg') {
-              const imgRes = await fetch(dataUrl);
-              const blob = await imgRes.blob();
-              zip.file(`${safeName}.jpg`, blob);
+              zip.file(`${safeName}.jpg`, dataUrlToBlob(dataUrl));
             } else {
               const pdf = new jsPDF('p', 'mm', 'a4');
               const pdfW = pdf.internal.pageSize.getWidth();

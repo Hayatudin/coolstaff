@@ -31,6 +31,7 @@ import {
 import { api } from '@/lib/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getFileUrl, getDownloadUrl } from '@/lib/utils';
+import { buildCvFileName, dataUrlToBlob, downloadBlob } from '@/lib/cvDownload';
 import { Candidate } from '@/types';
 import { useSession } from '@/lib/auth-client';
 
@@ -242,25 +243,10 @@ export default function AgencyContractsPage() {
     setIsDownloading(true);
     try {
       const htmlToImage = await import('html-to-image');
-      const pNo = (previewCv.candidate.passportData?.passportNumber || (previewCv.candidate as any).passportNumber || '').replace(/[^a-zA-Z0-9]/g, '');
-      const givenNames = previewCv.candidate.passportData?.givenNames || '';
-      const surname = previewCv.candidate.passportData?.surname || '';
-      const namePart = `${givenNames}_${surname}`.trim().replace(/\s+/g, '_');
-      const safeName = pNo ? `${pNo}_${namePart}_${previewCv.templateId.toUpperCase()}`.replace(/[^a-zA-Z0-9_]/g, '') : `${namePart}_${previewCv.templateId.toUpperCase()}`.replace(/[^a-zA-Z0-9_]/g, '');
-
-      const downloadBlob = (blob: Blob, name: string) => {
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.style.display = 'none';
-        a.href = url;
-        a.download = name;
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(() => {
-          document.body.removeChild(a);
-          window.URL.revokeObjectURL(url);
-        }, 2000);
-      };
+      const safeName = buildCvFileName({
+        candidate: previewCv.candidate,
+        templateLabel: previewCv.templateId ? previewCv.templateId.replace(/^tmpl-/i, '').toUpperCase() : '',
+      });
 
       if (format === 'doc') {
         const payload = {
@@ -297,8 +283,7 @@ export default function AgencyContractsPage() {
         el.style.height = origH;
         el.style.overflow = origO;
 
-        const res = await fetch(dataUrl);
-        downloadBlob(await res.blob(), `${safeName}.jpg`);
+        downloadBlob(dataUrlToBlob(dataUrl), `${safeName}.jpg`);
       } else {
         const { jsPDF } = await import('jspdf');
         const origH = el.style.height;

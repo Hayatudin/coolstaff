@@ -82,6 +82,39 @@ const TEMPLATE_MAP = {
     'tmpl-al-shablan': 'CV Al-shablan.docx',
     'tmpl-ussus': 'CV Ussus.docx',
 };
+const TEMPLATE_NAMES = {
+    'ussus': 'USSUS',
+    'al-shablan': 'ALShablan',
+    'alm': 'ALMERSAH',
+    'almala': 'ALMALA',
+    'arous': 'AROUS',
+    'ka7': 'KAAFAAT',
+    'ku2': 'KHUZAM',
+    'ma': 'MA_Standard',
+    'ra': 'RAYAAT',
+    'vision': 'Vision_Layout',
+};
+const buildServerCvFilename = (candidate, templateLabel, fallbackPassport = '') => {
+    const rawPassport = candidate?.passportNumber ||
+        candidate?.passportData?.passportNumber ||
+        fallbackPassport ||
+        '';
+    const pNo = String(rawPassport).replace(/[^a-zA-Z0-9]/g, '');
+    const given = String(candidate?.givenNames || candidate?.passportData?.givenNames || '')
+        .trim()
+        .replace(/\s+/g, '_')
+        .replace(/[^a-zA-Z0-9_]/g, '');
+    const sur = String(candidate?.surname || candidate?.passportData?.surname || '')
+        .trim()
+        .replace(/\s+/g, '_')
+        .replace(/[^a-zA-Z0-9_]/g, '');
+    const namePart = [given, sur].filter(Boolean).join('_') || 'CV';
+    const tmplPart = String(templateLabel || '')
+        .trim()
+        .replace(/\s+/g, '_')
+        .replace(/[^a-zA-Z0-9_-]/g, '');
+    return [pNo, namePart, tmplPart].filter(Boolean).join('_') || 'CV';
+};
 router.post('/generate', async (req, res) => {
     try {
         const { candidateId, templateId, format, facePhoto, fullBodyPhoto } = req.body;
@@ -138,9 +171,8 @@ router.post('/generate', async (req, res) => {
                     extension = 'jpg';
                 }
                 await browser.close();
-                const pNo = (candidate.passportNumber || candidate.passportData?.passportNumber || '').replace(/[^a-zA-Z0-9]/g, '');
-                const candName = `${candidate.givenNames || ''}_${candidate.surname || ''}`.trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_]/g, '');
-                const fn = pNo ? `${pNo}_${candName}` : candName || 'CV';
+                const fn = buildServerCvFilename(candidate, String(templateId).replace(/^tmpl-/i, '').toUpperCase());
+                res.setHeader('Content-Type', contentType);
                 res.setHeader('Content-Disposition', `attachment; filename="${fn}.${extension}"`);
                 return res.send(outputBuf);
             }
@@ -371,9 +403,7 @@ router.post('/generate', async (req, res) => {
             };
             doc.render(data);
             const docxBuf = doc.getZip().generate({ type: 'nodebuffer', compression: 'DEFLATE' });
-            const pNo = (candidate.passportNumber || candidate.passportData?.passportNumber || '').replace(/[^a-zA-Z0-9]/g, '');
-            const candName = `${candidate.givenNames || ''}_${candidate.surname || ''}`.trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_]/g, '');
-            const fn = pNo ? `${pNo}_${candName}` : candName || 'CV';
+            const fn = buildServerCvFilename(candidate, String(templateId).replace(/^tmpl-/i, '').toUpperCase());
             res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
             res.setHeader('Content-Disposition', `attachment; filename="${fn}.docx"`);
             return res.send(docxBuf);
@@ -654,9 +684,9 @@ router.post('/bulk-generate', async (req, res) => {
                                 });
                                 doc.render(data);
                                 const docxBuf = doc.getZip().generate({ type: 'nodebuffer', compression: 'DEFLATE' });
-                                const passportNo = candidate.passportNumber || candidate.id.slice(-6);
-                                const namePart = `${candidate.givenNames || ''}_${candidate.surname || ''}`.replace(/[^a-zA-Z0-9_]/g, '');
-                                const safeName = `${namePart}_${passportNo}`.replace(/[^a-zA-Z0-9_]/g, '');
+                                const templateKey = rawTemplateId.replace(/^tmpl-/i, '').toLowerCase();
+                                const templateLabel = TEMPLATE_NAMES[templateKey] || templateKey.toUpperCase();
+                                const safeName = buildServerCvFilename(candidate, templateLabel, candidate.id.slice(-6));
                                 zip.file(`${safeName}.docx`, docxBuf);
                             }
                             catch (err) {
@@ -701,9 +731,8 @@ router.post('/bulk-generate', async (req, res) => {
                                         outputBuf = await page.screenshot({ type: 'jpeg', fullPage: true });
                                         extension = 'jpg';
                                     }
-                                    const passportNo = candidate.passportNumber || candidate.id.slice(-6);
-                                    const namePart = `${candidate.givenNames || ''}_${candidate.surname || ''}`.replace(/[^a-zA-Z0-9_]/g, '');
-                                    const safeName = `${namePart}_${passportNo}`.replace(/[^a-zA-Z0-9_]/g, '');
+                                    const templateLabel = TEMPLATE_NAMES[clientTemplateRoute] || clientTemplateRoute.toUpperCase();
+                                    const safeName = buildServerCvFilename(candidate, templateLabel, candidate.id.slice(-6));
                                     zip.file(`${safeName}.${extension}`, outputBuf);
                                 }
                                 catch (err) {
