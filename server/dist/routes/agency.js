@@ -42,14 +42,18 @@ function inferAgencyFromEmail(email) {
         return 'ussus';
     if (e.includes('arous'))
         return 'arous';
+    if (e.includes('darbasel') || e.includes('derbasil'))
+        return 'darbasel';
+    if (e.includes('kuwait-daera') || e.includes('kuwaitdaera') || e.includes('kuwait-daira') || e.includes('kuwaitdaira') || e.includes('kuwait'))
+        return 'kuwait-daera';
     if (e.includes('khuzam') || e.includes('ku2'))
         return 'ku2';
     if (e.includes('kafaat') || e.includes('ka7'))
         return 'ka7';
-    if (e.includes('almersah') || e.includes('alaalam') || e.includes('alm'))
-        return 'alm';
     if (e.includes('almala'))
         return 'almala';
+    if (e.includes('almersah') || e.includes('alaalam') || e.includes('alm'))
+        return 'alm';
     if (e.includes('rayaat') || e.includes('ra'))
         return 'ra';
     if (e.includes('shablan'))
@@ -146,17 +150,17 @@ router.get('/candidates', async (req, res) => {
         const sqlParams = [];
         const whereClauses = ['c.`agencySelected` = 1'];
         if (role === 'agency') {
-            const agencyStr = agencyName.toLowerCase();
-            whereClauses.push('(LOWER(c.`agency`) = ? OR c.`id` IN (SELECT `candidateId` FROM `GeneratedCV` WHERE LOWER(`templateId`) LIKE ?))');
+            const agencyStr = agencyName.replace(/^tmpl-/i, '').toLowerCase().trim();
+            whereClauses.push('(LOWER(c.`agency`) = ? OR c.`id` IN (SELECT `candidateId` FROM `GeneratedCV` WHERE REPLACE(LOWER(`templateId`), \'tmpl-\', \'\') = ?))');
             whereClauses.push('(c.`isFlagged` IS NULL OR c.`isFlagged` = 0)');
             whereClauses.push('(b.`isLocked` IS NULL OR b.`isLocked` = 0)');
-            sqlParams.push(agencyStr, `%${agencyStr}%`);
+            sqlParams.push(agencyStr, agencyStr);
         }
         else {
             if (agency && agency !== 'all') {
-                const agencyStr = String(agency).toLowerCase();
-                whereClauses.push('(LOWER(c.`agency`) = ? OR c.`id` IN (SELECT `candidateId` FROM `GeneratedCV` WHERE LOWER(`templateId`) LIKE ?))');
-                sqlParams.push(agencyStr, `%${agencyStr}%`);
+                const agencyStr = String(agency).replace(/^tmpl-/i, '').toLowerCase().trim();
+                whereClauses.push('(LOWER(c.`agency`) = ? OR c.`id` IN (SELECT `candidateId` FROM `GeneratedCV` WHERE REPLACE(LOWER(`templateId`), \'tmpl-\', \'\') = ?))');
+                sqlParams.push(agencyStr, agencyStr);
             }
         }
         if (whereClauses.length > 0) {

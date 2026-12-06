@@ -249,7 +249,7 @@ async function checkAndMoveCandidateToDaera2(candidateId) {
                 }
                 return;
             }
-            const validTemplates = ['ussus', 'al-shablan', 'alm', 'almala', 'arous', 'ka7', 'ku2', 'ma', 'ra', 'vision'];
+            const validTemplates = ['ussus', 'al-shablan', 'alm', 'almala', 'arous', 'darbasel', 'kuwait-daera', 'ka7', 'ku2', 'ma', 'ra', 'vision'];
             const normalizeTmpl = (val) => {
                 if (typeof val !== 'string')
                     return null;

@@ -5,6 +5,8 @@ import { api } from '@/lib/api';
 import ALMTemplate from '@/components/cv/templates/ALMTemplate';
 import AlmalaTemplate from '@/components/cv/templates/AlmalaTemplate';
 import ArousTemplate from '@/components/cv/templates/ArousTemplate';
+import DarbaselTemplate from '@/components/cv/templates/DarbaselTemplate';
+import KuwaitDaeraTemplate from '@/components/cv/templates/KuwaitDaeraTemplate';
 import AlShablanTemplate from '@/components/cv/templates/AlShablanTemplate';
 import KA7Template from '@/components/cv/templates/KA7Template';
 import KU2Template from '@/components/cv/templates/KU2Template';
@@ -17,6 +19,8 @@ const TEMPLATE_COMPONENTS: Record<string, any> = {
   'alm': ALMTemplate,
   'almala': AlmalaTemplate,
   'arous': ArousTemplate,
+  'darbasel': DarbaselTemplate,
+  'kuwait-daera': KuwaitDaeraTemplate,
   'al-shablan': AlShablanTemplate,
   'ka7': KA7Template,
   'ku2': KU2Template,

@@ -175,7 +175,7 @@ export async function buildGeneratedCvsList(): Promise<any[]> {
       const candidatesWithAgency = await db
         .select()
         .from(candidateTable)
-        .where(inArray(candidateTable.agency, ['ussus', 'al-shablan', 'alm', 'almala', 'arous', 'ka7', 'ku2', 'ma', 'ra', 'vision']));
+        .where(inArray(candidateTable.agency, ['ussus', 'al-shablan', 'alm', 'almala', 'arous', 'darbasel', 'kuwait-daera', 'ka7', 'ku2', 'ma', 'ra', 'vision']));
 
       const existingCandidateIds = new Set(generatedCVs.map(cv => cv.candidateId));
       for (const cand of candidatesWithAgency) {
@@ -214,7 +214,7 @@ export async function buildGeneratedCvsList(): Promise<any[]> {
          WHERE UPPER(l.name) IN ('DAERA OFFICE 2', 'DAIRA OFFICE 2')`
       ).catch(() => [[]]);
 
-      const validAgencyTemplates = ['ussus', 'al-shablan', 'alm', 'almala', 'arous', 'ka7', 'ku2', 'ma', 'ra', 'vision'];
+      const validAgencyTemplates = ['ussus', 'al-shablan', 'alm', 'almala', 'arous', 'darbasel', 'kuwait-daera', 'ka7', 'ku2', 'ma', 'ra', 'vision'];
       for (const cand of d2Candidates || []) {
         const pNum = (cand.passportNumber || '').trim().toUpperCase();
         const profile = videoProfileMap.get(pNum);

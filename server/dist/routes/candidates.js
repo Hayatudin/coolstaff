@@ -8,7 +8,7 @@ const auth_helper_1 = require("../lib/auth-helper");
 const crypto_1 = require("../lib/crypto");
 const leader_sync_1 = require("../lib/leader-sync");
 const router = (0, express_1.Router)();
-const VALID_AGENCY_TEMPLATES = ['ussus', 'al-shablan', 'alm', 'almala', 'arous', 'ka7', 'ku2', 'ma', 'ra', 'vision'];
+const VALID_AGENCY_TEMPLATES = ['ussus', 'al-shablan', 'alm', 'almala', 'arous', 'darbasel', 'kuwait-daera', 'ka7', 'ku2', 'ma', 'ra', 'vision'];
 const normalizeTemplateId = (val) => {
     if (typeof val !== 'string')
         return null;

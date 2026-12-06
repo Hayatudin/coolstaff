@@ -21,7 +21,7 @@ import { checkAndMoveCandidateToDaera2, ensureBrokerInDaera1, ensureBrokerInDaer
 
 const router = Router();
 
-const VALID_AGENCY_TEMPLATES = ['ussus', 'al-shablan', 'alm', 'almala', 'arous', 'ka7', 'ku2', 'ma', 'ra', 'vision'] as const;
+const VALID_AGENCY_TEMPLATES = ['ussus', 'al-shablan', 'alm', 'almala', 'arous', 'darbasel', 'kuwait-daera', 'ka7', 'ku2', 'ma', 'ra', 'vision'] as const;
 
 const normalizeTemplateId = (val: unknown): string | null => {
   if (typeof val !== 'string') return null;

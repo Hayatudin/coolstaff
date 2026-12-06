@@ -30,6 +30,8 @@ const OFFICES = [
   { id: 'alm', name: 'ALMERSAH' },
   { id: 'almala', name: 'ALMALA' },
   { id: 'arous', name: 'AROUS' },
+  { id: 'darbasel', name: 'Darbasel' },
+  { id: 'kuwait-daera', name: 'Kuwait Daera' },
   { id: 'ka7', name: 'KAAFAAT' },
   { id: 'ku2', name: 'KHUZAM' },
   { id: 'ma', name: 'MA Standard' },

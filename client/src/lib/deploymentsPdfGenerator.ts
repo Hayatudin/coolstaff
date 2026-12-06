@@ -8,6 +8,8 @@ const TEMPLATES: Record<string, { name: string; fullName: string }> = {
   'alm': { name: 'ALMERSAH', fullName: 'ALMERSAH RECRUITMENT AGENCY' },
   'almala': { name: 'ALMALA', fullName: 'ALMALA RECRUITMENT COMPANY' },
   'arous': { name: 'AROUS', fullName: 'AROUS ALSHAMAL RECRUITMENT COMPANY' },
+  'darbasel': { name: 'Darbasel', fullName: 'DAR BASEL RECRUITMENT COMPANY' },
+  'kuwait-daera': { name: 'Kuwait Daera', fullName: 'KUWAIT DAERA RECRUITMENT COMPANY' },
   'ka7': { name: 'KAAFAAT', fullName: 'KAAFAAT ALAALAM RECRUITMENT COMPANY' },
   'ku2': { name: 'KHUZAM', fullName: 'KHUZAM  RECRUITMENT COMPANY' },
   'ma': { name: 'MA Standard', fullName: 'NAKHLAH RECRUITMENT COMPANY' },
