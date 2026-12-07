@@ -1,3 +1,5 @@
+import { getFileUrl } from '@/lib/utils';
+
 export interface CvFileNameOptions {
   candidate?: any;
   templateLabel?: string | null;
@@ -84,4 +86,155 @@ export function downloadBlob(blob: Blob, filename: string): void {
     }
     window.URL.revokeObjectURL(url);
   }, 2000);
+}
+
+/**
+ * Checks whether a URL points to YouTube rather than a directly downloadable video file.
+ */
+export function isYouTubeUrl(url?: string | null): boolean {
+  if (!url) return false;
+  const lower = url.toLowerCase();
+  return lower.includes('youtube.com') || lower.includes('youtu.be');
+}
+
+/**
+ * Collects unique directly-downloadable video URL candidates from a candidate record.
+ */
+export function resolveCandidateVideoUrls(candidate: any): string[] {
+  const raw = [
+    candidate?.videoUrl,
+    candidate?.Youtube_URL,
+    candidate?.quickVideoUrl,
+  ];
+  const urls: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || isYouTubeUrl(trimmed)) continue;
+    if (!urls.includes(trimmed)) {
+      urls.push(trimmed);
+    }
+  }
+  return urls;
+}
+
+const MIME_TO_VIDEO_EXT: Record<string, string> = {
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+  'video/x-msvideo': 'avi',
+  'video/x-matroska': 'mkv',
+  'video/x-m4v': 'm4v',
+  'video/3gpp': '3gp',
+  'video/ogg': 'ogv',
+};
+
+/**
+ * Infers a video file extension from MIME type, Content-Disposition, or URL path.
+ */
+export function inferVideoExtension(
+  url: string,
+  mimeType?: string | null,
+  contentDisposition?: string | null
+): string {
+  const cleanMime = String(mimeType || '').split(';')[0].trim().toLowerCase();
+  if (MIME_TO_VIDEO_EXT[cleanMime]) {
+    return MIME_TO_VIDEO_EXT[cleanMime];
+  }
+
+  const dispMatch = String(contentDisposition || '').match(/filename\*?=(?:UTF-8''|")?[^";\n]*?\.([a-zA-Z0-9]+)/i);
+  if (dispMatch?.[1]) {
+    return dispMatch[1].toLowerCase();
+  }
+
+  const cleanUrl = url.split('?')[0].split('#')[0];
+  const urlMatch = cleanUrl.match(/\.([a-zA-Z0-9]{2,5})$/);
+  if (urlMatch?.[1] && /^(mp4|webm|mov|m4v|avi|mkv|3gp|ogv)$/i.test(urlMatch[1])) {
+    return urlMatch[1].toLowerCase();
+  }
+
+  return 'mp4';
+}
+
+export interface VideoAsset {
+  blob: Blob;
+  ext: string;
+}
+
+/**
+ * Fetches a candidate's downloadable video as a Blob + inferred extension.
+ * Returns null if the candidate has no direct video file or if fetching fails.
+ */
+export async function fetchCandidateVideoAsset(candidate: any): Promise<VideoAsset | null> {
+  const candidates = resolveCandidateVideoUrls(candidate);
+  for (const rawUrl of candidates) {
+    const targetUrl = getFileUrl(rawUrl);
+    if (!targetUrl) continue;
+
+    try {
+      if (targetUrl.startsWith('data:')) {
+        const blob = dataUrlToBlob(targetUrl);
+        if (blob.size > 0) {
+          return { blob, ext: inferVideoExtension(targetUrl, blob.type) };
+        }
+        continue;
+      }
+
+      const res = await fetch(targetUrl);
+      if (!res.ok) continue;
+
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (contentType.includes('text/html') || contentType.includes('application/json')) {
+        continue;
+      }
+
+      const blob = await res.blob();
+      if (!blob || blob.size === 0) continue;
+
+      const ext = inferVideoExtension(
+        targetUrl,
+        blob.type || contentType,
+        res.headers.get('content-disposition')
+      );
+      return { blob, ext };
+    } catch (err) {
+      console.warn('[CV_DOWNLOAD] Failed to fetch candidate video:', targetUrl, err);
+    }
+  }
+  return null;
+}
+
+/**
+ * Downloads a single candidate CV along with the candidate's video (if available),
+ * naming the video identically with `<baseFileName>.<videoExt>`.
+ */
+export async function downloadCvWithVideo({
+  cvBlob,
+  baseFileName,
+  cvExtension,
+  candidate,
+  isCancelled,
+}: {
+  cvBlob: Blob;
+  baseFileName: string;
+  cvExtension: 'pdf' | 'jpg' | 'docx';
+  candidate: any;
+  isCancelled?: () => boolean;
+}): Promise<{ downloadedVideo: boolean }> {
+  const videoAsset = await fetchCandidateVideoAsset(candidate);
+  if (isCancelled?.()) {
+    throw new Error('Cancelled');
+  }
+
+  downloadBlob(cvBlob, `${baseFileName}.${cvExtension}`);
+
+  if (videoAsset) {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    if (!isCancelled?.()) {
+      downloadBlob(videoAsset.blob, `${baseFileName}.${videoAsset.ext}`);
+      return { downloadedVideo: true };
+    }
+  }
+
+  return { downloadedVideo: false };
 }

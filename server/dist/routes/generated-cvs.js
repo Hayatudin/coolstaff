@@ -121,7 +121,9 @@ const formatCandidate = (c) => {
         isRequested: c.isRequested || false,
         visaOrContractNumber: c.visaOrContractNumber || null,
         isFlagged: c.isFlagged || false,
-        videoUrl: c.videoUrl || null,
+        videoUrl: c.videoUrl || c.Youtube_URL || c.quickVideoUrl || null,
+        quickVideoUrl: c.quickVideoUrl || null,
+        allowVideo: Boolean(c.allowVideo || c.videoUrl || c.Youtube_URL || c.quickVideoUrl),
         registeredAt: c.registeredAt ? new Date(c.registeredAt).toISOString() : new Date().toISOString(),
         status: c.status,
         visaSelected: c.visaSelected,
@@ -185,6 +187,8 @@ async function buildGeneratedCvsList() {
                 ...c,
                 facePhotoUrl,
                 fullBodyPhotoUrl,
+                videoUrl: c.videoUrl || c.Youtube_URL || profile?.videoUrl || c.quickVideoUrl || null,
+                quickVideoUrl: c.quickVideoUrl || null,
                 broker: c.brokerId ? brokerMap.get(c.brokerId) || null : null
             }];
     }));
@@ -215,6 +219,8 @@ async function buildGeneratedCvsList() {
                     ...cand,
                     facePhotoUrl: facePhotoUrl || '',
                     fullBodyPhotoUrl: fullBodyPhotoUrl || '',
+                    videoUrl: cand.videoUrl || cand.Youtube_URL || profile?.videoUrl || cand.quickVideoUrl || null,
+                    quickVideoUrl: cand.quickVideoUrl || null,
                     broker: brokerObj
                 };
                 generatedCVs.push({
@@ -271,6 +277,8 @@ async function buildGeneratedCvsList() {
                     ...cand,
                     facePhotoUrl: facePhotoUrl || '',
                     fullBodyPhotoUrl: fullBodyPhotoUrl || '',
+                    videoUrl: cand.videoUrl || cand.Youtube_URL || profile?.videoUrl || cand.quickVideoUrl || null,
+                    quickVideoUrl: cand.quickVideoUrl || null,
                     broker: brokerObj
                 };
                 generatedCVs.push({

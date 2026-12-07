@@ -16,6 +16,105 @@ const playwright_1 = require("playwright");
 const qrcode_1 = __importDefault(require("qrcode"));
 const jszip_1 = __importDefault(require("jszip"));
 const crypto_1 = __importDefault(require("crypto"));
+const crypto_2 = require("../lib/crypto");
+const VIDEO_CONTENT_TYPE_TO_EXT = {
+    'video/mp4': 'mp4',
+    'video/quicktime': 'mov',
+    'video/webm': 'webm',
+    'video/x-msvideo': 'avi',
+    'video/x-matroska': 'mkv',
+    'video/3gpp': '3gp',
+};
+function isYouTubeVideoUrl(url) {
+    const lower = url.toLowerCase();
+    return lower.includes('youtube.com/') || lower.includes('youtu.be/') || lower.includes('youtube-nocookie.com/');
+}
+function inferServerVideoExt(sourcePath, contentType) {
+    if (contentType) {
+        const cleanType = contentType.split(';')[0].trim().toLowerCase();
+        if (VIDEO_CONTENT_TYPE_TO_EXT[cleanType])
+            return VIDEO_CONTENT_TYPE_TO_EXT[cleanType];
+    }
+    const cleanUrl = sourcePath.split('?')[0].split('#')[0];
+    const extMatch = cleanUrl.match(/\.([a-z0-9]{2,5})$/i);
+    if (extMatch) {
+        const ext = extMatch[1].toLowerCase();
+        if (['mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', '3gp'].includes(ext)) {
+            return ext;
+        }
+    }
+    return 'mp4';
+}
+async function readServerCandidateVideoBuffer(candidate) {
+    const rawCandidates = [
+        candidate?.videoUrl,
+        candidate?.Youtube_URL,
+        candidate?.__profileVideoUrl,
+        candidate?.quickVideoUrl,
+    ];
+    const seen = new Set();
+    const publicRoot = path_1.default.resolve(process.cwd(), 'public');
+    for (const raw of rawCandidates) {
+        if (!raw || typeof raw !== 'string')
+            continue;
+        let trimmed = raw.trim();
+        if (!trimmed || seen.has(trimmed))
+            continue;
+        seen.add(trimmed);
+        const assetsIdx = trimmed.indexOf('/api/assets/');
+        if (assetsIdx !== -1) {
+            trimmed = trimmed.slice(assetsIdx + '/api/assets/'.length).split('?')[0];
+            if (!trimmed.startsWith('ENC-') && trimmed.includes('%')) {
+                try {
+                    trimmed = decodeURIComponent(trimmed);
+                }
+                catch {
+                    // Keep original string on malformed URI sequences
+                }
+            }
+        }
+        if (trimmed.startsWith('ENC-')) {
+            trimmed = (0, crypto_2.decryptPath)(trimmed);
+        }
+        if (!trimmed || isYouTubeVideoUrl(trimmed))
+            continue;
+        if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+            const sanitized = (0, crypto_2.sanitizeIncomingPath)(trimmed).replace(/^\/+/, '');
+            const fullPath = path_1.default.resolve(publicRoot, sanitized);
+            if (!fullPath.startsWith(publicRoot + path_1.default.sep) && fullPath !== publicRoot)
+                continue;
+            try {
+                if (fs_1.default.existsSync(fullPath) && fs_1.default.statSync(fullPath).isFile()) {
+                    const buffer = await fs_1.default.promises.readFile(fullPath);
+                    if (buffer.length > 0) {
+                        return { buffer, ext: inferServerVideoExt(fullPath) };
+                    }
+                }
+            }
+            catch {
+                // Ignore unreadable local video and try next candidate source
+            }
+            continue;
+        }
+        try {
+            const res = await fetch(trimmed);
+            if (!res.ok)
+                continue;
+            const contentType = res.headers.get('content-type') || '';
+            if (contentType.startsWith('text/') || contentType.includes('application/json'))
+                continue;
+            const arrayBuf = await res.arrayBuffer();
+            const buffer = Buffer.from(arrayBuf);
+            if (buffer.length > 0) {
+                return { buffer, ext: inferServerVideoExt(trimmed, contentType) };
+            }
+        }
+        catch {
+            // Ignore unreachable remote video and try next candidate source
+        }
+    }
+    return null;
+}
 const router = (0, express_1.Router)();
 const bulkJobs = {};
 setInterval(() => {
@@ -458,6 +557,10 @@ router.post('/bulk-generate', async (req, res) => {
                             c.fullBodyPhotoUrl = profile.fullBodyPhotoUrl;
                         if (!c.videoUrl)
                             c.videoUrl = profile.videoUrl;
+                        c.__profileVideoUrl = profile.videoUrl || null;
+                    }
+                    if (!c.videoUrl && c.quickVideoUrl) {
+                        c.videoUrl = c.quickVideoUrl;
                     }
                 }
                 if (format === 'doc' || format === 'docx') {
@@ -692,6 +795,10 @@ router.post('/bulk-generate', async (req, res) => {
                                 const templateLabel = TEMPLATE_NAMES[templateKey] || templateKey.toUpperCase();
                                 const safeName = buildServerCvFilename(candidate, templateLabel, candidate.id.slice(-6));
                                 zip.file(`${safeName}.docx`, docxBuf);
+                                const videoAsset = await readServerCandidateVideoBuffer(candidate);
+                                if (videoAsset) {
+                                    zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.buffer, { compression: 'STORE' });
+                                }
                             }
                             catch (err) {
                                 console.error(`[Bulk CV] Error generating DOCX for candidate ${candidate.id}:`, err);
@@ -738,6 +845,10 @@ router.post('/bulk-generate', async (req, res) => {
                                     const templateLabel = TEMPLATE_NAMES[clientTemplateRoute] || clientTemplateRoute.toUpperCase();
                                     const safeName = buildServerCvFilename(candidate, templateLabel, candidate.id.slice(-6));
                                     zip.file(`${safeName}.${extension}`, outputBuf);
+                                    const videoAsset = await readServerCandidateVideoBuffer(candidate);
+                                    if (videoAsset) {
+                                        zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.buffer, { compression: 'STORE' });
+                                    }
                                 }
                                 catch (err) {
                                     console.error(`[Bulk CV] Error rendering page for candidate ${candidate.id}:`, err);
@@ -827,6 +938,20 @@ router.post('/candidates-batch', async (req, res) => {
         const dbCandidates = await db_1.db.select().from(db_1.candidate).where((0, drizzle_orm_1.inArray)(db_1.candidate.id, candidateIds));
         const candidates = dbCandidates.filter(c => c.isLocked !== true);
         const formatDate = (date) => date?.toISOString().split('T')[0] || '';
+        const batchVideoProfileMap = new Map();
+        try {
+            const [vpRows] = await db_1.pool.query('SELECT passportNumber, videoUrl, facePhotoUrl, fullBodyPhotoUrl FROM `UploadedVideoProfile`');
+            if (Array.isArray(vpRows)) {
+                for (const vp of vpRows) {
+                    if (vp.passportNumber) {
+                        batchVideoProfileMap.set(String(vp.passportNumber).trim().toUpperCase(), vp);
+                    }
+                }
+            }
+        }
+        catch {
+            // Ignore if UploadedVideoProfile table is unavailable
+        }
         const formatted = [];
         for (const c of candidates) {
             const cvs = await db_1.db.select().from(db_1.generatedCv).where((0, drizzle_orm_1.eq)(db_1.generatedCv.candidateId, c.id));
@@ -910,8 +1035,8 @@ router.post('/candidates-batch', async (req, res) => {
                 brokerId: c.brokerId,
                 broker: brokerObj,
                 passportImageUrl: c.passportImageUrl || '',
-                facePhotoUrl: c.facePhotoUrl || '',
-                fullBodyPhotoUrl: c.fullBodyPhotoUrl || '',
+                facePhotoUrl: c.facePhotoUrl || batchVideoProfileMap.get((c.passportNumber || '').trim().toUpperCase())?.facePhotoUrl || '',
+                fullBodyPhotoUrl: c.fullBodyPhotoUrl || batchVideoProfileMap.get((c.passportNumber || '').trim().toUpperCase())?.fullBodyPhotoUrl || '',
                 cocDocumentUrl: c.cocDocumentUrl || '',
                 medicalDocumentUrl: c.medicalDocumentUrl || '',
                 candidateIdImageUrl: c.candidateIdImageUrl || '',
@@ -922,8 +1047,9 @@ router.post('/candidates-batch', async (req, res) => {
                 isFlagged: c.isFlagged || false,
                 isLocked: c.isLocked || false,
                 cvDownloaded: c.cvDownloaded || false,
-                videoUrl: c.videoUrl || null,
-                Youtube_URL: c.videoUrl || null,
+                videoUrl: c.videoUrl || c.Youtube_URL || batchVideoProfileMap.get((c.passportNumber || '').trim().toUpperCase())?.videoUrl || c.quickVideoUrl || null,
+                Youtube_URL: c.videoUrl || c.Youtube_URL || batchVideoProfileMap.get((c.passportNumber || '').trim().toUpperCase())?.videoUrl || null,
+                quickVideoUrl: c.quickVideoUrl || null,
                 deployedDate: formatDate(c.deployedDate),
                 registeredAt: c.registeredAt.toISOString(),
                 status: c.status,

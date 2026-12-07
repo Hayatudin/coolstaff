@@ -187,9 +187,25 @@ router.get('/candidates', async (req, res) => {
                 broker: c.brokerName ? { name: c.brokerName } : null
             }));
         }
+        const agencyVideoProfileMap = new Map();
+        try {
+            const [vpRows] = await db_1.pool.query('SELECT passportNumber, videoUrl, facePhotoUrl, fullBodyPhotoUrl FROM `UploadedVideoProfile`');
+            if (Array.isArray(vpRows)) {
+                for (const p of vpRows) {
+                    if (p.passportNumber) {
+                        agencyVideoProfileMap.set(String(p.passportNumber).trim().toUpperCase(), p);
+                    }
+                }
+            }
+        }
+        catch {
+            // Ignore if UploadedVideoProfile table is unavailable
+        }
         res.json(dbCandidates.map((c) => {
             const invoicesList = c.invoices || [];
             const hasQrCode = invoicesList.some((inv) => inv.lmisQrCodeUrl && inv.lmisQrCodeUrl.trim() !== '');
+            const candPassportKey = (c.passportNumber || '').trim().toUpperCase();
+            const candVideoProfile = candPassportKey ? agencyVideoProfileMap.get(candPassportKey) : null;
             return {
                 id: c.id,
                 givenNames: c.givenNames,
@@ -211,7 +227,8 @@ router.get('/candidates', async (req, res) => {
                 job: c.job,
                 city: c.city,
                 dateOfBirth: c.dateOfBirth ? new Date(c.dateOfBirth).toISOString() : null,
-                videoUrl: (0, crypto_1.encryptPath)(c.videoUrl || c.Youtube_URL || null) || null,
+                videoUrl: (0, crypto_1.encryptPath)(c.videoUrl || c.Youtube_URL || candVideoProfile?.videoUrl || c.quickVideoUrl || null) || null,
+                quickVideoUrl: (0, crypto_1.encryptPath)(c.quickVideoUrl || null) || null,
                 registeredAt: c.registeredAt ? new Date(c.registeredAt).toISOString() : null,
                 allowVideo: c.allowVideo ?? false,
                 visaDate: c.visaDate ? new Date(c.visaDate).toISOString() : null

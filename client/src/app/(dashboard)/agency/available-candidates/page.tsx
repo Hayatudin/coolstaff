@@ -19,7 +19,7 @@ import {
 import { api } from '@/lib/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getFileUrl, convertImageToBase64 } from '@/lib/utils';
-import { buildCvFileName, dataUrlToBlob, downloadBlob } from '@/lib/cvDownload';
+import { buildCvFileName, dataUrlToBlob, downloadCvWithVideo, fetchCandidateVideoAsset } from '@/lib/cvDownload';
 import { Candidate } from '@/types';
 import { useSession } from '@/lib/auth-client';
 
@@ -372,7 +372,12 @@ export default function AvailableCandidatesPage() {
         });
         if (!response.ok) throw new Error('DOCX export failed');
         const blob = await response.blob();
-        downloadBlob(blob, `${safeName}.docx`);
+        await downloadCvWithVideo({
+          cvBlob: blob,
+          baseFileName: safeName,
+          cvExtension: 'docx',
+          candidate: previewCv.candidate,
+        });
       } else if (format === 'pdf' || format === 'jpg') {
         const el = cvRenderRef.current;
         if (!el) throw new Error('Target element not rendered');
@@ -396,7 +401,12 @@ export default function AvailableCandidatesPage() {
         el.style.overflow = origO;
 
         if (format === 'jpg') {
-          downloadBlob(dataUrlToBlob(dataUrl), `${safeName}.jpg`);
+          await downloadCvWithVideo({
+            cvBlob: dataUrlToBlob(dataUrl),
+            baseFileName: safeName,
+            cvExtension: 'jpg',
+            candidate: previewCv.candidate,
+          });
         } else {
           const pdf = new jsPDF('p', 'mm', 'a4');
           const pdfW = pdf.internal.pageSize.getWidth();
@@ -407,7 +417,12 @@ export default function AvailableCandidatesPage() {
             pdf.addPage();
             pdf.addImage(dataUrl, 'JPEG', 0, -297, pdfW, totalH);
           }
-          downloadBlob(pdf.output('blob'), `${safeName}.pdf`);
+          await downloadCvWithVideo({
+            cvBlob: pdf.output('blob'),
+            baseFileName: safeName,
+            cvExtension: 'pdf',
+            candidate: previewCv.candidate,
+          });
         }
       }
     } catch (err) {
@@ -561,6 +576,7 @@ export default function AvailableCandidatesPage() {
             });
 
             if (isCancelledRef.current) return;
+            const videoAssetPromise = fetchCandidateVideoAsset(candidate);
             const dataUrl = await htmlToImage.toJpeg(element, {
               quality: 0.90,
               backgroundColor: '#ffffff',
@@ -583,6 +599,11 @@ export default function AvailableCandidatesPage() {
                 pdf.addImage(dataUrl, 'JPEG', 0, -297, pdfW, totalH);
               }
               zip.file(`${safeName}.pdf`, pdf.output('blob'));
+            }
+
+            const videoAsset = await videoAssetPromise;
+            if (!isCancelledRef.current && videoAsset) {
+              zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.blob, { compression: 'STORE' });
             }
 
             setDownloadTask(prev => {

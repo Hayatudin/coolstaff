@@ -204,9 +204,27 @@ router.get('/candidates', async (req: Request, res: Response) => {
       }));
     }
 
+    const agencyVideoProfileMap = new Map<string, any>();
+    try {
+      const [vpRows]: any = await pool.query(
+        'SELECT passportNumber, videoUrl, facePhotoUrl, fullBodyPhotoUrl FROM `UploadedVideoProfile`'
+      );
+      if (Array.isArray(vpRows)) {
+        for (const p of vpRows) {
+          if (p.passportNumber) {
+            agencyVideoProfileMap.set(String(p.passportNumber).trim().toUpperCase(), p);
+          }
+        }
+      }
+    } catch {
+      // Ignore if UploadedVideoProfile table is unavailable
+    }
+
     res.json(dbCandidates.map((c: any) => {
       const invoicesList = c.invoices || [];
       const hasQrCode = invoicesList.some((inv: any) => inv.lmisQrCodeUrl && inv.lmisQrCodeUrl.trim() !== '');
+      const candPassportKey = (c.passportNumber || '').trim().toUpperCase();
+      const candVideoProfile = candPassportKey ? agencyVideoProfileMap.get(candPassportKey) : null;
       return {
         id: c.id,
         givenNames: c.givenNames,
@@ -228,7 +246,8 @@ router.get('/candidates', async (req: Request, res: Response) => {
         job: c.job,
         city: c.city,
         dateOfBirth: c.dateOfBirth ? new Date(c.dateOfBirth).toISOString() : null,
-        videoUrl: encryptPath(c.videoUrl || (c as any).Youtube_URL || null) || null,
+        videoUrl: encryptPath(c.videoUrl || (c as any).Youtube_URL || candVideoProfile?.videoUrl || c.quickVideoUrl || null) || null,
+        quickVideoUrl: encryptPath(c.quickVideoUrl || null) || null,
         registeredAt: c.registeredAt ? new Date(c.registeredAt).toISOString() : null,
         allowVideo: c.allowVideo ?? false,
         visaDate: c.visaDate ? new Date(c.visaDate).toISOString() : null

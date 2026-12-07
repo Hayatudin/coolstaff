@@ -31,7 +31,7 @@ import {
 import { api } from '@/lib/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getFileUrl, getDownloadUrl } from '@/lib/utils';
-import { buildCvFileName, dataUrlToBlob, downloadBlob } from '@/lib/cvDownload';
+import { buildCvFileName, dataUrlToBlob, downloadCvWithVideo } from '@/lib/cvDownload';
 import { Candidate } from '@/types';
 import { useSession } from '@/lib/auth-client';
 
@@ -274,7 +274,12 @@ export default function AgencyContractsPage() {
 
         if (!response.ok) throw new Error('Failed to generate DOCX');
         const blob = await response.blob();
-        downloadBlob(blob, `${safeName}.docx`);
+        await downloadCvWithVideo({
+          cvBlob: blob,
+          baseFileName: safeName,
+          cvExtension: 'docx',
+          candidate: previewCv.candidate,
+        });
       } else if (format === 'jpg') {
         const origH = el.style.height;
         const origO = el.style.overflow;
@@ -291,7 +296,12 @@ export default function AgencyContractsPage() {
         el.style.height = origH;
         el.style.overflow = origO;
 
-        downloadBlob(dataUrlToBlob(dataUrl), `${safeName}.jpg`);
+        await downloadCvWithVideo({
+          cvBlob: dataUrlToBlob(dataUrl),
+          baseFileName: safeName,
+          cvExtension: 'jpg',
+          candidate: previewCv.candidate,
+        });
       } else {
         const { jsPDF } = await import('jspdf');
         const origH = el.style.height;
@@ -318,7 +328,12 @@ export default function AgencyContractsPage() {
           pdf.addPage();
           pdf.addImage(dataUrl, 'JPEG', 0, -297, pdfW, totalH);
         }
-        downloadBlob(pdf.output('blob'), `${safeName}.pdf`);
+        await downloadCvWithVideo({
+          cvBlob: pdf.output('blob'),
+          baseFileName: safeName,
+          cvExtension: 'pdf',
+          candidate: previewCv.candidate,
+        });
       }
     } catch (err) {
       console.error('Download failed:', err);

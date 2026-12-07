@@ -819,7 +819,7 @@ router.get('/:id', async (req, res) => {
             latestCVTemplate: generatedCVs?.[0]?.templateId || null,
             registeredBy: registeredByName,
             agency: c.agency || 'daera',
-            allowVideo: (youtubeUrl || uploadedVideoUrl) ? true : (c.allowVideo === 1 || c.allowVideo === true),
+            allowVideo: (youtubeUrl || uploadedVideoUrl || c.quickVideoUrl) ? true : (c.allowVideo === 1 || c.allowVideo === true),
             price: isSuperAdmin ? candidatePrice : null,
         };
         res.json(candidate);

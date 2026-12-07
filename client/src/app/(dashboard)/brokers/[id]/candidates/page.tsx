@@ -16,7 +16,7 @@ import Select from '@/components/ui/Select';
 import { Broker } from '@/types';
 import { api } from '@/lib/api';
 import { getFileUrl, cn, convertImageToBase64, getApiBaseUrl } from '@/lib/utils';
-import { buildCvFileName, dataUrlToBlob, downloadBlob } from '@/lib/cvDownload';
+import { buildCvFileName, dataUrlToBlob, downloadBlob, downloadCvWithVideo, fetchCandidateVideoAsset } from '@/lib/cvDownload';
 import { useSession } from '@/lib/auth-client';
 
 // Import CV templates
@@ -692,12 +692,24 @@ export default function BrokerCandidatesPage() {
           if (!response.ok) throw new Error('Failed to generate DOCX');
 
           const blob = await response.blob();
-          downloadBlob(blob, `${fileName}.docx`);
-          showToast('Editable DOCX Downloaded!');
+          const { downloadedVideo } = await downloadCvWithVideo({
+            cvBlob: blob,
+            baseFileName: fileName,
+            cvExtension: 'docx',
+            candidate: downloadingCv.candidate,
+            isCancelled: () => cancelled || isCancelledRef.current,
+          });
+          showToast(downloadedVideo ? 'Editable DOCX & Video Downloaded!' : 'Editable DOCX Downloaded!');
         } else if (downloadFormat === 'jpg') {
           if (isCancelledRef.current) throw new Error('Cancelled');
-          downloadBlob(dataUrlToBlob(dataUrl), `${fileName}.jpg`);
-          showToast('Downloaded as JPG');
+          const { downloadedVideo } = await downloadCvWithVideo({
+            cvBlob: dataUrlToBlob(dataUrl),
+            baseFileName: fileName,
+            cvExtension: 'jpg',
+            candidate: downloadingCv.candidate,
+            isCancelled: () => cancelled || isCancelledRef.current,
+          });
+          showToast(downloadedVideo ? 'Downloaded as JPG + Video' : 'Downloaded as JPG');
         } else {
           const { jsPDF } = await import('jspdf');
           if (isCancelledRef.current) throw new Error('Cancelled');
@@ -710,8 +722,14 @@ export default function BrokerCandidatesPage() {
             pdf.addPage(); pdf.addImage(dataUrl, 'JPEG', 0, -297, pdfW, totalH);
           }
           if (isCancelledRef.current) throw new Error('Cancelled');
-          downloadBlob(pdf.output('blob'), `${fileName}.pdf`);
-          showToast('Downloaded as PDF');
+          const { downloadedVideo } = await downloadCvWithVideo({
+            cvBlob: pdf.output('blob'),
+            baseFileName: fileName,
+            cvExtension: 'pdf',
+            candidate: downloadingCv.candidate,
+            isCancelled: () => cancelled || isCancelledRef.current,
+          });
+          showToast(downloadedVideo ? 'Downloaded as PDF + Video' : 'Downloaded as PDF');
         }
 
         const candidateId = downloadingCv.candidate?.id || downloadingCv.candidateId || downloadingCv.id;
@@ -909,6 +927,7 @@ export default function BrokerCandidatesPage() {
               });
 
               if (isCancelledRef.current) return;
+              const videoAssetPromise = fetchCandidateVideoAsset(candidate);
               const dataUrl = await htmlToImage.toJpeg(element, {
                 quality: 0.90,
                 backgroundColor: '#ffffff',
@@ -932,6 +951,11 @@ export default function BrokerCandidatesPage() {
                   pdf.addImage(dataUrl, 'JPEG', 0, -297, pdfW, totalH);
                 }
                 zip.file(`${safeName}.pdf`, pdf.output('blob'));
+              }
+
+              const videoAsset = await videoAssetPromise;
+              if (!isCancelledRef.current && videoAsset) {
+                zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.blob, { compression: 'STORE' });
               }
             } catch (err: any) {
               console.error(`Failed rendering CV for ${candidateName}:`, err);

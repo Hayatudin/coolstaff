@@ -10,7 +10,7 @@ import {
   FileDown, Image as ImageIcon, ChevronDown, PackageOpen, Lock, Eye, Search, Filter
 } from 'lucide-react';
 import { cn, getFileUrl, convertImageToBase64 } from '@/lib/utils';
-import { buildCvFileName, dataUrlToBlob, downloadBlob } from '@/lib/cvDownload';
+import { buildCvFileName, dataUrlToBlob, downloadBlob, downloadCvWithVideo, fetchCandidateVideoAsset } from '@/lib/cvDownload';
 import { api } from '@/lib/api';
 import Button from '@/components/ui/Button';
 import ALMTemplate from '@/components/cv/templates/ALMTemplate';
@@ -483,11 +483,23 @@ export default function BackupPage() {
           if (!response.ok) throw new Error('Failed to generate DOCX');
 
           const blob = await response.blob();
-          downloadBlob(blob, `${fileName}.docx`);
-          showToast('Editable DOCX Downloaded!');
+          const { downloadedVideo } = await downloadCvWithVideo({
+            cvBlob: blob,
+            baseFileName: fileName,
+            cvExtension: 'docx',
+            candidate: downloadingCv.candidate,
+            isCancelled: () => cancelled,
+          });
+          showToast(downloadedVideo ? 'Editable DOCX & Video Downloaded!' : 'Editable DOCX Downloaded!');
         } else if (downloadFormat === 'jpg') {
-          downloadBlob(dataUrlToBlob(dataUrl), `${fileName}.jpg`);
-          showToast('Downloaded as JPG');
+          const { downloadedVideo } = await downloadCvWithVideo({
+            cvBlob: dataUrlToBlob(dataUrl),
+            baseFileName: fileName,
+            cvExtension: 'jpg',
+            candidate: downloadingCv.candidate,
+            isCancelled: () => cancelled,
+          });
+          showToast(downloadedVideo ? 'Downloaded as JPG + Video' : 'Downloaded as JPG');
         } else {
           const { jsPDF } = await import('jspdf');
           const pdf = new jsPDF('p', 'mm', 'a4');
@@ -498,8 +510,14 @@ export default function BackupPage() {
           if (totalH > pdf.internal.pageSize.getHeight() + 10) {
             pdf.addPage(); pdf.addImage(dataUrl, 'JPEG', 0, -297, pdfW, totalH);
           }
-          downloadBlob(pdf.output('blob'), `${fileName}.pdf`);
-          showToast('Downloaded as PDF');
+          const { downloadedVideo } = await downloadCvWithVideo({
+            cvBlob: pdf.output('blob'),
+            baseFileName: fileName,
+            cvExtension: 'pdf',
+            candidate: downloadingCv.candidate,
+            isCancelled: () => cancelled,
+          });
+          showToast(downloadedVideo ? 'Downloaded as PDF + Video' : 'Downloaded as PDF');
         }
       } catch (e) {
         if (!cancelled) showToast('Download failed', 'error');
@@ -775,6 +793,7 @@ export default function BackupPage() {
               fallbackPassport: candidate.id.slice(-6),
             });
 
+            const videoAssetPromise = fetchCandidateVideoAsset(candidate);
             const dataUrl = await htmlToImage.toJpeg(element, {
               quality: 0.90,
               backgroundColor: '#ffffff',
@@ -795,6 +814,11 @@ export default function BackupPage() {
                 pdf.addImage(dataUrl, 'JPEG', 0, -297, pdfW, totalH);
               }
               zip.file(`${safeName}.pdf`, pdf.output('blob'));
+            }
+
+            const videoAsset = await videoAssetPromise;
+            if (videoAsset) {
+              zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.blob, { compression: 'STORE' });
             }
           }));
 
