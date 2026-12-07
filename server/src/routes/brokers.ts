@@ -171,20 +171,9 @@ router.post('/', async (req: Request, res: Response) => {
     if (!leaderId) {
       try {
         const [leaderRows]: any = await pool.query(
-          "SELECT id FROM Leader WHERE name = 'DAERA OFFICE' LIMIT 1"
+          "SELECT id FROM Leader WHERE UPPER(TRIM(name)) IN ('DAERA OFFICE', 'DAIRA OFFICE') LIMIT 1"
         );
-        let daeraLeaderId = null;
-        if (leaderRows && leaderRows.length > 0) {
-          daeraLeaderId = leaderRows[0].id;
-        } else {
-          const generatedLeaderId = 'cl' + generateId().slice(0, 23);
-          await pool.query(
-            'INSERT INTO Leader (id, name, createdAt) VALUES (?, ?, NOW(3))',
-            [generatedLeaderId, 'DAERA OFFICE']
-          );
-          daeraLeaderId = generatedLeaderId;
-        }
-        
+        const daeraLeaderId = leaderRows?.[0]?.id || null;
         if (daeraLeaderId) {
           await pool.query(
             'UPDATE Broker SET leaderId = ? WHERE id = ?',
@@ -193,7 +182,7 @@ router.post('/', async (req: Request, res: Response) => {
           brokerObj.leaderId = daeraLeaderId;
         }
       } catch (e) {
-        console.warn('[BROKER-CREATE] Failed to auto-assign/create DAERA OFFICE leader:', e);
+        console.warn('[BROKER-CREATE] Failed to assign existing DAERA OFFICE leader:', e);
       }
     }
     

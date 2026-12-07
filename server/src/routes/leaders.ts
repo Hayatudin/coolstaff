@@ -4,7 +4,12 @@ import { eq } from 'drizzle-orm';
 
 const router = Router();
 
-import { rebalanceDaeraOfficeCandidates } from '../lib/leader-sync';
+import {
+  rebalanceDaeraOfficeCandidates,
+  getDeletedLeaderSettingKey,
+  setLeaderDeletedFlag,
+  moveCandidatesToLeader,
+} from '../lib/leader-sync';
 
 // ALL /api/leaders/rebalance-daera
 router.all('/rebalance-daera', async (req: Request, res: Response) => {
@@ -106,6 +111,11 @@ router.post('/', async (req: Request, res: Response) => {
       [id, name.trim()]
     );
 
+    const settingKey = getDeletedLeaderSettingKey(name.trim());
+    if (settingKey) {
+      await setLeaderDeletedFlag(settingKey, false);
+    }
+
     const [rows]: any = await pool.query('SELECT id, name, createdAt FROM Leader WHERE id = ?', [id]);
     if (!rows || rows.length === 0) {
       throw new Error('Failed to retrieve newly created leader');
@@ -127,6 +137,52 @@ router.post('/', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'A leader with this name already exists' });
     }
     res.status(500).json({ error: 'Failed to create leader' });
+  }
+});
+
+// POST /api/leaders/move-candidates
+router.post('/move-candidates', async (req: Request, res: Response) => {
+  try {
+    const { candidateIds, candidateId, targetLeaderId } = req.body || {};
+    const ids: string[] = Array.isArray(candidateIds)
+      ? candidateIds.filter(Boolean)
+      : candidateId
+      ? [candidateId]
+      : [];
+
+    if (ids.length === 0 || !targetLeaderId) {
+      return res.status(400).json({
+        error: 'Valid candidateIds and targetLeaderId are required',
+      });
+    }
+
+    const { results, targetLeader } = await moveCandidatesToLeader(ids, targetLeaderId);
+    const succeededIds = results.filter(r => r.success).map(r => r.candidateId);
+    const failedIds = results.filter(r => !r.success).map(r => r.candidateId);
+
+    if (succeededIds.length === 0 && failedIds.length > 0) {
+      return res.status(500).json({
+        success: false,
+        error: results[0]?.error || 'Failed to move candidates to leader',
+        results,
+        succeededIds,
+        failedIds,
+        targetLeader,
+      });
+    }
+
+    res.json({
+      success: failedIds.length === 0,
+      results,
+      succeededIds,
+      failedIds,
+      targetLeader,
+      message: `Moved ${succeededIds.length} candidate(s) to "${targetLeader.name}"`,
+    });
+  } catch (error: any) {
+    console.error('Failed to move candidates to leader:', error);
+    const status = error?.message === 'Target leader not found' ? 404 : 500;
+    res.status(status).json({ error: error.message || 'Failed to move candidates to leader' });
   }
 });
 
@@ -161,18 +217,32 @@ router.patch('/:id', async (req: Request, res: Response) => {
 router.delete('/:id', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
 
-    const [rows]: any = await pool.query('SELECT id, name FROM Leader WHERE id = ?', [id]);
+    const [rows]: any = await pool.query('SELECT id, name FROM Leader WHERE id = ? LIMIT 1', [id]);
     if (!rows || rows.length === 0) {
       return res.status(404).json({ error: 'Leader not found' });
     }
 
     const leaderName = rows[0].name;
 
-    await db.update(brokerTable).set({ leaderId: null }).where(eq(brokerTable.leaderId, id));
-    await db.delete(leaderTable).where(eq(leaderTable.id, id));
+    await pool.query('UPDATE `Broker` SET `leaderId` = NULL WHERE `leaderId` = ?', [id]);
+    await pool.query('DELETE FROM `Leader` WHERE `id` = ?', [id]);
 
-    res.json({ success: true, message: `Leader "${leaderName}" deleted successfully` });
+    // Prevent startup healing or auto-sync from resurrecting a deliberately deleted default leader
+    const settingKey = getDeletedLeaderSettingKey(leaderName);
+    if (settingKey) {
+      await setLeaderDeletedFlag(settingKey, true);
+    }
+
+    console.log(`[LEADER-DELETE] Deleted leader "${leaderName}" (${id}). Reason: ${reason || 'N/A'}`);
+
+    res.json({
+      success: true,
+      deletedId: id,
+      reason: reason || null,
+      message: `Leader "${leaderName}" deleted successfully`,
+    });
   } catch (error: any) {
     console.error('Failed to delete leader:', error);
     res.status(500).json({ error: error.message || 'Failed to delete leader' });

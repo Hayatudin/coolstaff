@@ -754,11 +754,25 @@ async function ensureDatabaseSchema() {
     catch (laborBackfillErr) {
         console.warn('⚠️ Auto-backfill of candidate laborID failed:', laborBackfillErr.message || laborBackfillErr);
     }
-    // Ensure DAERA OFFICE and DAERA OFFICE 2 leaders exist and adjust Broker index
+    // Ensure AppSetting table exists (used for persisting deleted default-leader markers & config)
     try {
-        const { getOrCreateDaeraLeaders } = await Promise.resolve().then(() => __importStar(require('./leader-sync')));
-        await getOrCreateDaeraLeaders();
-        console.log('✅ Verified DAERA OFFICE and DAERA OFFICE 2 leaders exist.');
+        await executeRaw(`
+      CREATE TABLE IF NOT EXISTS \`AppSetting\` (
+        \`key\` VARCHAR(191) NOT NULL,
+        \`value\` TEXT NULL,
+        \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`key\`)
+      ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+    `);
+    }
+    catch (settingErr) {
+        console.warn('⚠️ Could not verify AppSetting table:', settingErr.message || settingErr);
+    }
+    // Ensure default DAERA leaders exist only when not explicitly deleted by an admin
+    try {
+        const { ensureDefaultDaeraLeadersIfNotDeleted } = await Promise.resolve().then(() => __importStar(require('./leader-sync')));
+        await ensureDefaultDaeraLeadersIfNotDeleted();
+        console.log('✅ Checked default DAERA leaders.');
     }
     catch (leaderErr) {
         console.warn('⚠️ Could not verify DAERA leaders:', leaderErr.message || leaderErr);

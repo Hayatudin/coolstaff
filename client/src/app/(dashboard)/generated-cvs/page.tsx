@@ -10,6 +10,7 @@ import {
   FileDown, Image as ImageIcon, ChevronDown, PackageOpen, Flag, Eye, Search, Lock,
   Loader2, Video, ArrowRightLeft, FileSpreadsheet
 } from 'lucide-react';
+import LeaderPickerList from '@/components/ui/LeaderPickerList';
 import * as XLSX from 'xlsx';
 import { cn, getFileUrl, convertImageToBase64 } from '@/lib/utils';
 import { buildCvFileName, dataUrlToBlob, downloadBlob, downloadCvWithVideo, fetchCandidateVideoAsset } from '@/lib/cvDownload';
@@ -68,8 +69,7 @@ function ActionMenu({
   cvDownloaded,
   onMarkAsCvAvailable,
   isSuperAdmin = true,
-  currentCategory,
-  onMoveCategory,
+  onOpenMoveLeader,
   isMovingCategory = false,
 }: {
   cvId: string;
@@ -81,8 +81,7 @@ function ActionMenu({
   cvDownloaded?: boolean;
   onMarkAsCvAvailable?: () => void;
   isSuperAdmin?: boolean;
-  currentCategory?: 'new' | 'old';
-  onMoveCategory?: (target: 'new' | 'old') => void;
+  onOpenMoveLeader?: () => void;
   isMovingCategory?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -119,11 +118,11 @@ function ActionMenu({
         </button>
       )}
 
-      {onMoveCategory && (
+      {onOpenMoveLeader && (
         <button
           onClick={() => {
             setOpen(false);
-            onMoveCategory(currentCategory === 'new' ? 'old' : 'new');
+            onOpenMoveLeader();
           }}
           disabled={isMovingCategory}
           className="w-full flex items-center gap-2.5 px-4 py-3 text-sm text-text-primary hover:bg-surface transition-colors disabled:opacity-50"
@@ -131,9 +130,9 @@ function ActionMenu({
           {isMovingCategory ? (
             <Loader2 size={14} className="animate-spin text-primary" />
           ) : (
-            <ArrowRightLeft size={14} className={currentCategory === 'new' ? 'text-amber-600' : 'text-blue-600'} />
+            <ArrowRightLeft size={14} className="text-blue-600" />
           )}
-          {currentCategory === 'new' ? 'Move to Old' : 'Move to New'}
+          Move to Leader
         </button>
       )}
 
@@ -357,7 +356,7 @@ function DeleteModal({
   );
 }
 
-import { useGeneratedCVsQuery, useInvalidateQueries } from '@/hooks/useQueryHooks';
+import { useGeneratedCVsQuery, useLeadersQuery, useInvalidateQueries } from '@/hooks/useQueryHooks';
 
 // ── Main Content ──────────────────────────────────────────────────────────────
 function GeneratedCVsContent() {
@@ -368,8 +367,18 @@ function GeneratedCVsContent() {
   const isSuperAdmin = userRole === 'super_admin';
 
   const { data: fetchedCVs = [], isLoading: isQueryLoading, refetch } = useGeneratedCVsQuery();
+  const { data: fetchedLeaders = [] } = useLeadersQuery();
   const invalidateQueries = useInvalidateQueries();
   const [cvs, setCvs] = useState<any[]>([]);
+  const sortedLeaders = useMemo(() => {
+    const arr = Array.isArray(fetchedLeaders) ? [...fetchedLeaders] : [];
+    return arr.sort((a: any, b: any) =>
+      (a?.name || '').trim().localeCompare((b?.name || '').trim(), 'en', {
+        sensitivity: 'base',
+        numeric: true,
+      })
+    );
+  }, [fetchedLeaders]);
 
   useEffect(() => {
     if (fetchedCVs) {
@@ -386,22 +395,29 @@ function GeneratedCVsContent() {
 
   const isLoading = isQueryLoading && cvs.length === 0;
 
-  // "Old" / "New" category toggle — "New" (default) shows candidates in DAERA OFFICE 2
+  // "Old" / "New" category toggle + optional specific Leader filter
   const [officeCategory, setOfficeCategory] = useState<'new' | 'old'>('new');
+  const [selectedLeaderFilter, setSelectedLeaderFilter] = useState<string>('all');
 
   const isDaeraOffice2 = (cv: any): boolean => {
     const leaderName = (cv.candidate?.broker?.leader?.name || '').toUpperCase().trim();
     return leaderName === 'DAERA OFFICE 2' || leaderName === 'DAIRA OFFICE 2';
   };
 
-  // Filter CVs based on Office Category
+  // Filter CVs based on selected Leader filter or New/Old toggle
   const categorizedCvs = useMemo(() => {
+    if (selectedLeaderFilter !== 'all') {
+      return cvs.filter(cv => {
+        const lid = cv.candidate?.broker?.leaderId || cv.candidate?.broker?.leader?.id || '';
+        return lid === selectedLeaderFilter;
+      });
+    }
     if (officeCategory === 'new') {
       return cvs.filter(cv => isDaeraOffice2(cv));
     } else {
       return cvs.filter(cv => !isDaeraOffice2(cv));
     }
-  }, [cvs, officeCategory]);
+  }, [cvs, officeCategory, selectedLeaderFilter]);
 
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
   const [religionFilter, setReligionFilter] = useState<string>('');
@@ -720,13 +736,40 @@ const normalizeLanguageName = (lang: string): string => {
     }
   };
 
-  // ── Move Candidates Between Office Categories ("New" / DAERA OFFICE 2 <-> "Old" / DAERA OFFICE) ──
+  // ── Move Candidates to a Selected Leader ─────────────────────────────────
   const [movingCandidateIds, setMovingCandidateIds] = useState<Set<string>>(new Set());
+  const [moveLeaderTarget, setMoveLeaderTarget] = useState<{
+    candidateIds: string[];
+    label: string;
+    currentLeaderId?: string | null;
+    currentLeaderName?: string | null;
+  } | null>(null);
+  const [leaderSearchQuery, setLeaderSearchQuery] = useState('');
+  const [movingToLeaderId, setMovingToLeaderId] = useState<string | null>(null);
 
-  const handleMoveCategory = async (candidateIds: string[], targetCategory: 'new' | 'old') => {
+  const openMoveLeaderModal = (
+    candidateIds: string[],
+    label: string,
+    currentLeaderId?: string | null,
+    currentLeaderName?: string | null
+  ) => {
     const validIds = candidateIds.filter(Boolean);
     if (validIds.length === 0) return;
+    invalidateQueries('leaders');
+    setLeaderSearchQuery('');
+    setMoveLeaderTarget({
+      candidateIds: validIds,
+      label,
+      currentLeaderId: currentLeaderId || null,
+      currentLeaderName: currentLeaderName || null,
+    });
+  };
 
+  const handleMoveToLeader = async (candidateIds: string[], targetLeader: { id: string; name: string }) => {
+    const validIds = candidateIds.filter(Boolean);
+    if (validIds.length === 0 || !targetLeader?.id) return;
+
+    setMovingToLeaderId(targetLeader.id);
     setMovingCandidateIds(prev => {
       const next = new Set(prev);
       validIds.forEach(id => next.add(id));
@@ -734,10 +777,10 @@ const normalizeLanguageName = (lang: string): string => {
     });
 
     try {
-      const res = await api('/api/generated-cvs/move-category', {
+      const res = await api('/api/leaders/move-candidates', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ candidateIds: validIds, targetCategory }),
+        body: JSON.stringify({ candidateIds: validIds, targetLeaderId: targetLeader.id }),
       });
 
       const resultData = await res.json().catch(() => ({}));
@@ -751,11 +794,15 @@ const normalizeLanguageName = (lang: string): string => {
       const failedIds: string[] = Array.isArray(resultData.failedIds)
         ? resultData.failedIds
         : [];
+      const brokerByCandidate = new Map<string, { targetBrokerId?: string; brokerName?: string }>();
+      if (Array.isArray(resultData.results)) {
+        for (const r of resultData.results) {
+          if (r.success && r.candidateId) {
+            brokerByCandidate.set(r.candidateId, r);
+          }
+        }
+      }
 
-      const targetLeaderName = targetCategory === 'new' ? 'DAERA OFFICE 2' : 'DAERA OFFICE';
-      const label = targetCategory === 'new' ? 'New' : 'Old';
-
-      // Optimistically update local state ONLY for candidates that actually succeeded on the server
       if (succeededIds.length > 0) {
         setCvs(prev =>
           prev.map(c => {
@@ -764,16 +811,21 @@ const normalizeLanguageName = (lang: string): string => {
                 id: 'b-temp',
                 name: 'Independent',
               };
+              const movedInfo = brokerByCandidate.get(c.candidateId);
               return {
                 ...c,
                 candidate: c.candidate
                   ? {
                       ...c.candidate,
+                      brokerId: movedInfo?.targetBrokerId || c.candidate.brokerId,
                       broker: {
                         ...currentBroker,
+                        id: movedInfo?.targetBrokerId || currentBroker.id,
+                        name: movedInfo?.brokerName || currentBroker.name,
+                        leaderId: targetLeader.id,
                         leader: {
-                          ...(currentBroker.leader || {}),
-                          name: targetLeaderName,
+                          id: targetLeader.id,
+                          name: targetLeader.name,
                         },
                       },
                     }
@@ -784,7 +836,6 @@ const normalizeLanguageName = (lang: string): string => {
           })
         );
 
-        // Deselect moved candidates from selection
         setSelectedCVIds(prev => {
           const next = new Set(prev);
           cvs.forEach(c => {
@@ -797,26 +848,27 @@ const normalizeLanguageName = (lang: string): string => {
       }
 
       clearCandidatesCache();
-      invalidateQueries('generatedCVs');
-      invalidateQueries('candidates');
-      invalidateQueries('brokers');
-      invalidateQueries('leaders');
+      invalidateQueries(['generatedCVs', 'candidates', 'brokers', 'leaders']);
       refetch();
+
+      setMoveLeaderTarget(null);
+      setLeaderSearchQuery('');
 
       if (failedIds.length > 0) {
         showToast(
-          `Moved ${succeededIds.length} candidate${succeededIds.length !== 1 ? 's' : ''} to ${label}, but ${failedIds.length} failed. Please retry.`,
+          `Moved ${succeededIds.length} candidate${succeededIds.length !== 1 ? 's' : ''} to ${targetLeader.name}, but ${failedIds.length} failed.`,
           'error'
         );
       } else {
         showToast(
-          `${succeededIds.length} candidate${succeededIds.length !== 1 ? 's' : ''} moved to ${label} (${targetLeaderName})`
+          `${succeededIds.length} candidate${succeededIds.length !== 1 ? 's' : ''} moved to ${targetLeader.name}`
         );
       }
     } catch (err: any) {
-      console.error('[GENERATED-CVS] Error moving candidates category:', err);
+      console.error('[GENERATED-CVS] Error moving candidates to leader:', err);
       showToast(err.message || 'Failed to move candidates', 'error');
     } finally {
+      setMovingToLeaderId(null);
       setMovingCandidateIds(prev => {
         const next = new Set(prev);
         validIds.forEach(id => next.delete(id));
@@ -1114,30 +1166,48 @@ const normalizeLanguageName = (lang: string): string => {
             </Link>
           </div>
 
-          {/* Old / New Category Toggle */}
-          <div className="flex items-center gap-1 p-1 bg-surface-hover border border-border rounded-xl w-fit">
-            <button
-              onClick={() => setOfficeCategory('new')}
-              className={cn(
-                'px-5 py-2 rounded-lg text-sm font-semibold transition-all duration-200',
-                officeCategory === 'new'
-                  ? 'bg-primary text-white shadow-sm'
-                  : 'text-text-secondary hover:text-text-primary hover:bg-surface'
-              )}
-            >
-              New
-            </button>
-            <button
-              onClick={() => setOfficeCategory('old')}
-              className={cn(
-                'px-5 py-2 rounded-lg text-sm font-semibold transition-all duration-200',
-                officeCategory === 'old'
-                  ? 'bg-primary text-white shadow-sm'
-                  : 'text-text-secondary hover:text-text-primary hover:bg-surface'
-              )}
-            >
-              Old
-            </button>
+          {/* Old / New Category Toggle & Leader Filter */}
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-1 p-1 bg-surface-hover border border-border rounded-xl w-fit">
+              <button
+                onClick={() => { setSelectedLeaderFilter('all'); setOfficeCategory('new'); }}
+                className={cn(
+                  'px-5 py-2 rounded-lg text-sm font-semibold transition-all duration-200 cursor-pointer',
+                  selectedLeaderFilter === 'all' && officeCategory === 'new'
+                    ? 'bg-primary text-white shadow-sm'
+                    : 'text-text-secondary hover:text-text-primary hover:bg-surface'
+                )}
+              >
+                New
+              </button>
+              <button
+                onClick={() => { setSelectedLeaderFilter('all'); setOfficeCategory('old'); }}
+                className={cn(
+                  'px-5 py-2 rounded-lg text-sm font-semibold transition-all duration-200 cursor-pointer',
+                  selectedLeaderFilter === 'all' && officeCategory === 'old'
+                    ? 'bg-primary text-white shadow-sm'
+                    : 'text-text-secondary hover:text-text-primary hover:bg-surface'
+                )}
+              >
+                Old
+              </button>
+            </div>
+
+            {sortedLeaders.length > 0 && (
+              <select
+                value={selectedLeaderFilter}
+                onChange={e => setSelectedLeaderFilter(e.target.value)}
+                className="px-3.5 py-2 rounded-xl border border-border bg-surface text-text-primary text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary cursor-pointer"
+                title="Filter by Leader"
+              >
+                <option value="all">Filter by Leader: {officeCategory === 'new' ? 'New (Default)' : 'Other Leaders'}</option>
+                {sortedLeaders.map((l: any) => (
+                  <option key={l.id} value={l.id}>
+                    Leader: {l.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           {isLoading ? (
@@ -1188,7 +1258,64 @@ const normalizeLanguageName = (lang: string): string => {
 
         {/* Bulk Action Bar removed from top level page view to let the inside-folder one take care of it */}
 
-        {toast && <Toast msg={toast.msg} type={toast.type} />}
+        {/* Move Candidates to Leader Modal */}
+      {moveLeaderTarget && (
+        <div
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[70] flex items-center justify-center p-4 animate-fade-in"
+          onClick={() => { if (!movingToLeaderId) { setMoveLeaderTarget(null); setLeaderSearchQuery(''); } }}
+        >
+          <div
+            className="bg-white border border-border rounded-[2rem] w-full max-w-md shadow-2xl p-7 relative animate-scale-in"
+            onClick={e => e.stopPropagation()}
+          >
+            <button
+              onClick={() => { if (!movingToLeaderId) { setMoveLeaderTarget(null); setLeaderSearchQuery(''); } }}
+              className="absolute right-6 top-6 text-text-tertiary hover:text-text-primary hover:bg-gray-100 p-2 rounded-xl transition-all cursor-pointer"
+            >
+              <X size={20} />
+            </button>
+
+            <div className="flex items-start gap-4 mb-5">
+              <div className="w-12 h-12 rounded-2xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-600 shrink-0">
+                <ArrowRightLeft size={22} />
+              </div>
+              <div className="pr-8">
+                <h3 className="text-lg font-bold text-text-primary">Move to Leader</h3>
+                <p className="text-xs text-text-secondary mt-1">
+                  Click a leader below to move <span className="font-bold text-text-primary">{moveLeaderTarget.label}</span>.
+                </p>
+              </div>
+            </div>
+
+            <div className="mb-5">
+              <LeaderPickerList
+                leaders={sortedLeaders}
+                searchQuery={leaderSearchQuery}
+                onSearchChange={setLeaderSearchQuery}
+                currentLeaderId={moveLeaderTarget.currentLeaderId}
+                currentLeaderName={moveLeaderTarget.currentLeaderName}
+                movingToLeaderId={movingToLeaderId}
+                onSelectLeader={leader => handleMoveToLeader(moveLeaderTarget.candidateIds, leader)}
+                placeholder="Search leaders..."
+                maxHeightClassName="max-h-72"
+              />
+            </div>
+
+            <div className="flex justify-end">
+              <Button
+                variant="outline"
+                disabled={Boolean(movingToLeaderId)}
+                onClick={() => { setMoveLeaderTarget(null); setLeaderSearchQuery(''); }}
+                className="w-full h-11 rounded-xl"
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toast && <Toast msg={toast.msg} type={toast.type} />}
       </>
     );
   }
@@ -1914,18 +2041,16 @@ const normalizeLanguageName = (lang: string): string => {
                   onClick={() => {
                     const selectedCvsList = cvs.filter(c => selectedCVIds.has(c.id));
                     const candIds = selectedCvsList.map(c => c.candidateId).filter(Boolean);
-                    handleMoveCategory(candIds, officeCategory === 'new' ? 'old' : 'new');
+                    openMoveLeaderModal(
+                      candIds,
+                      `${candIds.length} selected candidate${candIds.length !== 1 ? 's' : ''}`
+                    );
                   }}
                   disabled={actionLoading || isBackupFolder}
-                  className={cn(
-                    "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer text-white",
-                    officeCategory === 'new'
-                      ? "bg-amber-600 hover:bg-amber-700"
-                      : "bg-blue-600 hover:bg-blue-700"
-                  )}
-                  title={officeCategory === 'new' ? "Move selected candidates to Old (DAERA OFFICE)" : "Move selected candidates to New (DAERA OFFICE 2)"}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer text-white bg-blue-600 hover:bg-blue-700"
+                  title="Move selected candidates to a chosen leader"
                 >
-                  <ArrowRightLeft size={13} /> {officeCategory === 'new' ? 'Move to Old' : 'Move to New'}
+                  <ArrowRightLeft size={13} /> Move to Leader
                 </button>
 
                 {cvStatusFilter === 'cv-downloaded' && (
@@ -2164,24 +2289,28 @@ const normalizeLanguageName = (lang: string): string => {
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        const isNew = isDaeraOffice2(cv);
-                        handleMoveCategory([cv.candidateId], isNew ? 'old' : 'new');
+                        const fullName = `${cv.candidate.passportData?.givenNames || ''} ${cv.candidate.passportData?.surname || ''}`.trim() || 'Candidate';
+                        openMoveLeaderModal(
+                          [cv.candidateId],
+                          fullName,
+                          cv.candidate?.broker?.leaderId || cv.candidate?.broker?.leader?.id || null,
+                          cv.candidate?.broker?.leader?.name || null
+                        );
                       }}
                       disabled={movingCandidateIds.has(cv.candidateId) || isLocked}
-                      className={cn(
-                        "flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all shadow-sm cursor-pointer disabled:opacity-50",
-                        isDaeraOffice2(cv)
-                          ? "bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200"
-                          : "bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200"
-                      )}
-                      title={isDaeraOffice2(cv) ? "Move to Old (DAERA OFFICE)" : "Move to New (DAERA OFFICE 2)"}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all shadow-sm cursor-pointer disabled:opacity-50 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200"
+                      title={
+                        cv.candidate?.broker?.leader?.name
+                          ? `Current leader: ${cv.candidate.broker.leader.name} — Click to move to another leader`
+                          : 'Move candidate to a leader'
+                      }
                     >
                       {movingCandidateIds.has(cv.candidateId) ? (
                         <Loader2 size={12} className="animate-spin shrink-0" />
                       ) : (
                         <ArrowRightLeft size={12} className="shrink-0" />
                       )}
-                      <span>{isDaeraOffice2(cv) ? 'Move to Old' : 'Move to New'}</span>
+                      <span>Move</span>
                     </button>
 
                     {isLocked ? (
@@ -2199,8 +2328,15 @@ const normalizeLanguageName = (lang: string): string => {
                         cvDownloaded={cv.candidate?.cvDownloaded}
                         onMarkAsCvAvailable={() => markAsCvAvailable(cv.candidateId)}
                         isSuperAdmin={isSuperAdmin}
-                        currentCategory={isDaeraOffice2(cv) ? 'new' : 'old'}
-                        onMoveCategory={(target) => handleMoveCategory([cv.candidateId], target)}
+                        onOpenMoveLeader={() => {
+                          const fullName = `${cv.candidate.passportData?.givenNames || ''} ${cv.candidate.passportData?.surname || ''}`.trim() || 'Candidate';
+                          openMoveLeaderModal(
+                            [cv.candidateId],
+                            fullName,
+                            cv.candidate?.broker?.leaderId || cv.candidate?.broker?.leader?.id || null,
+                            cv.candidate?.broker?.leader?.name || null
+                          );
+                        }}
                         isMovingCategory={movingCandidateIds.has(cv.candidateId)}
                       />
                     )}
@@ -2482,6 +2618,63 @@ const normalizeLanguageName = (lang: string): string => {
           </div>
         );
       })()}
+
+      {/* Move Candidates to Leader Modal */}
+      {moveLeaderTarget && (
+        <div
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[70] flex items-center justify-center p-4 animate-fade-in"
+          onClick={() => { if (!movingToLeaderId) { setMoveLeaderTarget(null); setLeaderSearchQuery(''); } }}
+        >
+          <div
+            className="bg-white border border-border rounded-[2rem] w-full max-w-md shadow-2xl p-7 relative animate-scale-in"
+            onClick={e => e.stopPropagation()}
+          >
+            <button
+              onClick={() => { if (!movingToLeaderId) { setMoveLeaderTarget(null); setLeaderSearchQuery(''); } }}
+              className="absolute right-6 top-6 text-text-tertiary hover:text-text-primary hover:bg-gray-100 p-2 rounded-xl transition-all cursor-pointer"
+            >
+              <X size={20} />
+            </button>
+
+            <div className="flex items-start gap-4 mb-5">
+              <div className="w-12 h-12 rounded-2xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-600 shrink-0">
+                <ArrowRightLeft size={22} />
+              </div>
+              <div className="pr-8">
+                <h3 className="text-lg font-bold text-text-primary">Move to Leader</h3>
+                <p className="text-xs text-text-secondary mt-1">
+                  Click a leader below to move <span className="font-bold text-text-primary">{moveLeaderTarget.label}</span>.
+                </p>
+              </div>
+            </div>
+
+            <div className="mb-5">
+              <LeaderPickerList
+                leaders={sortedLeaders}
+                searchQuery={leaderSearchQuery}
+                onSearchChange={setLeaderSearchQuery}
+                currentLeaderId={moveLeaderTarget.currentLeaderId}
+                currentLeaderName={moveLeaderTarget.currentLeaderName}
+                movingToLeaderId={movingToLeaderId}
+                onSelectLeader={leader => handleMoveToLeader(moveLeaderTarget.candidateIds, leader)}
+                placeholder="Search leaders..."
+                maxHeightClassName="max-h-72"
+              />
+            </div>
+
+            <div className="flex justify-end">
+              <Button
+                variant="outline"
+                disabled={Boolean(movingToLeaderId)}
+                onClick={() => { setMoveLeaderTarget(null); setLeaderSearchQuery(''); }}
+                className="w-full h-11 rounded-xl"
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && <Toast msg={toast.msg} type={toast.type} />}
 

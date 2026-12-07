@@ -1,5 +1,11 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.ensureAppSettingTable = ensureAppSettingTable;
+exports.getDeletedLeaderSettingKey = getDeletedLeaderSettingKey;
+exports.isLeaderDeletedFlag = isLeaderDeletedFlag;
+exports.setLeaderDeletedFlag = setLeaderDeletedFlag;
+exports.getOrCreateDaera2Leader = getOrCreateDaera2Leader;
+exports.ensureDefaultDaeraLeadersIfNotDeleted = ensureDefaultDaeraLeadersIfNotDeleted;
 exports.getOrCreateDaeraLeaders = getOrCreateDaeraLeaders;
 exports.findOrCreateBrokerInDaera2ByName = findOrCreateBrokerInDaera2ByName;
 exports.ensureBrokerInDaera2 = ensureBrokerInDaera2;
@@ -7,8 +13,88 @@ exports.ensureBrokerInDaera1 = ensureBrokerInDaera1;
 exports.checkAndMoveCandidateToDaera2 = checkAndMoveCandidateToDaera2;
 exports.moveCandidateToDaera1 = moveCandidateToDaera1;
 exports.moveCandidatesCategory = moveCandidatesCategory;
+exports.moveCandidateToLeader = moveCandidateToLeader;
+exports.moveCandidatesToLeader = moveCandidatesToLeader;
 exports.rebalanceDaeraOfficeCandidates = rebalanceDaeraOfficeCandidates;
 const db_1 = require("../db");
+async function ensureAppSettingTable() {
+    try {
+        await db_1.pool.query(`
+      CREATE TABLE IF NOT EXISTS \`AppSetting\` (
+        \`key\` VARCHAR(191) NOT NULL,
+        \`value\` TEXT NULL,
+        \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`key\`)
+      ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+    `);
+    }
+    catch (_) { }
+}
+function getDeletedLeaderSettingKey(leaderName) {
+    const upper = (leaderName || '').trim().toUpperCase();
+    if (upper === 'DAERA OFFICE' || upper === 'DAIRA OFFICE')
+        return 'deleted_leader:DAERA_OFFICE';
+    if (upper === 'DAERA OFFICE 2' || upper === 'DAIRA OFFICE 2')
+        return 'deleted_leader:DAERA_OFFICE_2';
+    return null;
+}
+async function isLeaderDeletedFlag(settingKey) {
+    try {
+        await ensureAppSettingTable();
+        const [rows] = await db_1.pool.query('SELECT `value` FROM `AppSetting` WHERE `key` = ? LIMIT 1', [settingKey]);
+        return rows?.[0]?.value === '1';
+    }
+    catch {
+        return false;
+    }
+}
+async function setLeaderDeletedFlag(settingKey, deleted) {
+    try {
+        await ensureAppSettingTable();
+        if (deleted) {
+            await db_1.pool.query('INSERT INTO `AppSetting` (`key`, `value`, `updatedAt`) VALUES (?, ?, NOW(3)) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`), `updatedAt` = NOW(3)', [settingKey, '1']);
+        }
+        else {
+            await db_1.pool.query('DELETE FROM `AppSetting` WHERE `key` = ?', [settingKey]);
+        }
+    }
+    catch (err) {
+        console.warn('[LEADER-SYNC] Failed to update deleted leader setting flag:', err);
+    }
+}
+/**
+ * Ensures 'DAERA OFFICE 2' leader exists without recreating 'DAERA OFFICE' if an admin deleted it.
+ */
+async function getOrCreateDaera2Leader() {
+    const [l2Rows] = await db_1.pool.query("SELECT id FROM Leader WHERE UPPER(name) IN ('DAERA OFFICE 2', 'DAIRA OFFICE 2') LIMIT 1");
+    if (l2Rows?.[0]?.id) {
+        return l2Rows[0].id;
+    }
+    const daera2LeaderId = 'cl' + (0, db_1.generateId)().slice(0, 23);
+    await db_1.pool.query("INSERT INTO Leader (id, name, createdAt) VALUES (?, 'DAERA OFFICE 2', NOW(3))", [daera2LeaderId]);
+    return daera2LeaderId;
+}
+/**
+ * Called on startup: only seeds DAERA OFFICE / DAERA OFFICE 2 if they were not explicitly deleted.
+ */
+async function ensureDefaultDaeraLeadersIfNotDeleted() {
+    const isD1Deleted = await isLeaderDeletedFlag('deleted_leader:DAERA_OFFICE');
+    if (!isD1Deleted) {
+        const [l1Rows] = await db_1.pool.query("SELECT id FROM Leader WHERE UPPER(name) IN ('DAERA OFFICE', 'DAIRA OFFICE') LIMIT 1");
+        if (!l1Rows?.[0]?.id) {
+            const daeraLeaderId = 'cl' + (0, db_1.generateId)().slice(0, 23);
+            await db_1.pool.query("INSERT INTO Leader (id, name, createdAt) VALUES (?, 'DAERA OFFICE', NOW(3))", [daeraLeaderId]);
+        }
+    }
+    const isD2Deleted = await isLeaderDeletedFlag('deleted_leader:DAERA_OFFICE_2');
+    if (!isD2Deleted) {
+        const [l2Rows] = await db_1.pool.query("SELECT id FROM Leader WHERE UPPER(name) IN ('DAERA OFFICE 2', 'DAIRA OFFICE 2') LIMIT 1");
+        if (!l2Rows?.[0]?.id) {
+            const daera2LeaderId = 'cl' + (0, db_1.generateId)().slice(0, 23);
+            await db_1.pool.query("INSERT INTO Leader (id, name, createdAt) VALUES (?, 'DAERA OFFICE 2', NOW(3))", [daera2LeaderId]);
+        }
+    }
+}
 /**
  * Ensures that both 'DAERA OFFICE' and 'DAERA OFFICE 2' leaders exist in the database.
  */
@@ -21,12 +107,7 @@ async function getOrCreateDaeraLeaders() {
         await db_1.pool.query("INSERT INTO Leader (id, name, createdAt) VALUES (?, 'DAERA OFFICE', NOW(3))", [daeraLeaderId]);
     }
     // 2. Leader: DAERA OFFICE 2
-    const [l2Rows] = await db_1.pool.query("SELECT id FROM Leader WHERE UPPER(name) IN ('DAERA OFFICE 2', 'DAIRA OFFICE 2') LIMIT 1");
-    let daera2LeaderId = l2Rows?.[0]?.id;
-    if (!daera2LeaderId) {
-        daera2LeaderId = 'cl' + (0, db_1.generateId)().slice(0, 23);
-        await db_1.pool.query("INSERT INTO Leader (id, name, createdAt) VALUES (?, 'DAERA OFFICE 2', NOW(3))", [daera2LeaderId]);
-    }
+    const daera2LeaderId = await getOrCreateDaera2Leader();
     return { daeraLeaderId, daera2LeaderId };
 }
 /**
@@ -35,7 +116,7 @@ async function getOrCreateDaeraLeaders() {
  */
 async function findOrCreateBrokerInDaera2ByName(name, isLocked = false) {
     const cleanName = (name || '').trim();
-    const { daera2LeaderId } = await getOrCreateDaeraLeaders();
+    const daera2LeaderId = await getOrCreateDaera2Leader();
     const [existingRows] = await db_1.pool.query(`SELECT b.id, b.name, b.leaderId, b.createdAt, b.isLocked, l.name as leaderName
      FROM Broker b
      JOIN Leader l ON b.leaderId = l.id
@@ -102,7 +183,7 @@ async function ensureBrokerInDaera2(brokerId) {
     if (!brokerId)
         return brokerId;
     try {
-        const { daera2LeaderId } = await getOrCreateDaeraLeaders();
+        const daera2LeaderId = await getOrCreateDaera2Leader();
         const [bRows] = await db_1.pool.query(`SELECT b.id, b.name, b.leaderId, b.isLocked, l.name as leaderName
        FROM Broker b
        LEFT JOIN Leader l ON b.leaderId = l.id
@@ -184,7 +265,7 @@ async function checkAndMoveCandidateToDaera2(candidateId) {
         if (!cands || cands.length === 0)
             return;
         const cand = cands[0];
-        const { daera2LeaderId } = await getOrCreateDaeraLeaders();
+        const daera2LeaderId = await getOrCreateDaera2Leader();
         const currentLeaderName = (cand.leaderName || '').toUpperCase().trim();
         const isAlreadyInD2 = currentLeaderName === 'DAERA OFFICE 2' || currentLeaderName === 'DAIRA OFFICE 2' || cand.leaderId === daera2LeaderId;
         let targetBrokerId = cand.brokerId;
@@ -383,6 +464,114 @@ async function moveCandidatesCategory(candidateIds, targetCategory) {
     return results;
 }
 /**
+ * Moves a single candidate to the given leader while keeping the candidate's current
+ * broker name (reusing a matching broker under that leader or creating one if needed).
+ */
+async function moveCandidateToLeader(candidateId, targetLeaderId) {
+    if (!candidateId)
+        throw new Error('Candidate ID is required');
+    if (!targetLeaderId)
+        throw new Error('Target leader ID is required');
+    const [leaderRows] = await db_1.pool.query('SELECT id, name FROM Leader WHERE id = ? LIMIT 1', [targetLeaderId]);
+    if (!leaderRows || leaderRows.length === 0) {
+        throw new Error('Target leader not found');
+    }
+    const targetLeader = leaderRows[0];
+    const [cands] = await db_1.pool.query(`SELECT c.id, c.brokerId, c.isLocked,
+            b.name as brokerName, b.leaderId, b.isLocked as brokerLocked
+     FROM Candidate c
+     LEFT JOIN Broker b ON c.brokerId = b.id
+     WHERE c.id = ? LIMIT 1`, [candidateId]);
+    if (!cands || cands.length === 0) {
+        throw new Error(`Candidate ${candidateId} not found`);
+    }
+    const cand = cands[0];
+    const brokerName = (cand.brokerName || 'Independent').trim() || 'Independent';
+    const isBrokerLocked = cand.brokerLocked === 1 || cand.brokerLocked === true || cand.isLocked === 1 || cand.isLocked === true;
+    if (cand.brokerId && cand.leaderId === targetLeaderId) {
+        return {
+            candidateId,
+            targetBrokerId: cand.brokerId,
+            brokerName,
+            targetLeaderId: targetLeader.id,
+            targetLeaderName: targetLeader.name,
+        };
+    }
+    let targetBrokerId;
+    const [existingBrokers] = await db_1.pool.query('SELECT id FROM Broker WHERE UPPER(TRIM(name)) = UPPER(TRIM(?)) AND leaderId = ? LIMIT 1', [brokerName, targetLeaderId]);
+    if (existingBrokers && existingBrokers.length > 0) {
+        targetBrokerId = existingBrokers[0].id;
+    }
+    else {
+        targetBrokerId = 'cb' + (0, db_1.generateId)().slice(0, 23);
+        try {
+            await db_1.pool.query('INSERT INTO Broker (id, name, leaderId, createdAt, isLocked) VALUES (?, ?, ?, NOW(3), ?)', [targetBrokerId, brokerName, targetLeaderId, isBrokerLocked ? 1 : 0]);
+        }
+        catch (insertErr) {
+            const [byName] = await db_1.pool.query('SELECT id FROM Broker WHERE UPPER(TRIM(name)) = UPPER(TRIM(?)) AND leaderId = ? LIMIT 1', [brokerName, targetLeaderId]);
+            if (byName && byName.length > 0) {
+                targetBrokerId = byName[0].id;
+            }
+            else {
+                throw insertErr;
+            }
+        }
+    }
+    await db_1.pool.query('UPDATE Candidate SET brokerId = ? WHERE id = ?', [targetBrokerId, candidateId]);
+    try {
+        await db_1.pool.query('UPDATE QuickRegistration SET brokerId = ? WHERE promotedCandidateId = ?', [
+            targetBrokerId,
+            candidateId,
+        ]);
+    }
+    catch (_) { }
+    return {
+        candidateId,
+        targetBrokerId,
+        brokerName,
+        targetLeaderId: targetLeader.id,
+        targetLeaderName: targetLeader.name,
+    };
+}
+/**
+ * Sequentially moves multiple candidates to a specific leader to avoid race conditions
+ * on the Broker (name, leaderId) index.
+ */
+async function moveCandidatesToLeader(candidateIds, targetLeaderId) {
+    if (!candidateIds || candidateIds.length === 0) {
+        throw new Error('At least one candidateId is required');
+    }
+    if (!targetLeaderId) {
+        throw new Error('Target leaderId is required');
+    }
+    const [leaderRows] = await db_1.pool.query('SELECT id, name FROM Leader WHERE id = ? LIMIT 1', [targetLeaderId]);
+    if (!leaderRows || leaderRows.length === 0) {
+        throw new Error('Target leader not found');
+    }
+    const targetLeader = { id: leaderRows[0].id, name: leaderRows[0].name };
+    const results = [];
+    for (const candidateId of candidateIds) {
+        try {
+            const moved = await moveCandidateToLeader(candidateId, targetLeaderId);
+            results.push({
+                success: true,
+                candidateId,
+                targetBrokerId: moved.targetBrokerId,
+                brokerName: moved.brokerName,
+            });
+        }
+        catch (err) {
+            console.error(`[LEADER-SYNC] Error moving candidate ${candidateId} to leader ${targetLeaderId}:`, err);
+            results.push({
+                success: false,
+                candidateId,
+                error: err?.message || String(err),
+            });
+        }
+    }
+    return { results, targetLeader };
+}
+/**
  * Scans DAERA OFFICE 2 and moves any candidate who does NOT have BOTH
  * photo (face or full body) AND video (Youtube_URL or quickVideoUrl)
  * back to DAERA OFFICE under their broker.
@@ -390,7 +579,12 @@ async function moveCandidatesCategory(candidateIds, targetCategory) {
  */
 async function rebalanceDaeraOfficeCandidates() {
     try {
-        const { daeraLeaderId, daera2LeaderId } = await getOrCreateDaeraLeaders();
+        // Only rebalance into DAERA OFFICE if DAERA OFFICE exists (never recreate a deleted leader)
+        const [l1Rows] = await db_1.pool.query("SELECT id FROM Leader WHERE UPPER(name) IN ('DAERA OFFICE', 'DAIRA OFFICE') LIMIT 1");
+        const daeraLeaderId = l1Rows?.[0]?.id || null;
+        if (!daeraLeaderId) {
+            return { movedBackCount: 0 };
+        }
         // 1. Fetch all candidates under brokers assigned to ANY DAERA OFFICE 2 leader
         const [d2Cands] = await db_1.pool.query(`SELECT c.id, c.brokerId, c.facePhotoUrl, c.fullBodyPhotoUrl, c.Youtube_URL, c.quickVideoUrl, c.passportNumber,
               b.name as brokerName, b.isLocked

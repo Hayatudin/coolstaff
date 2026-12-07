@@ -72,6 +72,11 @@ export default function LeaderBrokersPage() {
   const [editLeaderName, setEditLeaderName] = useState('');
   const [isUpdatingLeader, setIsUpdatingLeader] = useState(false);
 
+  // Delete leader modal state
+  const [isDeleteLeaderModalOpen, setIsDeleteLeaderModalOpen] = useState(false);
+  const [deleteLeaderReason, setDeleteLeaderReason] = useState('');
+  const [isDeletingLeader, setIsDeletingLeader] = useState(false);
+
   // Action menu state
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [menuCoords, setMenuCoords] = useState<{ top: number; left: number } | null>(null);
@@ -233,7 +238,7 @@ export default function LeaderBrokersPage() {
         return;
       }
 
-      if (showAddForm || isEditModalOpen || moveTarget || moveBrokerTarget || deleteTarget || selectedBrokerForTemplate) {
+      if (showAddForm || isEditModalOpen || isDeleteLeaderModalOpen || moveTarget || moveBrokerTarget || deleteTarget || selectedBrokerForTemplate) {
         return;
       }
 
@@ -303,6 +308,7 @@ export default function LeaderBrokersPage() {
     scrollAndHighlightBroker,
     showAddForm,
     isEditModalOpen,
+    isDeleteLeaderModalOpen,
     moveTarget,
     moveBrokerTarget,
     deleteTarget,
@@ -404,6 +410,28 @@ export default function LeaderBrokersPage() {
       alert(err.message || 'Failed to update leader');
     } finally {
       setIsUpdatingLeader(false);
+    }
+  };
+
+  // ─── Action: Delete Leader ────────────────────────────────────────
+  const handleDeleteLeader = async () => {
+    if (!leader || !deleteLeaderReason.trim()) return;
+    try {
+      setIsDeletingLeader(true);
+      await api(`/api/leaders/${leader.id}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: deleteLeaderReason.trim() }),
+      });
+      setIsDeleteLeaderModalOpen(false);
+      setDeleteLeaderReason('');
+      invalidateQueries(['brokers', 'leaders', 'generatedCVs', 'candidates']);
+      await Promise.all([refetchLeaders(), refetchBrokers()]);
+      router.push('/brokers');
+    } catch (err: any) {
+      alert(err.message || 'Failed to delete leader');
+    } finally {
+      setIsDeletingLeader(false);
     }
   };
 
@@ -739,16 +767,28 @@ export default function LeaderBrokersPage() {
             <h1 className="text-4xl font-black text-text-primary tracking-tight flex items-center gap-3">
               {leader?.name || 'Leader Network'}
               {leader && isAuthorized && (
-                <button
-                  onClick={() => {
-                    setEditLeaderName(leader.name);
-                    setIsEditModalOpen(true);
-                  }}
-                  className="p-2 rounded-xl bg-gray-50 hover:bg-gray-100 text-gray-500 border border-gray-200/50 hover:text-primary transition-colors cursor-pointer"
-                  title="Rename Leader"
-                >
-                  <Edit3 size={18} />
-                </button>
+                <>
+                  <button
+                    onClick={() => {
+                      setEditLeaderName(leader.name);
+                      setIsEditModalOpen(true);
+                    }}
+                    className="p-2 rounded-xl bg-gray-50 hover:bg-gray-100 text-gray-500 border border-gray-200/50 hover:text-primary transition-colors cursor-pointer"
+                    title="Rename Leader"
+                  >
+                    <Edit3 size={18} />
+                  </button>
+                  <button
+                    onClick={() => {
+                      setDeleteLeaderReason('');
+                      setIsDeleteLeaderModalOpen(true);
+                    }}
+                    className="p-2 rounded-xl bg-red-50/70 hover:bg-red-100 text-red-500 border border-red-200/60 hover:text-red-700 transition-colors cursor-pointer"
+                    title="Delete Leader"
+                  >
+                    <Trash2 size={18} />
+                  </button>
+                </>
               )}
             </h1>
           </div>
@@ -1160,6 +1200,71 @@ export default function LeaderBrokersPage() {
                 className="flex-1 h-12 rounded-xl bg-red-600 hover:bg-red-700 text-white shadow-lg shadow-red-600/15"
               >
                 Delete Broker
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* ═══════════ Delete Leader Confirmation Modal ═══════════ */}
+      {isDeleteLeaderModalOpen && leader && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fade-in">
+          <div className="bg-surface border border-border/80 rounded-[2rem] w-full max-w-md shadow-2xl p-8 relative animate-scale-in">
+            <button
+              onClick={() => { setIsDeleteLeaderModalOpen(false); setDeleteLeaderReason(''); }}
+              className="absolute right-6 top-6 text-text-tertiary hover:text-text-primary hover:bg-border/50 p-2 rounded-xl transition-all cursor-pointer"
+            >
+              <X size={20} />
+            </button>
+
+            <div className="flex items-start gap-4 mb-6">
+              <div className="w-12 h-12 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-600 shrink-0">
+                <Trash2 size={24} />
+              </div>
+              <div>
+                <h3 className="text-xl font-bold text-text-primary">Delete Leader</h3>
+                <p className="text-sm text-text-tertiary mt-1">
+                  Are you sure you want to delete leader <span className="font-semibold text-text-primary">"{leader.name}"</span>?
+                </p>
+              </div>
+            </div>
+
+            {currentLeaderBrokers.length > 0 && (
+              <div className="bg-amber-500/5 border border-amber-500/20 rounded-2xl p-4 mb-6 flex gap-3">
+                <Users className="text-amber-600 shrink-0 mt-0.5" size={18} />
+                <div className="text-xs text-amber-800 font-medium leading-relaxed">
+                  This leader has <span className="font-bold">{currentLeaderBrokers.length} broker(s)</span>. The brokers will be unassigned (become independent) but will NOT be deleted from the system.
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2 mb-6">
+              <label className="block text-xs uppercase tracking-wider font-bold text-text-tertiary">
+                Reason for deletion:
+              </label>
+              <Input
+                placeholder="Type reason for deleting leader..."
+                value={deleteLeaderReason}
+                onChange={e => setDeleteLeaderReason(e.target.value)}
+                required
+                className="h-10 rounded-xl"
+              />
+            </div>
+
+            <div className="flex gap-4">
+              <Button
+                variant="outline"
+                onClick={() => { setIsDeleteLeaderModalOpen(false); setDeleteLeaderReason(''); }}
+                className="flex-1 h-12 rounded-xl"
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={handleDeleteLeader}
+                loading={isDeletingLeader}
+                disabled={!deleteLeaderReason.trim()}
+                className="flex-1 h-12 rounded-xl bg-red-600 hover:bg-red-700 text-white shadow-lg shadow-red-600/15 disabled:opacity-50 disabled:cursor-not-allowed border-red-600"
+              >
+                Delete Leader
               </Button>
             </div>
           </div>

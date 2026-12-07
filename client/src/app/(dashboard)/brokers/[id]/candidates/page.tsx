@@ -9,15 +9,17 @@ import {
   Lock, FileDown, ImageIcon, LayoutTemplate, Check, X, AlertCircle,
   MoreVertical, CheckCircle, Eye, ChevronDown, ArrowRightLeft, Flag, ArrowRight, Video
 } from 'lucide-react';
+import LeaderPickerList from '@/components/ui/LeaderPickerList';
 import { createPortal } from 'react-dom';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
-import { Broker } from '@/types';
+import { Broker, Leader } from '@/types';
 import { api } from '@/lib/api';
 import { getFileUrl, cn, convertImageToBase64, getApiBaseUrl } from '@/lib/utils';
 import { buildCvFileName, dataUrlToBlob, downloadBlob, downloadCvWithVideo, fetchCandidateVideoAsset } from '@/lib/cvDownload';
 import { useSession } from '@/lib/auth-client';
+import { useLeadersQuery, useInvalidateQueries } from '@/hooks/useQueryHooks';
 
 // Import CV templates
 import ALMTemplate from '@/components/cv/templates/ALMTemplate';
@@ -103,6 +105,18 @@ export default function BrokerCandidatesPage() {
 
   const [broker, setBroker] = useState<Broker | null>(null);
   const [candidates, setCandidates] = useState<BrokerCandidate[]>([]);
+
+  const { data: fetchedLeaders = [], refetch: refetchLeaders } = useLeadersQuery();
+  const invalidateQueries = useInvalidateQueries();
+  const sortedLeaders = useMemo(() => {
+    const arr = Array.isArray(fetchedLeaders) ? [...fetchedLeaders] : [];
+    return arr.sort((a: Leader, b: Leader) =>
+      (a.name || '').trim().localeCompare((b.name || '').trim(), 'en', {
+        sensitivity: 'base',
+        numeric: true,
+      })
+    );
+  }, [fetchedLeaders]);
 
   const { data: brokerQueryData, isLoading: isBrokerQueryLoading, refetch: refetchBrokerData } = useQuery({
     queryKey: ['broker-candidates', brokerId],
@@ -287,9 +301,13 @@ export default function BrokerCandidatesPage() {
   // Move candidates state
   const [brokers, setBrokers] = useState<Broker[]>([]);
   const [moveModalOpen, setMoveModalOpen] = useState(false);
+  const [moveCandidateIds, setMoveCandidateIds] = useState<string[]>([]);
+  const [moveMode, setMoveMode] = useState<'leader' | 'broker'>('leader');
   const [selectedTargetBrokerId, setSelectedTargetBrokerId] = useState('');
   const [isMoving, setIsMoving] = useState(false);
   const [brokerSearchQuery, setBrokerSearchQuery] = useState('');
+  const [leaderSearchQuery, setLeaderSearchQuery] = useState('');
+  const [movingToLeaderId, setMovingToLeaderId] = useState<string | null>(null);
   const [lockingCandidateId, setLockingCandidateId] = useState<string | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [menuCoords, setMenuCoords] = useState<{ top: number; left: number } | null>(null);
@@ -1068,26 +1086,79 @@ export default function BrokerCandidatesPage() {
     }
   };
 
+  const closeMoveModal = () => {
+    setMoveModalOpen(false);
+    setMoveCandidateIds([]);
+    setSelectedTargetBrokerId('');
+    setBrokerSearchQuery('');
+    setLeaderSearchQuery('');
+  };
+
+  const openMoveModalFor = (ids: string[]) => {
+    if (!ids || ids.length === 0) return;
+    setMoveCandidateIds(ids);
+    setMoveMode('leader');
+    setSelectedTargetBrokerId('');
+    setBrokerSearchQuery('');
+    setLeaderSearchQuery('');
+    fetchBrokers();
+    refetchLeaders();
+    setMoveModalOpen(true);
+  };
+
+  const handleMoveCandidatesToLeader = async (targetLeader: { id: string; name: string }) => {
+    const idsToMove = moveCandidateIds.length > 0 ? moveCandidateIds : selectedIds;
+    if (idsToMove.length === 0 || !targetLeader?.id) return;
+    setMovingToLeaderId(targetLeader.id);
+    setIsMoving(true);
+    try {
+      const res = await api('/api/leaders/move-candidates', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          candidateIds: idsToMove,
+          targetLeaderId: targetLeader.id,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        const succeededIds: string[] = Array.isArray(data.succeededIds) ? data.succeededIds : idsToMove;
+        showToast(data.message || `Moved ${succeededIds.length} candidate(s) to "${targetLeader.name}"`);
+        closeMoveModal();
+        setSelectedIds(prev => prev.filter(id => !succeededIds.includes(id)));
+        invalidateQueries(['brokers', 'leaders', 'generatedCVs', 'candidates']);
+        await Promise.all([fetchBrokerData(), refetchLeaders()]);
+      } else {
+        showToast(data.error || 'Failed to move candidates to leader', 'error');
+      }
+    } catch (err: any) {
+      showToast(err.message || 'Failed to move candidates to leader', 'error');
+    } finally {
+      setMovingToLeaderId(null);
+      setIsMoving(false);
+    }
+  };
+
   const handleMoveSelectedCandidates = async () => {
-    if (selectedIds.length === 0 || !selectedTargetBrokerId) return;
+    const idsToMove = moveCandidateIds.length > 0 ? moveCandidateIds : selectedIds;
+    if (idsToMove.length === 0 || !selectedTargetBrokerId) return;
     setIsMoving(true);
     try {
       const res = await api('/api/brokers/move-candidates-bulk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          candidateIds: selectedIds,
+          candidateIds: idsToMove,
           targetBrokerId: selectedTargetBrokerId
         })
       });
       const data = await res.json();
       if (res.ok) {
         showToast(data.message || 'Candidates moved successfully');
-        setMoveModalOpen(false);
-        setSelectedTargetBrokerId('');
-        setBrokerSearchQuery('');
-        setSelectedIds([]);
-        fetchBrokerData();
+        closeMoveModal();
+        setSelectedIds(prev => prev.filter(id => !idsToMove.includes(id)));
+        invalidateQueries(['brokers', 'leaders', 'generatedCVs', 'candidates']);
+        await fetchBrokerData();
       } else {
         showToast(data.error || 'Failed to move candidates', 'error');
       }
@@ -1373,10 +1444,7 @@ export default function BrokerCandidatesPage() {
 
             {/* Move Candidates Button */}
             <button
-              onClick={() => {
-                fetchBrokers();
-                setMoveModalOpen(true);
-              }}
+              onClick={() => openMoveModalFor(selectedIds)}
               className="px-4 py-2 bg-blue-600 text-white text-xs font-bold rounded-xl hover:bg-blue-700 transition-all flex items-center gap-2 shadow-sm cursor-pointer"
             >
               <ArrowRightLeft size={14} />
@@ -1733,6 +1801,14 @@ export default function BrokerCandidatesPage() {
                               </button>
 
                               <button
+                                onClick={(e) => { e.stopPropagation(); setOpenMenuId(null); setMenuCoords(null); openMoveModalFor([candidate.id]); }}
+                                className="w-full flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-blue-50/70 transition-colors text-blue-600 font-semibold cursor-pointer"
+                              >
+                                <ArrowRightLeft size={16} />
+                                <span>Move to Leader</span>
+                              </button>
+
+                              <button
                                 onClick={(e) => { e.stopPropagation(); setOpenMenuId(null); setMenuCoords(null); setInsertVideoModalId(candidate.id); setInsertVideoInput(candidate.videoUrl || ''); }}
                                 className="w-full flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-gray-50 transition-colors text-text-primary font-semibold cursor-pointer"
                               >
@@ -1946,98 +2022,177 @@ export default function BrokerCandidatesPage() {
       )}
 
       {/* Move Candidates Modal */}
-      {moveModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-surface border border-border/80 rounded-[2rem] w-full max-w-md shadow-2xl p-8 relative animate-in zoom-in-95 duration-200" onClick={e => e.stopPropagation()}>
-            <button
-              onClick={() => { setMoveModalOpen(false); setSelectedTargetBrokerId(''); setBrokerSearchQuery(''); }}
-              className="absolute right-6 top-6 text-text-tertiary hover:text-text-primary hover:bg-border/50 p-2 rounded-xl transition-all cursor-pointer"
+      {moveModalOpen && (() => {
+        const activeMoveCount = moveCandidateIds.length > 0 ? moveCandidateIds.length : selectedIds.length;
+        return (
+          <div
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-200"
+            onClick={() => { if (!isMoving) closeMoveModal(); }}
+          >
+            <div
+              className="bg-surface border border-border/80 rounded-[2rem] w-full max-w-md shadow-2xl p-8 relative animate-in zoom-in-95 duration-200"
+              onClick={e => e.stopPropagation()}
             >
-              <X size={20} />
-            </button>
+              <button
+                onClick={() => { if (!isMoving) closeMoveModal(); }}
+                className="absolute right-6 top-6 text-text-tertiary hover:text-text-primary hover:bg-border/50 p-2 rounded-xl transition-all cursor-pointer"
+              >
+                <X size={20} />
+              </button>
 
-            <div className="flex items-start gap-4 mb-6">
-              <div className="w-12 h-12 rounded-2xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-600 shrink-0">
-                <ArrowRightLeft size={24} />
-              </div>
-              <div>
-                <h3 className="text-xl font-bold text-text-primary">Move Candidates</h3>
-                <p className="text-sm text-text-tertiary mt-1">
-                  Move <span className="font-semibold text-text-primary">{selectedIds.length} selected candidate(s)</span> to another broker.
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-4 mb-8">
-              <label className="block text-xs uppercase tracking-wider font-bold text-text-tertiary">
-                Select Destination Broker:
-              </label>
-
-              {/* Search input for brokers */}
-              <div className="relative">
-                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary" />
-                <input
-                  type="text"
-                  placeholder="Search destination broker..."
-                  value={brokerSearchQuery}
-                  onChange={e => setBrokerSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-3 h-10 bg-surface border border-border/50 rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-sm"
-                />
+              <div className="flex items-start gap-4 mb-5">
+                <div className="w-12 h-12 rounded-2xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-600 shrink-0">
+                  <ArrowRightLeft size={24} />
+                </div>
+                <div>
+                  <h3 className="text-xl font-bold text-text-primary">Move Candidates</h3>
+                  <p className="text-sm text-text-tertiary mt-1">
+                    {moveMode === 'leader' ? (
+                      <>
+                        Click a leader to move <span className="font-semibold text-text-primary">{activeMoveCount} selected candidate(s)</span>.
+                      </>
+                    ) : (
+                      <>
+                        Move <span className="font-semibold text-text-primary">{activeMoveCount} selected candidate(s)</span> to another broker.
+                      </>
+                    )}
+                  </p>
+                </div>
               </div>
 
-              <div className="space-y-2 max-h-60 overflow-y-auto">
-                {brokers
-                  .filter(b => b.id !== brokerId)
-                  .filter(b => b.name.toLowerCase().includes(brokerSearchQuery.toLowerCase()))
-                  .map(otherBroker => (
-                    <label
-                      key={otherBroker.id}
-                      className={cn(
-                        "flex items-center gap-3 p-4 border rounded-2xl transition-all cursor-pointer",
-                        selectedTargetBrokerId === otherBroker.id
-                          ? "border-primary/50 bg-primary/5 ring-1 ring-primary/20"
-                          : "border-border/50 hover:border-primary/30 bg-surface-hover/20"
-                      )}
-                    >
-                      <input
-                        type="radio"
-                        name="targetBroker"
-                        value={otherBroker.id}
-                        checked={selectedTargetBrokerId === otherBroker.id}
-                        onChange={() => setSelectedTargetBrokerId(otherBroker.id)}
-                        className="w-4 h-4 text-primary border-border focus:ring-primary/20 cursor-pointer"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-bold text-text-primary truncate">{otherBroker.name}</p>
-                      </div>
-                      <div className="w-9 h-9 rounded-xl bg-primary/5 flex items-center justify-center text-primary text-sm font-black shrink-0">
-                        {otherBroker.name.charAt(0).toUpperCase()}
-                      </div>
+              {/* Destination Type Tabs: Leader vs Broker */}
+              <div className="flex items-center gap-1 p-1 bg-gray-100 rounded-xl mb-5">
+                <button
+                  type="button"
+                  disabled={isMoving}
+                  onClick={() => setMoveMode('leader')}
+                  className={cn(
+                    "flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer",
+                    moveMode === 'leader'
+                      ? "bg-white text-primary shadow-sm"
+                      : "text-text-secondary hover:text-text-primary"
+                  )}
+                >
+                  Move to Leader
+                </button>
+                <button
+                  type="button"
+                  disabled={isMoving}
+                  onClick={() => setMoveMode('broker')}
+                  className={cn(
+                    "flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer",
+                    moveMode === 'broker'
+                      ? "bg-white text-primary shadow-sm"
+                      : "text-text-secondary hover:text-text-primary"
+                  )}
+                >
+                  Move to Broker
+                </button>
+              </div>
+
+              {moveMode === 'leader' ? (
+                <>
+                  <div className="space-y-3 mb-6">
+                    <label className="block text-xs uppercase tracking-wider font-bold text-text-tertiary">
+                      Select Destination Leader:
                     </label>
-                  ))}
-              </div>
-            </div>
 
-            <div className="flex gap-4">
-              <Button
-                variant="outline"
-                onClick={() => { setMoveModalOpen(false); setSelectedTargetBrokerId(''); setBrokerSearchQuery(''); }}
-                className="flex-1 h-12 rounded-xl"
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={handleMoveSelectedCandidates}
-                loading={isMoving}
-                disabled={!selectedTargetBrokerId}
-                className="flex-1 h-12 rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-lg shadow-blue-600/15 cursor-pointer"
-              >
-                Move Selected
-              </Button>
+                    <LeaderPickerList
+                      leaders={sortedLeaders}
+                      searchQuery={leaderSearchQuery}
+                      onSearchChange={setLeaderSearchQuery}
+                      currentLeaderId={broker?.leaderId}
+                      movingToLeaderId={movingToLeaderId}
+                      isBusy={isMoving}
+                      onSelectLeader={handleMoveCandidatesToLeader}
+                      placeholder="Search destination leader..."
+                      maxHeightClassName="max-h-60"
+                    />
+                  </div>
+
+                  <Button
+                    variant="outline"
+                    disabled={isMoving}
+                    onClick={closeMoveModal}
+                    className="w-full h-12 rounded-xl"
+                  >
+                    Cancel
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <div className="space-y-4 mb-8">
+                    <label className="block text-xs uppercase tracking-wider font-bold text-text-tertiary">
+                      Select Destination Broker:
+                    </label>
+
+                    <div className="relative">
+                      <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary" />
+                      <input
+                        type="text"
+                        placeholder="Search destination broker..."
+                        value={brokerSearchQuery}
+                        onChange={e => setBrokerSearchQuery(e.target.value)}
+                        className="w-full pl-9 pr-3 h-10 bg-surface border border-border/50 rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-sm"
+                      />
+                    </div>
+
+                    <div className="space-y-2 max-h-60 overflow-y-auto">
+                      {brokers
+                        .filter(b => b.id !== brokerId)
+                        .filter(b => b.name.toLowerCase().includes(brokerSearchQuery.toLowerCase()))
+                        .map(otherBroker => (
+                          <label
+                            key={otherBroker.id}
+                            className={cn(
+                              "flex items-center gap-3 p-4 border rounded-2xl transition-all cursor-pointer",
+                              selectedTargetBrokerId === otherBroker.id
+                                ? "border-primary/50 bg-primary/5 ring-1 ring-primary/20"
+                                : "border-border/50 hover:border-primary/30 bg-surface-hover/20"
+                            )}
+                          >
+                            <input
+                              type="radio"
+                              name="targetBroker"
+                              value={otherBroker.id}
+                              checked={selectedTargetBrokerId === otherBroker.id}
+                              onChange={() => setSelectedTargetBrokerId(otherBroker.id)}
+                              className="w-4 h-4 text-primary border-border focus:ring-primary/20 cursor-pointer"
+                            />
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm font-bold text-text-primary truncate">{otherBroker.name}</p>
+                            </div>
+                            <div className="w-9 h-9 rounded-xl bg-primary/5 flex items-center justify-center text-primary text-sm font-black shrink-0">
+                              {otherBroker.name.charAt(0).toUpperCase()}
+                            </div>
+                          </label>
+                        ))}
+                    </div>
+                  </div>
+
+                  <div className="flex gap-4">
+                    <Button
+                      variant="outline"
+                      onClick={closeMoveModal}
+                      className="flex-1 h-12 rounded-xl"
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      onClick={handleMoveSelectedCandidates}
+                      loading={isMoving}
+                      disabled={!selectedTargetBrokerId}
+                      className="flex-1 h-12 rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-lg shadow-blue-600/15 cursor-pointer"
+                    >
+                      Move Selected
+                    </Button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Visa Selected Modal */}
       {visaModalId && (

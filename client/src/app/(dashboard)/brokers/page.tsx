@@ -27,8 +27,8 @@ const compareNamesAZ = (a: { name: string }, b: { name: string }) =>
 
 export default function BrokersPage() {
   const router = useRouter();
-  const { data: fetchedBrokers = [], isLoading: isBrokersQueryLoading } = useBrokersQuery();
-  const { data: fetchedLeaders = [], isLoading: isLeadersQueryLoading } = useLeadersQuery();
+  const { data: fetchedBrokers = [], isLoading: isBrokersQueryLoading, refetch: refetchBrokers } = useBrokersQuery();
+  const { data: fetchedLeaders = [], isLoading: isLeadersQueryLoading, refetch: refetchLeaders } = useLeadersQuery();
   const invalidateQueries = useInvalidateQueries();
 
   const { data: session } = useSession();
@@ -57,7 +57,8 @@ export default function BrokersPage() {
   }, [isBrokersQueryLoading, isLeadersQueryLoading]);
 
   const fetchData = async () => {
-    invalidateQueries(['brokers', 'leaders']);
+    invalidateQueries(['brokers', 'leaders', 'generatedCVs', 'candidates']);
+    await Promise.all([refetchBrokers(), refetchLeaders()]);
   };
 
   const [selectedBrokerForTemplate, setSelectedBrokerForTemplate] = useState<Broker | null>(null);
@@ -571,14 +572,20 @@ export default function BrokersPage() {
 
   // ─── Action: Delete Leader ────────────────────────────────────────
   const handleDeleteLeader = async () => {
-    if (!deleteLeaderTarget) return;
+    if (!deleteLeaderTarget || !deleteLeaderReason.trim()) return;
     try {
       setIsDeletingLeader(true);
       await api(`/api/leaders/${deleteLeaderTarget.id}`, {
         method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: deleteLeaderReason.trim() }),
       });
+      const deletedId = deleteLeaderTarget.id;
+      setLeaders(prev => prev.filter(l => l.id !== deletedId));
+      setBrokers(prev => prev.map(b => b.leaderId === deletedId ? { ...b, leaderId: null } : b));
       setDeleteLeaderTarget(null);
-      fetchData();
+      setDeleteLeaderReason('');
+      await fetchData();
     } catch (err: any) {
       alert(err.message || 'Failed to delete leader');
     } finally {
@@ -1201,10 +1208,10 @@ export default function BrokersPage() {
                               setDeleteLeaderReason('');
                               setDeleteLeaderTarget(leader);
                             }}
-                            className="p-1 rounded-full hover:bg-black/10 text-black/60 hover:text-red-700 transition-colors cursor-pointer"
+                            className="p-1 rounded-full hover:bg-red-500/15 text-black/60 hover:text-red-600 transition-colors cursor-pointer"
                             title="Delete Leader"
                           >
-                            <X size={12} />
+                            <Trash2 size={12} />
                           </button>
                         </div>
                       )}
