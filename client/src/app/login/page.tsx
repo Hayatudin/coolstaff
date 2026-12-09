@@ -83,7 +83,7 @@ function LoginForm() {
           return;
         }
 
-        if (res.data) {
+        if (res.data && typeof res.data === 'object' && res.data.user) {
           saveSessionToCache(res.data);
           let role = (res.data.user as any)?.role as string | undefined;
 
@@ -102,6 +102,9 @@ function LoginForm() {
           window.location.href = getPostLoginRoute(role);
           return;
         }
+
+        setError('Unable to reach the authentication server cleanly. Please verify the server is running and try again.');
+        return;
       } else {
         // Sign Up Mode
         const displayName = name.trim() || email.split('@')[0];
@@ -135,12 +138,15 @@ function LoginForm() {
           return;
         }
 
-        if (res.data) {
+        if (res.data && typeof res.data === 'object' && res.data.user) {
           saveSessionToCache(res.data);
           const role = (res.data.user as any)?.role as string | undefined;
           window.location.href = getPostLoginRoute(role);
           return;
         }
+
+        setError('Unable to reach the authentication server cleanly. Please verify the server is running and try again.');
+        return;
       }
     } catch (err: any) {
       console.error('Authentication Error:', err);

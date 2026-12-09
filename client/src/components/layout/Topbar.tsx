@@ -312,7 +312,7 @@ export default function Topbar({ onMobileMenuToggle }: TopbarProps) {
               </div>
               <div className="hidden md:block">
                 <p className="text-[10px] font-black uppercase tracking-tighter text-text-tertiary leading-none mb-1">{role.replace('_', ' ')}</p>
-                <p className="text-sm font-bold text-text-primary leading-none truncate max-w-[120px]">{session.user.name}</p>
+                <p className="text-sm font-bold text-text-primary leading-none truncate max-w-[120px]">{session.user?.name || 'User'}</p>
               </div>
               <ChevronDown size={14} className={cn("text-text-tertiary transition-transform duration-200 hidden md:block", profileOpen && "rotate-180")} />
             </div>
@@ -321,8 +321,8 @@ export default function Topbar({ onMobileMenuToggle }: TopbarProps) {
               <div className="absolute right-0 mt-2 w-48 bg-white rounded-2xl shadow-2xl border border-border py-2 z-50 animate-slide-in-top">
                 <div className="px-4 py-2 border-b border-border mb-1">
                   <p className="text-[10px] font-black uppercase tracking-tighter text-text-tertiary leading-none mb-1.5">{role.replace('_', ' ')}</p>
-                  <p className="text-sm font-bold text-text-primary truncate">{session.user.name}</p>
-                  <p className="text-[10px] text-text-tertiary truncate">{session.user.email}</p>
+                  <p className="text-sm font-bold text-text-primary truncate">{session.user?.name || 'User'}</p>
+                  <p className="text-[10px] text-text-tertiary truncate">{session.user?.email || ''}</p>
                 </div>
                 <button
                   onClick={handleLogout}

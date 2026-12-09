@@ -129,14 +129,14 @@ export default function HomePage() {
           <div className="hidden lg:flex items-center gap-2">
             {isPending ? (
               <div className="px-4 py-2"><Loader2 className="w-5 h-5 animate-spin text-gray-400" /></div>
-            ) : session ? (
+            ) : session?.user ? (
               <div className="relative" ref={profileRef}>
                 <button
                   onClick={() => setProfileOpen(!profileOpen)}
                   className="flex items-center gap-2 pl-3 pr-2 py-1.5 rounded-full border border-gray-200 hover:border-gray-300 hover:bg-gray-50 transition-all"
                 >
                   <div className="w-7 h-7 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-xs uppercase">
-                    {(session?.user?.name || session?.user?.email || 'U').charAt(0)}
+                    {(session.user?.name || session.user?.email || 'U').charAt(0)}
                   </div>
                   <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${profileOpen ? 'rotate-180' : ''}`} />
                 </button>
@@ -144,8 +144,8 @@ export default function HomePage() {
                 {profileOpen && (
                   <div className="absolute right-0 mt-2 w-48 bg-white rounded-2xl shadow-xl shadow-black/10 border border-gray-100 py-2 z-50 animate-in fade-in zoom-in duration-200">
                     <div className="px-4 py-2 border-b border-gray-50 mb-1">
-                      <p className="text-[13px] font-bold text-gray-900 truncate">{session.user.name}</p>
-                      <p className="text-[10px] text-gray-400 truncate">{session.user.email}</p>
+                      <p className="text-[13px] font-bold text-gray-900 truncate">{session.user?.name || 'User'}</p>
+                      <p className="text-[10px] text-gray-400 truncate">{session.user?.email || ''}</p>
                     </div>
                     {canAccessDashboard && (
                       <Link href={getFirstAllowedRoute(role)} className="flex items-center gap-2 px-4 py-2 text-[13px] text-gray-600 hover:bg-gray-50 hover:text-indigo-600 transition-colors">
@@ -200,15 +200,15 @@ export default function HomePage() {
 
             <div className="h-px bg-white/10 my-4 mx-4" />
 
-            {session ? (
+            {session?.user ? (
               <div className="px-4 space-y-4">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white font-bold">
-                    {(session?.user?.name || session?.user?.email || 'U').charAt(0)}
+                    {(session.user?.name || session.user?.email || 'U').charAt(0)}
                   </div>
                   <div>
-                    <p className="text-sm font-bold text-white">{session.user.name}</p>
-                    <p className="text-xs text-white/40">{session.user.email}</p>
+                    <p className="text-sm font-bold text-white">{session.user?.name || 'User'}</p>
+                    <p className="text-xs text-white/40">{session.user?.email || ''}</p>
                   </div>
                 </div>
                 {canAccessDashboard && (

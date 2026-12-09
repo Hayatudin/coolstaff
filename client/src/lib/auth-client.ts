@@ -26,8 +26,18 @@ export const authClient = createAuthClient({
 export const SESSION_CACHE_KEY = 'coolstaff_user_session';
 export const SESSION_CACHE_TTL = 3600 * 1000; // 1 hour in milliseconds
 
+export function isValidSessionPayload(sessionData: any): boolean {
+  return Boolean(
+    sessionData &&
+      typeof sessionData === 'object' &&
+      !Array.isArray(sessionData) &&
+      sessionData.user &&
+      typeof sessionData.user === 'object'
+  );
+}
+
 export function saveSessionToCache(sessionData: any) {
-  if (typeof window === 'undefined' || !sessionData) return;
+  if (typeof window === 'undefined' || !isValidSessionPayload(sessionData)) return;
   try {
     const payload = {
       data: sessionData,
@@ -50,7 +60,7 @@ export function getCachedSession(): any | null {
     const parsed = JSON.parse(raw);
     if (!parsed || !parsed.data || typeof parsed.data !== 'object' || !parsed._savedAt) return null;
 
-    if (!parsed.data.user || typeof parsed.data.user !== 'object') {
+    if (!isValidSessionPayload(parsed.data)) {
       localStorage.removeItem(SESSION_CACHE_KEY);
       return null;
     }
@@ -98,10 +108,10 @@ export function useSession() {
 
   useEffect(() => {
     if (!mounted) return;
-    if (nativeSession.data?.user) {
+    if (isValidSessionPayload(nativeSession.data)) {
       saveSessionToCache(nativeSession.data);
       setCachedSession(nativeSession.data);
-    } else if (!nativeSession.isPending && !nativeSession.data?.user) {
+    } else if (!nativeSession.isPending) {
       const valid = getCachedSession();
       if (!valid) {
         setCachedSession(null);
@@ -119,11 +129,11 @@ export function useSession() {
     };
   }
 
-  if (nativeSession.data?.user) {
+  if (isValidSessionPayload(nativeSession.data)) {
     return nativeSession;
   }
 
-  if (cachedSession?.user) {
+  if (isValidSessionPayload(cachedSession)) {
     return {
       data: cachedSession,
       isPending: false,
@@ -132,8 +142,18 @@ export function useSession() {
     };
   }
 
+  const rawSessionData: unknown = nativeSession.data;
+  const invalidHtmlResponse =
+    typeof rawSessionData === 'string' && rawSessionData.trim().startsWith('<');
+
   return {
     ...nativeSession,
+    data: null,
+    error:
+      nativeSession.error ||
+      (invalidHtmlResponse
+        ? new Error('Server returned an unexpected HTML response instead of JSON.')
+        : null),
     isPending: nativeSession.isPending ?? true,
   };
 }
