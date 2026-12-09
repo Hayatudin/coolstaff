@@ -208,10 +208,23 @@ export async function api(path: string, options: RequestInit = {}) {
         const freshToken = await resolveSessionToken(true);
         if (freshToken) {
           (requestOptions.headers as Record<string, string>)['Authorization'] = `Bearer ${freshToken}`;
-          const retryResponse = await fetch(url, requestOptions);
-          attachSafeBodyMethods(retryResponse);
-          if (retryResponse.ok) {
-            return retryResponse;
+          let retryTimeoutId: any = null;
+          let retrySignal = requestOptions.signal;
+          if (!retrySignal && typeof AbortController !== 'undefined') {
+            const retryController = new AbortController();
+            retryTimeoutId = setTimeout(() => {
+              retryController.abort(new Error('API retry timed out'));
+            }, 30000);
+            retrySignal = retryController.signal;
+          }
+          try {
+            const retryResponse = await fetch(url, { ...requestOptions, signal: retrySignal });
+            attachSafeBodyMethods(retryResponse);
+            if (retryResponse.ok) {
+              return retryResponse;
+            }
+          } finally {
+            if (retryTimeoutId) clearTimeout(retryTimeoutId);
           }
         }
       }

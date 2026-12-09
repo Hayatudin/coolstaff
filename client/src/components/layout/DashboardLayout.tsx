@@ -8,23 +8,39 @@ import { cn } from '@/lib/utils';
 import { useSession } from '@/lib/auth-client';
 import { DASHBOARD_ROLES, canAccess, getFirstAllowedRoute, ROLE_CONFIG, Role } from '@/lib/role-config';
 import { useRolePermissionsQuery } from '@/hooks/useQueryHooks';
-import { ShieldAlert } from 'lucide-react';
+import { ShieldAlert, WifiOff, RefreshCw, LogIn } from 'lucide-react';
+import ClientErrorBoundary from '@/components/ui/ClientErrorBoundary';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isAccessDenied, setIsAccessDenied] = useState(false);
+  const [verifyTimedOut, setVerifyTimedOut] = useState(false);
 
-  const { data: session, isPending } = useSession();
+  const { data: session, isPending, error: sessionError, refetch: refetchSession } = useSession();
   const { data: customPermissions, isLoading: isPermissionsLoading } = useRolePermissionsQuery();
   const router = useRouter();
-  const pathname = usePathname();
+  const pathname = usePathname() || '/';
+
+  const sessionStatus = (sessionError as any)?.status;
+  const isConnectionError = Boolean(sessionError && sessionStatus !== 401);
+
+  useEffect(() => {
+    if (!isPending) {
+      setVerifyTimedOut(false);
+      return;
+    }
+    const timer = setTimeout(() => setVerifyTimedOut(true), 8000);
+    return () => clearTimeout(timer);
+  }, [isPending]);
 
   // Authentication & Role Authorization Guard
   useEffect(() => {
     if (isPending) return;
 
     if (!session?.user) {
+      // Do not kick user out blindly when server/network is unreachable; let recovery card show
+      if (isConnectionError) return;
       // User is unauthenticated — redirect cleanly to login without carrying over the previous page
       router.replace('/login');
       return;
@@ -32,7 +48,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
     if (isPermissionsLoading) return;
 
-    const role = ((session.user as any)?.role as Role) || 'user';
+    const role = (String((session.user as any)?.role || 'user') as Role);
 
     // Verify role belongs to dashboard roles
     if (!DASHBOARD_ROLES.includes(role)) {
@@ -55,7 +71,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     } else {
       setIsAccessDenied(false);
     }
-  }, [session, isPending, isPermissionsLoading, customPermissions, router, pathname]);
+  }, [session, isPending, isConnectionError, isPermissionsLoading, customPermissions, router, pathname]);
 
   // Close mobile sidebar on route change or resize to desktop
   useEffect(() => {
@@ -80,17 +96,95 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   if (isPending) {
     return (
-      <div className="flex h-screen w-full flex-col items-center justify-center bg-lavender">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-9 w-9 animate-spin rounded-full border-4 border-indigo-600 border-t-transparent"></div>
-          <p className="text-sm font-medium text-gray-600">Verifying session...</p>
+      <div className="flex min-h-screen w-full flex-col items-center justify-center bg-lavender p-6">
+        <div className="max-w-md w-full flex flex-col items-center gap-4 text-center">
+          <div className="h-10 w-10 animate-spin rounded-full border-4 border-indigo-600 border-t-transparent" />
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-gray-700">Verifying session...</p>
+            {verifyTimedOut && (
+              <p className="text-xs text-gray-500 leading-relaxed">
+                This is taking longer than usual. Your internet connection may be slow or the server may be restarting.
+              </p>
+            )}
+          </div>
+          {verifyTimedOut && (
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setVerifyTimedOut(false);
+                  if (typeof refetchSession === 'function') refetchSession();
+                  else window.location.reload();
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                <RefreshCw size={13} /> Retry
+              </button>
+              <button
+                type="button"
+                onClick={() => router.replace('/login')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-gray-300 bg-white text-gray-700 text-xs font-bold hover:bg-gray-50 transition-colors cursor-pointer"
+              >
+                <LogIn size={13} /> Go to Sign In
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );
   }
 
   if (!session?.user) {
-    return null;
+    return (
+      <div className="flex min-h-screen w-full items-center justify-center bg-lavender p-6">
+        <div className="max-w-md w-full bg-white rounded-3xl p-8 border border-border shadow-lg text-center space-y-4">
+          <div className={cn(
+            'w-14 h-14 rounded-2xl mx-auto flex items-center justify-center',
+            isConnectionError
+              ? 'bg-amber-50 border border-amber-200 text-amber-600'
+              : 'bg-indigo-50 border border-indigo-100 text-indigo-600'
+          )}>
+            {isConnectionError ? <WifiOff size={26} /> : <LogIn size={26} />}
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-lg font-extrabold text-gray-900">
+              {isConnectionError ? 'Server Unreachable or Slow Network' : 'Sign In Required'}
+            </h2>
+            <p className="text-sm text-gray-500 leading-relaxed">
+              {isConnectionError
+                ? 'We could not verify your session because the server did not respond in time. Please check your connection or retry.'
+                : 'Redirecting you to the sign-in page...'}
+            </p>
+          </div>
+          {(sessionError as any)?.message && isConnectionError && (
+            <div className="bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-mono text-gray-600 break-words">
+              {(sessionError as any).message}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+            {isConnectionError && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (typeof refetchSession === 'function') refetchSession();
+                  else window.location.reload();
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary text-white text-xs font-bold hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                <RefreshCw size={14} /> Retry Connection
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => router.replace('/login')}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-gray-200 bg-white text-gray-700 text-xs font-bold hover:bg-gray-50 transition-colors cursor-pointer"
+            >
+              <LogIn size={14} /> Go to Sign In
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -131,32 +225,34 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <div id="main-scroll-container" className="flex-1 flex flex-col h-screen relative overflow-y-auto scroll-smooth">
         <Topbar onMobileMenuToggle={() => setIsMobileOpen(!isMobileOpen)} />
         <main className="flex-1 p-3 sm:p-4 md:p-8">
-          {isAccessDenied ? (
-            <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-6">
-              <div className="max-w-md w-full bg-white rounded-3xl p-8 border border-border shadow-sm space-y-4">
-                <div className="w-14 h-14 rounded-2xl bg-rose-50 border border-rose-100 text-rose-600 flex items-center justify-center mx-auto shadow-sm">
-                  <ShieldAlert size={28} />
-                </div>
-                <div>
-                  <h2 className="text-xl font-black text-gray-900">Access Restricted</h2>
-                  <p className="text-sm text-gray-500 mt-1">
-                    Your role (<span className="font-bold text-gray-700">{ROLE_CONFIG[((session?.user as any)?.role as Role)]?.label || (session?.user as any)?.role || 'user'}</span>) does not have permission to view <code className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-mono text-xs">{pathname}</code>.
-                  </p>
-                </div>
-                <div className="pt-2 flex justify-center">
-                  <button
-                    type="button"
-                    onClick={() => router.push(getFirstAllowedRoute((session?.user as any)?.role || 'super_admin', customPermissions))}
-                    className="px-5 py-2.5 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary-600 transition-colors cursor-pointer shadow-sm"
-                  >
-                    Go to Allowed Main Page
-                  </button>
+          <ClientErrorBoundary context="dashboard">
+            {isAccessDenied ? (
+              <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-6">
+                <div className="max-w-md w-full bg-white rounded-3xl p-8 border border-border shadow-sm space-y-4">
+                  <div className="w-14 h-14 rounded-2xl bg-rose-50 border border-rose-100 text-rose-600 flex items-center justify-center mx-auto shadow-sm">
+                    <ShieldAlert size={28} />
+                  </div>
+                  <div>
+                    <h2 className="text-xl font-black text-gray-900">Access Restricted</h2>
+                    <p className="text-sm text-gray-500 mt-1">
+                      Your role (<span className="font-bold text-gray-700">{ROLE_CONFIG[((session?.user as any)?.role as Role)]?.label || (session?.user as any)?.role || 'user'}</span>) does not have permission to view <code className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-mono text-xs">{pathname}</code>.
+                    </p>
+                  </div>
+                  <div className="pt-2 flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => router.push(getFirstAllowedRoute((session?.user as any)?.role || 'super_admin', customPermissions))}
+                      className="px-5 py-2.5 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary-600 transition-colors cursor-pointer shadow-sm"
+                    >
+                      Go to Allowed Main Page
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          ) : (
-            children
-          )}
+            ) : (
+              children
+            )}
+          </ClientErrorBoundary>
         </main>
       </div>
     </div>

@@ -77,9 +77,10 @@ export default function Sidebar({ isCollapsed, setIsCollapsed, isMobile, onNavig
   const router = useRouter();
   const { data: session, isPending } = useSession();
 
-  const sessionRole = (session?.user as any)?.role as string | undefined;
+  const sessionRole = typeof (session?.user as any)?.role === 'string' ? (session?.user as any).role : undefined;
   const effectiveRole = sessionRole || 'super_admin';
   const { data: customPermissions } = useRolePermissionsQuery();
+  const safePath = pathname || '/';
 
   // Filter nav items based on effective role and dynamic DB permissions
   let navItems = allNavItems.filter(item => {
@@ -159,7 +160,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed, isMobile, onNavig
           )}
           <div className="flex flex-col space-y-0.5">
             {mainMenuNav.map((item) => {
-              const isActive = pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href));
+              const isActive = safePath === item.href || (item.href !== '/' && safePath.startsWith(item.href));
               const Icon = item.icon;
 
               return (
@@ -203,7 +204,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed, isMobile, onNavig
             )}
             <div className="flex flex-col space-y-0.5">
               {otherNav.map((item) => {
-                const isActive = pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href));
+                const isActive = safePath === item.href || (item.href !== '/' && safePath.startsWith(item.href));
                 const Icon = item.icon;
 
                 return (

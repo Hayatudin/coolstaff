@@ -4,6 +4,9 @@ import { getApiBaseUrl } from './utils';
 
 export const authClient = createAuthClient({
   baseURL: getApiBaseUrl(),
+  fetchOptions: {
+    timeout: 12000,
+  },
   user: {
     additionalFields: {
       role: {
@@ -45,7 +48,12 @@ export function getCachedSession(): any | null {
     const raw = localStorage.getItem(SESSION_CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (!parsed || !parsed.data || !parsed._savedAt) return null;
+    if (!parsed || !parsed.data || typeof parsed.data !== 'object' || !parsed._savedAt) return null;
+
+    if (!parsed.data.user || typeof parsed.data.user !== 'object') {
+      localStorage.removeItem(SESSION_CACHE_KEY);
+      return null;
+    }
 
     // Check if 1 hour has elapsed
     if (Date.now() - parsed._savedAt > SESSION_CACHE_TTL) {
@@ -55,6 +63,9 @@ export function getCachedSession(): any | null {
     }
     return parsed.data;
   } catch (e) {
+    try {
+      localStorage.removeItem(SESSION_CACHE_KEY);
+    } catch {}
     return null;
   }
 }
@@ -77,9 +88,16 @@ const nativeUseSession = authClient.useSession;
  */
 export function useSession() {
   const nativeSession = nativeUseSession();
-  const [cachedSession, setCachedSession] = useState<any>(() => getCachedSession());
+  const [mounted, setMounted] = useState(false);
+  const [cachedSession, setCachedSession] = useState<any>(null);
 
   useEffect(() => {
+    setMounted(true);
+    setCachedSession(getCachedSession());
+  }, []);
+
+  useEffect(() => {
+    if (!mounted) return;
     if (nativeSession.data?.user) {
       saveSessionToCache(nativeSession.data);
       setCachedSession(nativeSession.data);
@@ -89,7 +107,17 @@ export function useSession() {
         setCachedSession(null);
       }
     }
-  }, [nativeSession.data, nativeSession.isPending]);
+  }, [mounted, nativeSession.data, nativeSession.isPending]);
+
+  // Keep SSR and initial hydration pass identical to avoid React hydration crashes
+  if (!mounted) {
+    return {
+      data: null,
+      isPending: true,
+      error: null,
+      refetch: nativeSession.refetch,
+    };
+  }
 
   if (nativeSession.data?.user) {
     return nativeSession;

@@ -59,8 +59,8 @@ export default function HomePage() {
   const { data: session, isPending } = useSession();
   const router = useRouter();
 
-  const role = (session?.user as any)?.role ?? 'user';
-  const canAccessDashboard = DASHBOARD_ROLES.includes(role);
+  const role = String((session?.user as any)?.role ?? 'user');
+  const canAccessDashboard = DASHBOARD_ROLES.includes(role as any);
 
   useEffect(() => {
     const fn = () => setScrolled(window.scrollY > 30);
@@ -136,7 +136,7 @@ export default function HomePage() {
                   className="flex items-center gap-2 pl-3 pr-2 py-1.5 rounded-full border border-gray-200 hover:border-gray-300 hover:bg-gray-50 transition-all"
                 >
                   <div className="w-7 h-7 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-xs uppercase">
-                    {session.user.name?.charAt(0) || 'U'}
+                    {(session?.user?.name || session?.user?.email || 'U').charAt(0)}
                   </div>
                   <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${profileOpen ? 'rotate-180' : ''}`} />
                 </button>
@@ -204,7 +204,7 @@ export default function HomePage() {
               <div className="px-4 space-y-4">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white font-bold">
-                    {session.user.name?.charAt(0) || 'U'}
+                    {(session?.user?.name || session?.user?.email || 'U').charAt(0)}
                   </div>
                   <div>
                     <p className="text-sm font-bold text-white">{session.user.name}</p>

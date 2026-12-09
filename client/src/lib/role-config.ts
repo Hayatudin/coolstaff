@@ -124,7 +124,7 @@ export function canRoleAccessRoute(
   customPermissions?: Record<string, string[]> | null
 ): boolean {
   // Clean path to ignore query parameters
-  const cleanRoute = route.split('?')[0].split('#')[0];
+  const cleanRoute = (typeof route === 'string' ? route : '/').split('?')[0].split('#')[0] || '/';
 
   // Agency-exclusive pages: only the agency role may access them (not even super admin)
   if (AGENCY_ONLY_ROUTES.some(p => cleanRoute === p || (cleanRoute.startsWith(p) && cleanRoute.charAt(p.length) === '/'))) {

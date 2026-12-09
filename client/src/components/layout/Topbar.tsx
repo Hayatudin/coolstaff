@@ -93,7 +93,7 @@ export default function Topbar({ onMobileMenuToggle }: TopbarProps) {
       try {
         const res = await api(`/api/search?q=${encodeURIComponent(searchQuery)}`);
         const data = await res.json();
-        setResults(data);
+        setResults(Array.isArray(data) ? data : []);
         setShowResults(true);
       } catch (err: any) {
         console.warn('Search error:', err.message || err);
@@ -112,7 +112,7 @@ export default function Topbar({ onMobileMenuToggle }: TopbarProps) {
     router.push(`/candidates/${id}`);
   };
 
-  const role = (session?.user as any)?.role ?? 'user';
+  const role = String((session?.user as any)?.role ?? 'user');
 
   return (
     <header className="sticky top-0 z-40 h-14 sm:h-16 bg-white/70 backdrop-blur-xl border-b border-border/50 flex items-center justify-between px-3 sm:px-4 md:px-8 gap-2">
@@ -167,7 +167,7 @@ export default function Topbar({ onMobileMenuToggle }: TopbarProps) {
                       {candidate.facePhotoUrl ? (
                         <img src={getFileUrl(candidate.facePhotoUrl)} alt="" className="w-full h-full object-cover" crossOrigin="anonymous" />
                       ) : (
-                        <span>{candidate.givenNames.charAt(0)}</span>
+                        <span>{(candidate?.givenNames || candidate?.passportNumber || '?').charAt(0)}</span>
                       )}
                     </div>
                     <div className="flex-1 min-w-0">

@@ -33,10 +33,34 @@ type MetricFilter = 'all' | 'candidates' | 'requested' | 'quick' | 'fit';
 export default function DashboardPage() {
   const router = useRouter();
   const invalidateQueries = useInvalidateQueries();
-  const { candidates: allCandidates, isLoading, mutate: setAllCandidates } = useCandidates();
-  const { data: quickRegistrations = [], isLoading: quickLoading } = useQuickRegistrationsQuery();
-  const { data: generatedCVs = [] } = useGeneratedCVsQuery();
-  const { data: notifications = [] } = useNotificationsQuery();
+  const {
+    candidates: allCandidates,
+    isLoading,
+    error: candidatesError,
+    mutate: setAllCandidates,
+    refetch: refetchCandidates,
+  } = useCandidates();
+  const {
+    data: quickRegistrations = [],
+    isLoading: quickLoading,
+    error: quickRegError,
+    refetch: refetchQuickRegs,
+  } = useQuickRegistrationsQuery();
+  const {
+    data: generatedCVs = [],
+    error: cvError,
+    refetch: refetchCVs,
+  } = useGeneratedCVsQuery();
+  const {
+    data: notifications = [],
+    refetch: refetchNotifications,
+  } = useNotificationsQuery();
+
+  const safeCandidates = useMemo(() => (Array.isArray(allCandidates) ? allCandidates : []), [allCandidates]);
+  const safeQuickRegistrations = useMemo(() => (Array.isArray(quickRegistrations) ? quickRegistrations : []), [quickRegistrations]);
+  const safeGeneratedCVs = useMemo(() => (Array.isArray(generatedCVs) ? generatedCVs : []), [generatedCVs]);
+  const safeNotifications = useMemo(() => (Array.isArray(notifications) ? notifications : []), [notifications]);
+  const connectionErrorMessage = candidatesError || (quickRegError as Error | null)?.message || (cvError as Error | null)?.message || null;
 
   const [openMenuId, setOpenMenuId] = React.useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -142,13 +166,13 @@ export default function DashboardPage() {
 
   // Filtered candidate dataset based on date range
   const filteredCandidates = useMemo(() => {
-    return filterByDate(allCandidates);
-  }, [allCandidates, dateInterval]);
+    return filterByDate(safeCandidates);
+  }, [safeCandidates, dateInterval]);
 
   // Filtered quick registrations dataset based on date range
   const filteredQuickRegistrations = useMemo(() => {
-    return filterByDate(quickRegistrations);
-  }, [quickRegistrations, dateInterval]);
+    return filterByDate(safeQuickRegistrations);
+  }, [safeQuickRegistrations, dateInterval]);
 
   // Top 4 Card Metrics Calculation
   const totalCandidatesCount = filteredCandidates.length;
@@ -171,8 +195,8 @@ export default function DashboardPage() {
 
   // Real Notifications Metrics & Unread Count (Matching Topbar API)
   const unreadNotificationCount = useMemo(() => {
-    return notifications.filter((n: any) => !n.isRead).length;
-  }, [notifications]);
+    return safeNotifications.filter((n: any) => !n.isRead).length;
+  }, [safeNotifications]);
 
   // Group real notifications into Today, Yesterday, and Earlier for iOS timeline UI
   const groupedNotifications = useMemo(() => {
@@ -184,7 +208,7 @@ export default function DashboardPage() {
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     const startOfYesterday = startOfToday - 24 * 60 * 60 * 1000;
 
-    notifications.forEach((n: any) => {
+    safeNotifications.forEach((n: any) => {
       const time = new Date(n.createdAt).getTime();
       if (isNaN(time)) {
         today.push(n);
@@ -198,7 +222,7 @@ export default function DashboardPage() {
     });
 
     return { today, yesterday, earlier };
-  }, [notifications]);
+  }, [safeNotifications]);
 
   // Mark single notification as read & decrement counter
   const handleMarkNotificationRead = async (notifId: string, candidateId?: string) => {
@@ -235,7 +259,7 @@ export default function DashboardPage() {
   // Exact Agency CV counts matching Generated CVs page (`/generated-cvs`) in DECREASING order
   const agencyBreakdown = useMemo(() => {
     // Filter active CVs exactly as generated-cvs/page.tsx does:
-    const activeCVs = generatedCVs.filter((c: any) => 
+    const activeCVs = safeGeneratedCVs.filter((c: any) => 
       c?.candidate &&
       !c.candidate.isRequested && 
       c.candidate.personalInfo?.medicalStatus !== 'Unfit' && 
@@ -279,7 +303,7 @@ export default function DashboardPage() {
     list.sort((a, b) => b.count - a.count);
 
     return list;
-  }, [generatedCVs]);
+  }, [safeGeneratedCVs]);
 
   const totalGeneratedCVsCount = useMemo(() => {
     return agencyBreakdown.reduce((sum, a) => sum + a.count, 0);
@@ -379,6 +403,29 @@ export default function DashboardPage() {
           </p>
         </div>
       </div>
+
+      {connectionErrorMessage && (
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-amber-50 border border-amber-200 text-amber-900 px-4 py-3 rounded-2xl text-xs font-medium">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ShieldAlert size={16} className="text-amber-600 shrink-0" />
+            <span className="truncate">
+              Server connection issue: {connectionErrorMessage}. Please check your network or try again.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              refetchCandidates();
+              refetchQuickRegs();
+              refetchCVs();
+              refetchNotifications();
+            }}
+            className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs transition-colors cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* ════════════════════════════════════════════════════════════════════════
           2. TOP 4 CARDS ROW (Card 1 Blue: Total Candidates)
