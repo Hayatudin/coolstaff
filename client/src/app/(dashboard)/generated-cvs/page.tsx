@@ -4,11 +4,12 @@ import React, { useState, useEffect, useRef, useCallback, useLayoutEffect, useMe
 import ReactDOM from 'react-dom';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   FolderOpen, FileText, ChevronRight, ArrowLeft, Download,
   RefreshCw, Trash2, MoreVertical, LayoutTemplate, X, Check, AlertTriangle,
   FileDown, Image as ImageIcon, ChevronDown, PackageOpen, Flag, Eye, Search, Lock,
-  Loader2, Video, ArrowRightLeft, FileSpreadsheet
+  Loader2, Video, ArrowRightLeft, FileSpreadsheet, Globe, Plus, FolderInput
 } from 'lucide-react';
 import LeaderPickerList from '@/components/ui/LeaderPickerList';
 import * as XLSX from 'xlsx';
@@ -378,13 +379,14 @@ function DeleteModal({
   );
 }
 
-import { useGeneratedCVsQuery, useLeadersQuery, useInvalidateQueries, useCvCountriesQuery } from '@/hooks/useQueryHooks';
-import { filterTemplatesForCountry } from '@/lib/cvCountries';
+import { useGeneratedCVsQuery, useLeadersQuery, useInvalidateQueries, useCvCountriesQuery, QUERY_KEYS } from '@/hooks/useQueryHooks';
+import { filterTemplatesForCountry, DeploymentCountryItem } from '@/lib/cvCountries';
 
 // ── Main Content ──────────────────────────────────────────────────────────────
 function GeneratedCVsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const queryClient = useQueryClient();
   const { data: session } = authClient.useSession();
   const userRole = (session?.user as any)?.role;
   const isSuperAdmin = userRole === 'super_admin';
@@ -393,6 +395,16 @@ function GeneratedCVsContent() {
   const { data: fetchedLeaders = [] } = useLeadersQuery();
   const { data: cvCountriesData } = useCvCountriesQuery();
   const invalidateQueries = useInvalidateQueries();
+  const countriesList = useMemo(() => cvCountriesData?.countries || [], [cvCountriesData]);
+  const templateCountryMap = cvCountriesData?.templateCountryMap || {};
+  const [selectedCountryId, setSelectedCountryId] = useState<string | null>(null);
+  const [createCountryOpen, setCreateCountryOpen] = useState(false);
+  const [newCountryName, setNewCountryName] = useState('');
+  const [isCreatingCountry, setIsCreatingCountry] = useState(false);
+  const [folderMenuId, setFolderMenuId] = useState<string | null>(null);
+  const [moveCountryTarget, setMoveCountryTarget] = useState<{ id: string; name: string } | null>(null);
+  const [movingCountryTemplateId, setMovingCountryTemplateId] = useState<string | null>(null);
+  const [deletingCountryId, setDeletingCountryId] = useState<string | null>(null);
   const [cvs, setCvs] = useState<any[]>([]);
   const sortedLeaders = useMemo(() => {
     const arr = Array.isArray(fetchedLeaders) ? [...fetchedLeaders] : [];
@@ -589,9 +601,82 @@ const normalizeLanguageName = (lang: string): string => {
   useEffect(() => {
     const folder = searchParams.get('folder');
     const search = searchParams.get('search');
-    if (folder) setSelectedFolder(folder);
+    if (folder) {
+      setSelectedFolder(folder);
+      const mappedCountryId = templateCountryMap[folder.toLowerCase()]?.countryId;
+      if (mappedCountryId) setSelectedCountryId(mappedCountryId);
+    }
     if (search) setSearchQuery(search);
-  }, [searchParams]);
+  }, [searchParams, templateCountryMap]);
+
+  const handleCreateCountry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = newCountryName.trim();
+    if (!cleanName) return;
+
+    setIsCreatingCountry(true);
+    try {
+      const res = await api('/api/settings/cv-countries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: cleanName }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Failed to create country');
+      await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.cvCountries });
+      setCreateCountryOpen(false);
+      setNewCountryName('');
+      showToast(`Created "${cleanName}" country folder!`);
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to create country', 'error');
+    } finally {
+      setIsCreatingCountry(false);
+    }
+  };
+
+  const handleMoveTemplateToCountry = async (templateId: string, targetCountryId: string) => {
+    setMovingCountryTemplateId(templateId);
+    try {
+      const res = await api('/api/settings/cv-countries/assign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ templateId, countryId: targetCountryId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Failed to move CV agency to country');
+      await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.cvCountries });
+      const targetCountryName = countriesList.find((c) => c.id === targetCountryId)?.name || targetCountryId;
+      const tmplName = TEMPLATES.find((t) => t.id === templateId)?.name || templateId;
+      showToast(`Moved "${tmplName}" to ${targetCountryName} folder`);
+      setMoveCountryTarget(null);
+      setFolderMenuId(null);
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to move CV agency', 'error');
+    } finally {
+      setMovingCountryTemplateId(null);
+    }
+  };
+
+  const handleDeleteCountry = async (country: DeploymentCountryItem) => {
+    if (!window.confirm(`Delete "${country.name}" country folder? Any CV templates inside it will be moved to another country.`)) {
+      return;
+    }
+    setDeletingCountryId(country.id);
+    try {
+      const res = await api(`/api/settings/cv-countries/${encodeURIComponent(country.id)}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Failed to delete country');
+      await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.cvCountries });
+      if (selectedCountryId === country.id) setSelectedCountryId(null);
+      showToast(`Deleted "${country.name}" folder`);
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to delete country', 'error');
+    } finally {
+      setDeletingCountryId(null);
+    }
+  };
 
   // Modals
   const [changeTarget, setChangeTarget] = useState<any | null>(null);
@@ -719,6 +804,8 @@ const normalizeLanguageName = (lang: string): string => {
       showToast(`Moved to "${newTemplateName}" folder`);
       setChangeTarget(null);
       setSelectedFolder(newTemplateId); // jump to new folder
+      const nextCid = templateCountryMap[newTemplateId.toLowerCase()]?.countryId || null;
+      if (nextCid) setSelectedCountryId(nextCid);
     } catch {
       showToast('Failed to change template', 'error');
     } finally {
@@ -931,6 +1018,8 @@ const normalizeLanguageName = (lang: string): string => {
     showToast(`${successCount} CV${successCount !== 1 ? 's' : ''} moved to "${newTemplateName}"`);
     if (successCount > 0) {
       setSelectedFolder(newTemplateId);
+      const nextCid = templateCountryMap[newTemplateId.toLowerCase()]?.countryId || null;
+      if (nextCid) setSelectedCountryId(nextCid);
     }
   };
 
@@ -1174,20 +1263,151 @@ const normalizeLanguageName = (lang: string): string => {
 
   // ── Folder View ───────────────────────────────────────────────────────────
   if (!selectedFolder) {
+    const activeCountry = selectedCountryId
+      ? countriesList.find((c) => c.id === selectedCountryId) || null
+      : null;
+
+    const assignedFolderList = activeCountry
+      ? displayedFolders.filter((f) =>
+          activeCountry.templateIds.some((tid) => tid.toLowerCase() === f.id.toLowerCase())
+        )
+      : [];
+
+    const unassignedFolders = displayedFolders.filter(
+      (f) => !templateCountryMap[f.id.toLowerCase()]
+    );
+
+    const renderTemplateFolderCard = (folder: (typeof displayedFolders)[number]) => {
+      const isMenuOpen = folderMenuId === folder.id;
+      return (
+        <div
+          key={folder.id}
+          onClick={() => setSelectedFolder(folder.id)}
+          className="bg-surface border border-border/50 rounded-[1.5rem] p-5 cursor-pointer shadow-[0_4px_20px_rgb(0,0,0,0.03)] hover:shadow-[0_8px_30px_rgb(0,0,0,0.08)] transition-all group relative"
+        >
+          <div className={cn('absolute top-0 inset-x-0 h-1 rounded-t-2xl', folder.color)} />
+          <div className="flex items-start justify-between mb-4 pt-1 gap-2">
+            <div className={cn('p-2.5 rounded-xl', folder.bgLight)}>
+              {folder.id === '__backup__' ? <Lock size={22} className={folder.textColor} /> : <FolderOpen size={22} className={folder.textColor} />}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-bold px-2 py-1 rounded-full bg-surface-hover border border-border text-text-secondary">
+                {folder.cvs.length}
+              </span>
+              {isSuperAdmin && folder.id !== '__backup__' && (
+                <div className="relative" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    onClick={() => setFolderMenuId(isMenuOpen ? null : folder.id)}
+                    className="p-1.5 rounded-lg hover:bg-gray-100 text-text-tertiary hover:text-text-primary transition-colors cursor-pointer"
+                    title="CV agency options"
+                  >
+                    <MoreVertical size={16} />
+                  </button>
+                  {isMenuOpen && (
+                    <div className="absolute right-0 mt-1.5 w-48 bg-white border border-border rounded-xl shadow-xl py-1.5 z-30">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFolderMenuId(null);
+                          setMoveCountryTarget({ id: folder.id, name: folder.name });
+                        }}
+                        className="w-full px-3.5 py-2 text-left text-xs font-semibold text-text-primary hover:bg-primary/5 hover:text-primary flex items-center gap-2 transition-colors cursor-pointer"
+                      >
+                        <FolderInput size={14} className="text-primary" />
+                        Move to Country
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+          <p className="font-bold text-text-primary mb-0.5">{folder.name}</p>
+          <p className="text-xs text-text-tertiary mb-4">{folder.category} layout</p>
+          <div className="flex -space-x-2">
+            {folder.cvs.slice(0, 4).map(cv => (
+              <div key={cv.id} className="w-7 h-7 rounded-full ring-2 ring-surface overflow-hidden bg-gray-100 flex items-center justify-center text-xs font-semibold text-gray-500">
+                {(cv.facePhotoUrl || cv.candidate.facePhotoUrl || cv.candidate.passportImageUrl)
+                  ? <img src={getFileUrl(cv.facePhotoUrl || cv.candidate.facePhotoUrl || cv.candidate.passportImageUrl)} alt="" className="w-full h-full object-cover" crossOrigin="anonymous" />
+                  : cv.candidate.passportData?.givenNames?.charAt(0) || ''}
+              </div>
+            ))}
+            {folder.cvs.length > 4 && (
+              <div className="w-7 h-7 rounded-full ring-2 ring-surface bg-gray-200 flex items-center justify-center text-[10px] font-bold text-gray-600">
+                +{folder.cvs.length - 4}
+              </div>
+            )}
+          </div>
+          <div className="flex items-center gap-1 text-primary text-xs font-medium mt-4 opacity-0 group-hover:opacity-100 transition-opacity">
+            Open <ChevronRight size={12} />
+          </div>
+        </div>
+      );
+    };
+
     return (
       <>
+        {folderMenuId && (
+          <div className="fixed inset-0 z-20" onClick={() => setFolderMenuId(null)} />
+        )}
         <div className="space-y-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-2xl font-bold text-text-primary flex items-center gap-3">
-                <div className="p-2 rounded-xl bg-primary-50"><FolderOpen size={22} className="text-primary" /></div>
-                Generated CVs
-              </h1>
-              <p className="text-text-secondary mt-1 ml-12">All generated CVs organized by template</p>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              {activeCountry && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCountryId(null);
+                    setFolderMenuId(null);
+                  }}
+                  className="p-2 rounded-xl hover:bg-surface border border-border transition-colors text-text-secondary hover:text-text-primary cursor-pointer"
+                  title="Back to Deployment Countries"
+                >
+                  <ArrowLeft size={18} />
+                </button>
+              )}
+              <div>
+                {activeCountry && (
+                  <div className="flex items-center gap-1.5 text-xs text-text-tertiary mb-0.5">
+                    <span
+                      className="hover:text-primary cursor-pointer"
+                      onClick={() => {
+                        setSelectedCountryId(null);
+                        setFolderMenuId(null);
+                      }}
+                    >
+                      Countries
+                    </span>
+                    <ChevronRight size={12} />
+                    <span className="text-text-primary font-medium">{activeCountry.name}</span>
+                  </div>
+                )}
+                <h1 className="text-2xl font-bold text-text-primary flex items-center gap-3">
+                  <div className="p-2 rounded-xl bg-primary-50">
+                    {activeCountry ? <Globe size={22} className="text-primary" /> : <FolderOpen size={22} className="text-primary" />}
+                  </div>
+                  {activeCountry ? activeCountry.name : 'Generated CVs'}
+                </h1>
+                {!activeCountry && (
+                  <p className="text-text-secondary mt-1 ml-12">
+                    Select a deployment country folder to view its CV templates
+                  </p>
+                )}
+              </div>
             </div>
-            <Link href="/cv-generator">
-              <Button className="flex items-center gap-2"><RefreshCw size={16} />Generate New CV</Button>
-            </Link>
+            {isSuperAdmin && (
+              <Button
+                type="button"
+                onClick={() => {
+                  setNewCountryName('');
+                  setCreateCountryOpen(true);
+                }}
+                className="flex items-center gap-2"
+              >
+                <Plus size={16} /> Create a Country
+              </Button>
+            )}
           </div>
 
           {/* Old / New Category Toggle & Leader Filter */}
@@ -1238,47 +1458,289 @@ const normalizeLanguageName = (lang: string): string => {
             <div className="flex justify-center py-20">
               <div className="w-8 h-8 border-4 border-primary/30 border-t-primary rounded-full animate-spin" />
             </div>
+          ) : activeCountry ? (
+            assignedFolderList.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5">
+                {assignedFolderList.map(renderTemplateFolderCard)}
+              </div>
+            ) : (
+              <div className="bg-surface border border-dashed border-border rounded-[1.5rem] p-12 text-center space-y-3">
+                <div className="w-14 h-14 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto">
+                  <Globe size={26} />
+                </div>
+                <h3 className="text-base font-bold text-text-primary">No CV Agencies in {activeCountry.name} Yet</h3>
+                <p className="text-xs text-text-secondary max-w-md mx-auto">
+                  Open any CV template inside another country (or outside a folder) and use the three-dot menu to move it into {activeCountry.name}.
+                </p>
+              </div>
+            )
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5">
-              {displayedFolders.map(folder => (
-                <div
-                  key={folder.id}
-                  onClick={() => setSelectedFolder(folder.id)}
-                  className="bg-surface border border-border/50 rounded-[1.5rem] p-5 cursor-pointer shadow-[0_4px_20px_rgb(0,0,0,0.03)] hover:shadow-[0_8px_30px_rgb(0,0,0,0.08)] transition-all group relative overflow-hidden"
-                >
-                  <div className={cn('absolute top-0 inset-x-0 h-1 rounded-t-2xl', folder.color)} />
-                  <div className="flex items-start justify-between mb-4 pt-1">
-                    <div className={cn('p-2.5 rounded-xl', folder.bgLight)}>
-                      {folder.id === '__backup__' ? <Lock size={22} className={folder.textColor} /> : <FolderOpen size={22} className={folder.textColor} />}
+            <div className="space-y-8">
+              {/* Deployment Country Folders */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+                {countriesList.map((country) => {
+                  const countryTemplates = displayedFolders.filter((f) =>
+                    country.templateIds.some((tid) => tid.toLowerCase() === f.id.toLowerCase())
+                  );
+                  const totalCountryCvs = countryTemplates.reduce((acc, f) => acc + f.cvs.length, 0);
+                  const previewCvs = countryTemplates.flatMap((f) => f.cvs).slice(0, 4);
+
+                  return (
+                    <div
+                      key={country.id}
+                      onClick={() => {
+                        setFolderMenuId(null);
+                        setSelectedCountryId(country.id);
+                      }}
+                      className="bg-surface border border-border/50 rounded-[1.5rem] p-5 cursor-pointer shadow-[0_4px_20px_rgb(0,0,0,0.03)] hover:shadow-[0_8px_30px_rgb(0,0,0,0.08)] transition-all group relative overflow-hidden"
+                    >
+                      <div className="absolute top-0 inset-x-0 h-1 rounded-t-2xl bg-primary" />
+                      <div className="flex items-start justify-between mb-4 pt-1">
+                        <div className="p-2.5 rounded-xl bg-primary-50 text-primary">
+                          <Globe size={22} />
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-surface-hover border border-border text-text-secondary">
+                            {totalCountryCvs}
+                          </span>
+                          {isSuperAdmin && countriesList.length > 1 && (
+                            <button
+                              type="button"
+                              disabled={deletingCountryId === country.id}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteCountry(country);
+                              }}
+                              className="p-1.5 rounded-lg text-text-tertiary hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                              title={`Delete ${country.name}`}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <p className="font-bold text-text-primary text-base mb-0.5">{country.name}</p>
+                      <p className="text-xs text-text-tertiary mb-3">
+                        {countryTemplates.length} CV {countryTemplates.length === 1 ? 'Agency' : 'Agencies'}
+                      </p>
+
+                      {countryTemplates.length > 0 ? (
+                        <div className="flex flex-wrap gap-1 mb-4">
+                          {countryTemplates.slice(0, 4).map((t) => (
+                            <span
+                              key={t.id}
+                              className="px-2 py-0.5 rounded-md bg-gray-100 text-text-secondary text-[10px] font-semibold"
+                            >
+                              {t.name}
+                            </span>
+                          ))}
+                          {countryTemplates.length > 4 && (
+                            <span className="px-2 py-0.5 rounded-md bg-primary/10 text-primary text-[10px] font-semibold">
+                              +{countryTemplates.length - 4} more
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] italic text-text-tertiary mb-4">Empty folder</p>
+                      )}
+
+                      <div className="flex items-center justify-between">
+                        <div className="flex -space-x-2 min-h-[28px]">
+                          {previewCvs.map((cv) => (
+                            <div key={cv.id} className="w-7 h-7 rounded-full ring-2 ring-surface overflow-hidden bg-gray-100 flex items-center justify-center text-xs font-semibold text-gray-500">
+                              {(cv.facePhotoUrl || cv.candidate.facePhotoUrl || cv.candidate.passportImageUrl)
+                                ? <img src={getFileUrl(cv.facePhotoUrl || cv.candidate.facePhotoUrl || cv.candidate.passportImageUrl)} alt="" className="w-full h-full object-cover" crossOrigin="anonymous" />
+                                : cv.candidate.passportData?.givenNames?.charAt(0) || ''}
+                            </div>
+                          ))}
+                          {totalCountryCvs > 4 && (
+                            <div className="w-7 h-7 rounded-full ring-2 ring-surface bg-gray-200 flex items-center justify-center text-[10px] font-bold text-gray-600">
+                              +{totalCountryCvs - 4}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1 text-primary text-xs font-medium opacity-0 group-hover:opacity-100 transition-opacity">
+                          Open <ChevronRight size={12} />
+                        </div>
+                      </div>
                     </div>
-                    <span className="text-xs font-bold px-2 py-1 rounded-full bg-surface-hover border border-border text-text-secondary">
-                      {folder.cvs.length}
+                  );
+                })}
+              </div>
+
+              {/* Any CV templates outside all country folders */}
+              {unassignedFolders.length > 0 && (
+                <div className="space-y-3 pt-2 border-t border-border/50">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold uppercase tracking-wider text-text-tertiary">
+                      Unassigned CV Agencies
+                    </h2>
+                    <span className="text-xs text-text-tertiary">
+                      Use the three-dot menu to move these into a country folder
                     </span>
                   </div>
-                  <p className="font-bold text-text-primary mb-0.5">{folder.name}</p>
-                  <p className="text-xs text-text-tertiary mb-4">{folder.category} layout</p>
-                  <div className="flex -space-x-2">
-                    {folder.cvs.slice(0, 4).map(cv => (
-                      <div key={cv.id} className="w-7 h-7 rounded-full ring-2 ring-surface overflow-hidden bg-gray-100 flex items-center justify-center text-xs font-semibold text-gray-500">
-                        {(cv.facePhotoUrl || cv.candidate.facePhotoUrl || cv.candidate.passportImageUrl)
-                          ? <img src={getFileUrl(cv.facePhotoUrl || cv.candidate.facePhotoUrl || cv.candidate.passportImageUrl)} alt="" className="w-full h-full object-cover" crossOrigin="anonymous" />
-                          : cv.candidate.passportData?.givenNames?.charAt(0) || ''}
-                      </div>
-                    ))}
-                    {folder.cvs.length > 4 && (
-                      <div className="w-7 h-7 rounded-full ring-2 ring-surface bg-gray-200 flex items-center justify-center text-[10px] font-bold text-gray-600">
-                        +{folder.cvs.length - 4}
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1 text-primary text-xs font-medium mt-4 opacity-0 group-hover:opacity-100 transition-opacity">
-                    Open <ChevronRight size={12} />
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5">
+                    {unassignedFolders.map(renderTemplateFolderCard)}
                   </div>
                 </div>
-              ))}
+              )}
             </div>
           )}
         </div>
+
+        {/* Create Country Modal */}
+        {createCountryOpen && (
+          <div
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[75] flex items-center justify-center p-4 animate-fade-in"
+            onClick={() => !isCreatingCountry && setCreateCountryOpen(false)}
+          >
+            <div
+              className="bg-white border border-border rounded-[2rem] w-full max-w-md shadow-2xl p-7 relative animate-scale-in"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => !isCreatingCountry && setCreateCountryOpen(false)}
+                className="absolute right-6 top-6 text-text-tertiary hover:text-text-primary hover:bg-gray-100 p-2 rounded-xl transition-all cursor-pointer"
+              >
+                <X size={20} />
+              </button>
+
+              <div className="flex items-start gap-4 mb-5">
+                <div className="w-12 h-12 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
+                  <Globe size={22} />
+                </div>
+                <div className="pr-8">
+                  <h3 className="text-lg font-bold text-text-primary">Create a Country</h3>
+                  <p className="text-xs text-text-secondary mt-1">
+                    Add a deployment country folder so you can organize CV agencies inside it.
+                  </p>
+                </div>
+              </div>
+
+              <form onSubmit={handleCreateCountry} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-text-secondary mb-1.5">
+                    Deployment Country Name <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    autoFocus
+                    value={newCountryName}
+                    onChange={(e) => setNewCountryName(e.target.value)}
+                    placeholder="e.g. Qatar, Oman, Bahrain, Jordan..."
+                    className="w-full px-4 py-3 rounded-xl border border-border text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                  />
+                </div>
+                <div className="flex gap-3 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isCreatingCountry}
+                    onClick={() => setCreateCountryOpen(false)}
+                    className="flex-1 h-11 rounded-xl"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={isCreatingCountry || !newCountryName.trim()}
+                    className="flex-1 h-11 rounded-xl"
+                  >
+                    {isCreatingCountry ? 'Creating...' : 'Create Folder'}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Move CV Agency to Country Modal */}
+        {moveCountryTarget && (
+          <div
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[75] flex items-center justify-center p-4 animate-fade-in"
+            onClick={() => !movingCountryTemplateId && setMoveCountryTarget(null)}
+          >
+            <div
+              className="bg-white border border-border rounded-[2rem] w-full max-w-md shadow-2xl p-7 relative animate-scale-in"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => !movingCountryTemplateId && setMoveCountryTarget(null)}
+                className="absolute right-6 top-6 text-text-tertiary hover:text-text-primary hover:bg-gray-100 p-2 rounded-xl transition-all cursor-pointer"
+              >
+                <X size={20} />
+              </button>
+
+              <div className="flex items-start gap-4 mb-5">
+                <div className="w-12 h-12 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
+                  <FolderInput size={22} />
+                </div>
+                <div className="pr-8">
+                  <h3 className="text-lg font-bold text-text-primary">Move to Country</h3>
+                  <p className="text-xs text-text-secondary mt-1">
+                    Select which country folder should contain{' '}
+                    <span className="font-bold text-text-primary">{moveCountryTarget.name}</span>.
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2 max-h-72 overflow-y-auto mb-5">
+                {countriesList.map((country) => {
+                  const currentCountryId = templateCountryMap[moveCountryTarget.id.toLowerCase()]?.countryId;
+                  const isCurrent = currentCountryId === country.id;
+                  const isMovingThis = movingCountryTemplateId === moveCountryTarget.id;
+
+                  return (
+                    <button
+                      key={country.id}
+                      type="button"
+                      disabled={isCurrent || Boolean(isMovingThis)}
+                      onClick={() => handleMoveTemplateToCountry(moveCountryTarget.id, country.id)}
+                      className={cn(
+                        'w-full flex items-center justify-between px-4 py-3 rounded-xl border text-left transition-all',
+                        isCurrent
+                          ? 'border-emerald-200 bg-emerald-50/60 text-emerald-800 cursor-not-allowed'
+                          : 'border-border bg-white hover:border-primary hover:bg-primary/5 text-text-primary cursor-pointer'
+                      )}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <Globe size={16} className={isCurrent ? 'text-emerald-600 shrink-0' : 'text-primary shrink-0'} />
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold truncate">{country.name}</p>
+                          <p className="text-[11px] text-text-tertiary">
+                            {country.templateIds.length} CV {country.templateIds.length === 1 ? 'Agency' : 'Agencies'}
+                          </p>
+                        </div>
+                      </div>
+                      {isCurrent ? (
+                        <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 shrink-0">
+                          Current
+                        </span>
+                      ) : (
+                        <ChevronRight size={16} className="text-text-tertiary shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={Boolean(movingCountryTemplateId)}
+                  onClick={() => setMoveCountryTarget(null)}
+                  className="w-full h-11 rounded-xl"
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Bulk Action Bar removed from top level page view to let the inside-folder one take care of it */}
 
@@ -1828,7 +2290,37 @@ const normalizeLanguageName = (lang: string): string => {
             </button>
             <div>
               <div className="flex items-center gap-1.5 text-xs text-text-tertiary mb-0.5">
-                <span className="hover:text-primary cursor-pointer" onClick={() => { setSelectedFolder(null); setReligionFilter(''); setExperienceFilter(''); setSelectedLanguages([]); setFlagFilter('all'); }}>Folders</span>
+                <span
+                  className="hover:text-primary cursor-pointer"
+                  onClick={() => {
+                    setSelectedCountryId(null);
+                    setSelectedFolder(null);
+                    setReligionFilter('');
+                    setExperienceFilter('');
+                    setSelectedLanguages([]);
+                    setFlagFilter('all');
+                  }}
+                >
+                  Countries
+                </span>
+                {templateCountryMap[activeTemplate.id.toLowerCase()] && (
+                  <>
+                    <ChevronRight size={12} />
+                    <span
+                      className="hover:text-primary cursor-pointer"
+                      onClick={() => {
+                        setSelectedCountryId(templateCountryMap[activeTemplate.id.toLowerCase()].countryId);
+                        setSelectedFolder(null);
+                        setReligionFilter('');
+                        setExperienceFilter('');
+                        setSelectedLanguages([]);
+                        setFlagFilter('all');
+                      }}
+                    >
+                      {templateCountryMap[activeTemplate.id.toLowerCase()].countryName}
+                    </span>
+                  </>
+                )}
                 <ChevronRight size={12} />
                 <span className="text-text-primary font-medium">{activeTemplate.name}</span>
               </div>
