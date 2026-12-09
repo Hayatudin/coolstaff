@@ -1,8 +1,7 @@
 import React from 'react';
-import { getFileUrl } from '@/lib/utils';
 import { Candidate } from '@/types';
 import CVVideoFooter from '../CVVideoFooter';
-import { resolveCandidateNationality, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
+import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
 
 interface CVTemplateProps {
   candidate: Candidate;
@@ -18,8 +17,7 @@ export function KA7Layout({ candidate, facePhoto, fullBodyPhoto, headerImage }: 
   const resolvedExps = resolveCandidateWorkExperience(candidate);
   const resolvedNationality = resolveCandidateNationality(candidate);
 
-  const resolvedFace = facePhoto || candidate.facePhotoUrl || candidate.passportImageUrl || null;
-  const resolvedFullBody = fullBodyPhoto || candidate.fullBodyPhotoUrl || resolvedFace;
+  const { face: resolvedFace, fullBody: resolvedFullBody } = resolveCandidatePhotos(candidate, facePhoto, fullBodyPhoto);
 
   const calculateAge = (dob: string | undefined) => {
     if (!dob) return '';
@@ -320,9 +318,9 @@ export function KA7Layout({ candidate, facePhoto, fullBodyPhoto, headerImage }: 
               </table>
 
               {/* Full Body Photo container fills the rest */}
-              <div className="flex-1 w-full border-l-0 border-r-0 border-b-0 p-1 flex items-center justify-center bg-white min-h-0 relative">
+              <div className="flex-1 w-full border-l-0 border-r-0 border-b-0 p-0 flex items-center justify-center bg-white min-h-0 relative overflow-hidden">
                 {resolvedFullBody ? (
-                  <img src={resolvedFullBody} className="absolute inset-1 w-[calc(100%-8px)] h-[calc(100%-8px)] object-contain object-top" alt="Full Body" />
+                  <img src={resolvedFullBody} className="absolute inset-0 w-full h-full object-cover object-center" alt="Full Body" />
                 ) : (
                   <div className="text-xs text-[#9ca3af] font-sans">Full Body Photo</div>
                 )}

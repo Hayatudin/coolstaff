@@ -1,8 +1,7 @@
 import React from 'react';
-import { getFileUrl } from '@/lib/utils';
 import { Candidate } from '@/types';
 import CVVideoFooter from '../CVVideoFooter';
-import { resolveCandidateNationality, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
+import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
 
 interface CVTemplateProps {
   candidate: Candidate;
@@ -22,8 +21,7 @@ function ALMLayoutWithHeader({ candidate, facePhoto, fullBodyPhoto, headerImage 
   const resolvedExps = resolveCandidateWorkExperience(candidate);
   const resolvedNationality = resolveCandidateNationality(candidate);
 
-  const resolvedFace = facePhoto || candidate.facePhotoUrl || candidate.passportImageUrl || null;
-  const resolvedFullBody = fullBodyPhoto || candidate.fullBodyPhotoUrl || resolvedFace;
+  const { face: resolvedFace, fullBody: resolvedFullBody } = resolveCandidatePhotos(candidate, facePhoto, fullBodyPhoto);
 
   const calculateAge = (dob: string | undefined) => {
     if (!dob) return '';
@@ -134,7 +132,7 @@ function ALMLayoutWithHeader({ candidate, facePhoto, fullBodyPhoto, headerImage 
           <div className="w-[270px] shrink-0 flex flex-col">
             <div className="border-[1.5px] border-black p-0 bg-white flex-1 relative min-h-0 overflow-hidden">
               {resolvedFullBody ? (
-                <img src={resolvedFullBody} className="w-full h-full object-cover" alt="Full Body" />
+                <img src={resolvedFullBody} className="w-full h-full object-cover object-center" alt="Full Body" />
               ) : (
                 <div className="w-full h-full bg-[#f3f4f6] flex items-center justify-center text-xs text-[#9ca3af] text-center font-bold">Full Body Photo</div>
               )}

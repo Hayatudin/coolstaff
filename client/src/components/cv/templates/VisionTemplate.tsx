@@ -1,9 +1,8 @@
 import React from 'react';
 import { Candidate } from '@/types';
 import CVVideoFooter from '../CVVideoFooter';
-import { getFileUrl } from '@/lib/utils';
 import QRCode from '../QRCode';
-import { resolveCandidateNationality, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
+import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
 
 interface CVTemplateProps {
   candidate: Candidate;
@@ -15,7 +14,7 @@ export default function VisionTemplate({ candidate, facePhoto, fullBodyPhoto }: 
   const resolvedExps = resolveCandidateWorkExperience(candidate);
   const resolvedNationality = resolveCandidateNationality(candidate);
 
-  const resolvedFullBody = fullBodyPhoto || candidate.fullBodyPhotoUrl || facePhoto || candidate.facePhotoUrl || candidate.passportImageUrl || null;
+  const { fullBody: resolvedFullBody } = resolveCandidatePhotos(candidate, facePhoto, fullBodyPhoto);
 
   // Helper for Age calculation
   const calculateAge = (dob: string | undefined) => {
@@ -98,9 +97,9 @@ export default function VisionTemplate({ candidate, facePhoto, fullBodyPhoto }: 
                   <td rowSpan={22} className="border-r border-[#0a5c4e] p-2 bg-slate-50 w-[270px] align-top text-center">
                     <div className="flex flex-col gap-2 items-center">
                       {/* Full Body Photo */}
-                      <div className={`border-2 ${borderTeal} w-[235px] h-[520px] p-0.5 bg-white relative flex items-center justify-center overflow-hidden`}>
+                      <div className={`border-2 ${borderTeal} w-[235px] h-[520px] p-0 bg-white relative flex items-center justify-center overflow-hidden`}>
                         {resolvedFullBody ? (
-                          <img src={resolvedFullBody} className="w-full h-full object-contain" alt="Candidate Full Body" />
+                          <img src={resolvedFullBody} className="w-full h-full object-cover object-center" alt="Candidate Full Body" />
                         ) : (
                           <div className="text-gray-400 text-xs text-center font-bold">Full Body Photo</div>
                         )}

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Candidate } from '@/types';
-import { resolveCandidateNationality, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
+import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
 
 interface CVTemplateProps {
   candidate: Candidate;
@@ -12,7 +12,7 @@ export default function AlShablanTemplate({ candidate, facePhoto, fullBodyPhoto 
   const resolvedExps = resolveCandidateWorkExperience(candidate);
   const resolvedNationality = resolveCandidateNationality(candidate);
 
-  const resolvedFullBody = fullBodyPhoto || candidate.fullBodyPhotoUrl || facePhoto || candidate.facePhotoUrl || candidate.passportImageUrl || null;
+  const { fullBody: resolvedFullBody } = resolveCandidatePhotos(candidate, facePhoto, fullBodyPhoto);
 
   // Helper functions
   const calculateAge = (dob: string | undefined) => {
@@ -241,12 +241,12 @@ export default function AlShablanTemplate({ candidate, facePhoto, fullBodyPhoto 
         {/* SECTION 4: PHOTO & STACKED DETAILS */}
         <div className="w-full border-x-2 border-b-2 border-black flex">
           {/* Left: Full Body Photo */}
-          <div className="w-[36.8%] shrink-0 border-r-2 border-black p-1 flex items-center justify-center bg-white overflow-hidden">
+          <div className="w-[36.8%] shrink-0 border-r-2 border-black p-0 flex items-center justify-center bg-white overflow-hidden relative min-h-[475px]">
             {resolvedFullBody ? (
               <img
                 src={resolvedFullBody}
                 alt={fullName}
-                className="w-full h-[475px] object-contain object-center block"
+                className="absolute inset-0 w-full h-full object-cover object-center block"
               />
             ) : (
               <div className="w-full h-[475px] bg-gray-50 flex items-center justify-center text-gray-400 text-sm font-bold uppercase">

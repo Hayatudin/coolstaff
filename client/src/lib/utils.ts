@@ -184,24 +184,74 @@ export async function fetchWithApiFallback(
   }
 }
 
-export function getDownloadUrl(path: string | null | undefined) {
-  if (!path) return '';
-  if (path.startsWith('http') || path.startsWith('data:')) return path;
+const INTERNAL_ASSET_HOSTS = new Set([
+  'localhost',
+  '127.0.0.1',
+  'coolstaffagency.com',
+  'www.coolstaffagency.com',
+  'api.coolstaffagency.com',
+]);
 
-  const baseUrl = getApiBaseUrl();
-  const cleanPath = path.startsWith('/') ? path.substring(1) : path;
-  return `${baseUrl}/api/files/${cleanPath}`;
+function resolveBackendAssetUrl(
+  path: string | null | undefined,
+  routePrefix: 'api/assets' | 'api/files'
+): string {
+  if (!path) return '';
+  const trimmed = String(path).trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return trimmed;
+
+  const baseUrl = getDirectApiBaseUrl();
+  let directHost = '';
+  try {
+    directHost = new URL(baseUrl).hostname.toLowerCase();
+  } catch {}
+
+  // Normalize stored or proxied asset URLs onto the direct backend host
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      const host = parsed.hostname.toLowerCase();
+      const isInternalHost = INTERNAL_ASSET_HOSTS.has(host) || (directHost !== '' && host === directHost);
+      const hasAssetPrefix =
+        parsed.pathname.startsWith('/api/assets/') ||
+        parsed.pathname.startsWith('/api/files/') ||
+        parsed.pathname.startsWith('/uploads/');
+
+      if (!isInternalHost && !hasAssetPrefix) {
+        return trimmed;
+      }
+
+      let subPath = parsed.pathname;
+      if (subPath.startsWith('/api/assets/')) {
+        subPath = subPath.slice('/api/assets/'.length);
+      } else if (subPath.startsWith('/api/files/')) {
+        subPath = subPath.slice('/api/files/'.length);
+      } else {
+        subPath = subPath.replace(/^\/+/, '');
+      }
+      return `${baseUrl}/${routePrefix}/${subPath}${parsed.search}`;
+    } catch {
+      return trimmed;
+    }
+  }
+
+  let cleanPath = trimmed.replace(/^\/+/, '');
+  if (cleanPath.startsWith('api/assets/')) {
+    cleanPath = cleanPath.slice('api/assets/'.length);
+  } else if (cleanPath.startsWith('api/files/')) {
+    cleanPath = cleanPath.slice('api/files/'.length);
+  }
+
+  return `${baseUrl}/${routePrefix}/${cleanPath}`;
+}
+
+export function getDownloadUrl(path: string | null | undefined) {
+  return resolveBackendAssetUrl(path, 'api/files');
 }
 
 export function getFileUrl(path: string | null | undefined) {
-  if (!path) return '';
-  if (path.startsWith('http') || path.startsWith('data:')) return path;
-  
-  const baseUrl = getApiBaseUrl();
-  
-  // Ensure the path uses our new secure proxy route
-  const cleanPath = path.startsWith('/') ? path.substring(1) : path;
-  return `${baseUrl}/api/assets/${cleanPath}`;
+  return resolveBackendAssetUrl(path, 'api/assets');
 }
 
 export function generateId(): string {
@@ -250,19 +300,37 @@ export async function compressImage(dataUrl: string, maxWidth = 1200, quality = 
 export async function convertImageToBase64(url?: string): Promise<string | null> {
   if (!url) return null;
   if (url.startsWith('data:')) return url;
-  try {
-    const absoluteUrl = getFileUrl(url);
-    const res = await fetch(absoluteUrl);
-    if (!res.ok) throw new Error('Fetch failed');
+  const absoluteUrl = getFileUrl(url);
+  if (!absoluteUrl) return null;
+
+  const fetchAsDataUrl = async (target: string): Promise<string> => {
+    const res = await fetch(target, { mode: 'cors', credentials: 'omit' });
+    if (!res.ok) throw new Error(`Fetch failed (${res.status})`);
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (contentType.includes('text/html')) {
+      throw new Error('Unexpected HTML response for image asset');
+    }
     const blob = await res.blob();
-    return new Promise<string>((resolve) => {
+    if (!blob || blob.size === 0) throw new Error('Empty image blob');
+    return await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onloadend = () => resolve(reader.result as string);
+      reader.onerror = () => reject(new Error('FileReader failed'));
       reader.readAsDataURL(blob);
     });
+  };
+
+  try {
+    return await fetchAsDataUrl(absoluteUrl);
   } catch (e) {
+    try {
+      const parsed = new URL(absoluteUrl);
+      if (typeof window !== 'undefined' && parsed.origin !== window.location.origin && parsed.pathname.startsWith('/api/')) {
+        return await fetchAsDataUrl(`${window.location.origin}${parsed.pathname}${parsed.search}`);
+      }
+    } catch {}
     console.warn('Failed to convert image to B64:', url, e);
-    return getFileUrl(url); // Fallback to raw URL
+    return absoluteUrl; // Fallback to resolved asset URL
   }
 }
 

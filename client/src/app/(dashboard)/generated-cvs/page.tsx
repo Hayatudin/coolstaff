@@ -2257,7 +2257,8 @@ const normalizeLanguageName = (lang: string): string => {
                       alt={cv.candidate.passportData?.givenNames}
                       className="w-full h-full object-cover"
                       onError={(e) => {
-                        (e.target as HTMLImageElement).src = 'https://placehold.co/150x150/f472b6/ffffff?text=' + cv.candidate.passportData?.givenNames.charAt(0);
+                        const initial = cv.candidate?.passportData?.givenNames?.charAt(0) || '?';
+                        (e.target as HTMLImageElement).src = 'https://placehold.co/150x150/f472b6/ffffff?text=' + encodeURIComponent(initial);
                       }}
                     />
                   </div>
@@ -2266,7 +2267,7 @@ const normalizeLanguageName = (lang: string): string => {
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setPreviewFullImageUrl(getFileUrl(cv.fullBodyPhotoUrl || cv.facePhotoUrl || cv.candidate.facePhotoUrl || cv.candidate.passportImageUrl || ''));
+                        setPreviewFullImageUrl(getFileUrl(cv.fullBodyPhotoUrl || cv.candidate?.fullBodyPhotoUrl || cv.facePhotoUrl || cv.candidate?.facePhotoUrl || cv.candidate?.passportImageUrl || ''));
                       }}
                       className="flex items-center gap-1.5 bg-[#e2315a] hover:bg-[#c9244c] text-white text-[11px] font-black px-3.5 py-1.5 rounded-full transition-all active:scale-95 shadow-sm shadow-pink-200 cursor-pointer"
                     >

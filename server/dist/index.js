@@ -181,20 +181,43 @@ app.use(express_1.default.json({ limit: '80mb' }));
 app.use(express_1.default.urlencoded({ extended: true, limit: '80mb' }));
 const crypto_1 = require("./lib/crypto");
 // Static files
-app.use('/uploads', express_1.default.static(path_1.default.join(process.cwd(), 'public/uploads')));
+app.use('/uploads', express_1.default.static(path_1.default.join(process.cwd(), 'public/uploads'), {
+    setHeaders: (res) => {
+        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    },
+}));
 // UNBLOCKABLE ASSET PROXY (Fixes cPanel CORS issues)
 app.get('/api/assets/*', (req, res) => {
-    let assetPath = req.params[0] || '';
+    let assetPath = String(req.params[0] || '').split('?')[0];
+    try {
+        assetPath = decodeURIComponent(assetPath);
+    }
+    catch { }
     if (assetPath.startsWith('ENC-')) {
         assetPath = (0, crypto_1.decryptPath)(assetPath);
     }
-    const cleanAssetPath = assetPath.startsWith('/') ? assetPath.substring(1) : assetPath;
-    const fullPath = path_1.default.join(process.cwd(), 'public', cleanAssetPath);
-    if (fs_1.default.existsSync(fullPath)) {
-        res.setHeader('Access-Control-Allow-Origin', '*');
-        res.setHeader('Access-Control-Allow-Methods', 'GET');
+    let cleanAssetPath = assetPath.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (cleanAssetPath.startsWith('api/assets/')) {
+        cleanAssetPath = cleanAssetPath.slice('api/assets/'.length);
+    }
+    const publicRoot = path_1.default.resolve(process.cwd(), 'public');
+    const candidatePaths = [path_1.default.resolve(publicRoot, cleanAssetPath)];
+    if (!cleanAssetPath.startsWith('uploads/')) {
+        candidatePaths.push(path_1.default.resolve(publicRoot, 'uploads', cleanAssetPath));
+    }
+    const existingPath = candidatePaths.find((p) => p.startsWith(`${publicRoot}${path_1.default.sep}`) &&
+        fs_1.default.existsSync(p) &&
+        fs_1.default.statSync(p).isFile());
+    if (existingPath) {
+        const origin = req.headers.origin;
+        res.setHeader('Access-Control-Allow-Origin', origin || '*');
+        if (origin) {
+            res.setHeader('Vary', 'Origin');
+        }
+        res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
         res.setHeader('Cache-Control', 'public, max-age=31536000');
-        return res.sendFile(fullPath);
+        return res.sendFile(existingPath);
     }
     res.status(404).send('Asset not found');
 });

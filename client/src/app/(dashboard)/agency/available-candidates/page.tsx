@@ -1251,7 +1251,8 @@ export default function AvailableCandidatesPage() {
                       alt={c.givenNames}
                       className="w-full h-full object-cover"
                       onError={(e) => {
-                        (e.target as HTMLImageElement).src = 'https://placehold.co/150x150/f472b6/ffffff?text=' + c.givenNames.charAt(0);
+                        const initial = c.givenNames?.charAt(0) || '?';
+                        (e.target as HTMLImageElement).src = 'https://placehold.co/150x150/f472b6/ffffff?text=' + encodeURIComponent(initial);
                       }}
                     />
                   </div>

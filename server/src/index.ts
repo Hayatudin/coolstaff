@@ -167,24 +167,54 @@ app.use(express.urlencoded({ extended: true, limit: '80mb' }));
 import { decryptPath } from './lib/crypto';
 
 // Static files
-app.use('/uploads', express.static(path.join(process.cwd(), 'public/uploads')));
+app.use(
+  '/uploads',
+  express.static(path.join(process.cwd(), 'public/uploads'), {
+    setHeaders: (res) => {
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    },
+  })
+);
 
 // UNBLOCKABLE ASSET PROXY (Fixes cPanel CORS issues)
 app.get('/api/assets/*', (req: Request, res: Response) => {
-  let assetPath = (req.params as any)[0] || '';
-  
+  let assetPath = String((req.params as any)[0] || '').split('?')[0];
+  try {
+    assetPath = decodeURIComponent(assetPath);
+  } catch {}
+
   if (assetPath.startsWith('ENC-')) {
     assetPath = decryptPath(assetPath);
   }
-  
-  const cleanAssetPath = assetPath.startsWith('/') ? assetPath.substring(1) : assetPath;
-  const fullPath = path.join(process.cwd(), 'public', cleanAssetPath);
-  
-  if (fs.existsSync(fullPath)) {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET');
+
+  let cleanAssetPath = assetPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (cleanAssetPath.startsWith('api/assets/')) {
+    cleanAssetPath = cleanAssetPath.slice('api/assets/'.length);
+  }
+
+  const publicRoot = path.resolve(process.cwd(), 'public');
+  const candidatePaths = [path.resolve(publicRoot, cleanAssetPath)];
+  if (!cleanAssetPath.startsWith('uploads/')) {
+    candidatePaths.push(path.resolve(publicRoot, 'uploads', cleanAssetPath));
+  }
+
+  const existingPath = candidatePaths.find(
+    (p) =>
+      p.startsWith(`${publicRoot}${path.sep}`) &&
+      fs.existsSync(p) &&
+      fs.statSync(p).isFile()
+  );
+
+  if (existingPath) {
+    const origin = req.headers.origin;
+    res.setHeader('Access-Control-Allow-Origin', origin || '*');
+    if (origin) {
+      res.setHeader('Vary', 'Origin');
+    }
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('Cache-Control', 'public, max-age=31536000');
-    return res.sendFile(fullPath);
+    return res.sendFile(existingPath);
   }
   res.status(404).send('Asset not found');
 });

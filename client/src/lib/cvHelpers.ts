@@ -1,3 +1,5 @@
+import { getFileUrl } from './utils';
+
 export const COUNTRY_TO_DEMONYM_MAP: Record<string, string> = {
   'ETHIOPIA': 'ETHIOPIAN',
   'ETHIOPIAN': 'ETHIOPIAN',
@@ -246,4 +248,20 @@ export function resolveCandidateWorkExperience(candidate: any): NormalizedWorkEx
   }
 
   return list;
+}
+
+/**
+ * Resolves normalized face and full-body photo URLs for any CV template,
+ * falling back cleanly to candidate stored paths via getFileUrl.
+ */
+export function resolveCandidatePhotos(
+  candidate: any,
+  facePhoto?: string | null,
+  fullBodyPhoto?: string | null
+): { face: string | null; fullBody: string | null } {
+  const rawFace = facePhoto || candidate?.facePhotoUrl || candidate?.passportImageUrl || null;
+  const resolvedFace = rawFace ? getFileUrl(rawFace) || null : null;
+  const rawFullBody = fullBodyPhoto || candidate?.fullBodyPhotoUrl || rawFace;
+  const resolvedFullBody = rawFullBody ? getFileUrl(rawFullBody) || null : resolvedFace;
+  return { face: resolvedFace, fullBody: resolvedFullBody };
 }

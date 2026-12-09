@@ -87,7 +87,7 @@ export function TemplateProfessional({ candidate, facePhoto, fullBodyPhoto }: Te
           <div><p className="text-[8px] text-gray-500 uppercase">Location</p><p>{pi.city}, {pi.country}</p></div>
           <div><p className="text-[8px] text-gray-500 uppercase">Languages</p>{pi.languages.map(l=><p key={l} className="text-gray-300">{l}</p>)}</div>
         </div>
-        {fullBodyPhoto && <img src={fullBodyPhoto} alt="Full body" className="w-full h-32 object-cover rounded-lg mt-auto border border-gray-700" crossOrigin="anonymous" />}
+        {fullBodyPhoto && <img src={fullBodyPhoto} alt="Full body" className="w-full h-32 object-cover object-center rounded-lg mt-auto border border-gray-700" crossOrigin="anonymous" />}
       </div>
       <div className="flex-1 p-6 space-y-4">
         <h1 className="text-lg font-bold text-gray-900 border-b border-gray-200 pb-2">CURRICULUM VITAE</h1>
@@ -145,7 +145,7 @@ export function TemplateElegant({ candidate, facePhoto, fullBodyPhoto }: Templat
         <div className="text-center border-b-2 border-amber-500/30 pb-4 mb-5">
           <div className="flex justify-center gap-4 mb-3">
             {facePhoto && <img src={facePhoto} alt="Photo" className="w-20 h-24 object-cover rounded-lg border-2 border-amber-200" crossOrigin="anonymous" />}
-            {fullBodyPhoto && <img src={fullBodyPhoto} alt="Full body" className="w-20 h-24 object-cover rounded-lg border-2 border-amber-200" crossOrigin="anonymous" />}
+            {fullBodyPhoto && <img src={fullBodyPhoto} alt="Full body" className="w-20 h-24 object-cover object-center rounded-lg border-2 border-amber-200" crossOrigin="anonymous" />}
           </div>
           <h1 className="text-xl font-bold text-gray-900">{p.givenNames} {p.surname}</h1>
           <p className="text-amber-600 mt-1">{resolvedNationality} • {pi.educationLevel}</p>

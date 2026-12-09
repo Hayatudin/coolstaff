@@ -1,7 +1,7 @@
 import React from 'react';
 import { Candidate } from '@/types';
 import CVVideoFooter from '../CVVideoFooter';
-import { resolveCandidateNationality, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
+import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
 
 interface CVTemplateProps {
   candidate: Candidate;
@@ -13,8 +13,7 @@ export default function DarbaselTemplate({ candidate, facePhoto, fullBodyPhoto }
   const resolvedExps = resolveCandidateWorkExperience(candidate);
   const resolvedNationality = resolveCandidateNationality(candidate);
 
-  const resolvedFace = facePhoto || candidate.facePhotoUrl || candidate.passportImageUrl || null;
-  const resolvedFullBody = fullBodyPhoto || candidate.fullBodyPhotoUrl || resolvedFace;
+  const { face: resolvedFace, fullBody: resolvedFullBody } = resolveCandidatePhotos(candidate, facePhoto, fullBodyPhoto);
 
   const calculateAge = (dob: string | undefined) => {
     if (!dob) return '';
@@ -598,7 +597,7 @@ export default function DarbaselTemplate({ candidate, facePhoto, fullBodyPhoto }
                   }}
                 >
                   {resolvedFullBody ? (
-                    <img src={resolvedFullBody} className="w-full h-full object-cover" alt="Full Body" />
+                    <img src={resolvedFullBody} className="w-full h-full object-cover object-center" alt="Full Body" />
                   ) : (
                     <div className="w-full h-full bg-[#f3f4f6] flex items-center justify-center text-xs text-[#9ca3af] font-bold">
                       Full Body Photo

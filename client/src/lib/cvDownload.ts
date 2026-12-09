@@ -180,7 +180,15 @@ export async function fetchCandidateVideoAsset(candidate: any): Promise<VideoAss
         continue;
       }
 
-      const res = await fetch(targetUrl);
+      let res = await fetch(targetUrl, { mode: 'cors', credentials: 'omit' });
+      if (!res.ok && typeof window !== 'undefined') {
+        try {
+          const parsed = new URL(targetUrl);
+          if (parsed.origin !== window.location.origin && parsed.pathname.startsWith('/api/')) {
+            res = await fetch(`${window.location.origin}${parsed.pathname}${parsed.search}`, { credentials: 'include' });
+          }
+        } catch {}
+      }
       if (!res.ok) continue;
 
       const contentType = (res.headers.get('content-type') || '').toLowerCase();

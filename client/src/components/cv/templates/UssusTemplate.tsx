@@ -1,8 +1,7 @@
 import React from 'react';
 import { Candidate } from '@/types';
 import CVVideoFooter from '../CVVideoFooter';
-import { getFileUrl } from '@/lib/utils';
-import { resolveCandidateNationality, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
+import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
 
 interface CVTemplateProps {
   candidate: Candidate;
@@ -14,8 +13,7 @@ export default function UssusTemplate({ candidate, facePhoto, fullBodyPhoto }: C
   const resolvedExps = resolveCandidateWorkExperience(candidate);
   const resolvedNationality = resolveCandidateNationality(candidate);
 
-  const resolvedFace = facePhoto || candidate.facePhotoUrl || candidate.passportImageUrl || null;
-  const resolvedFullBody = fullBodyPhoto || candidate.fullBodyPhotoUrl || resolvedFace;
+  const { face: resolvedFace, fullBody: resolvedFullBody } = resolveCandidatePhotos(candidate, facePhoto, fullBodyPhoto);
 
   // Helper functions for data mapping
   const calculateAge = (dob: string | undefined) => {
@@ -125,7 +123,7 @@ export default function UssusTemplate({ candidate, facePhoto, fullBodyPhoto }: C
           {/* Bottom Left: Full Body Photo */}
           <div className="absolute bottom-[90px] left-[75px] w-[290px] h-[480px] bg-white flex items-center justify-center shadow-sm p-0 overflow-hidden">
             {resolvedFullBody ? (
-              <img src={resolvedFullBody} className="h-full w-auto mx-auto block max-w-none" alt="Full Body" />
+              <img src={resolvedFullBody} className="w-full h-full object-cover object-center block" alt="Full Body" />
             ) : (
               <div className="text-gray-400 text-sm">Full Body Photo</div>
             )}

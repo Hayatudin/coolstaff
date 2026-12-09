@@ -1,9 +1,8 @@
 import React from 'react';
-import { getFileUrl } from '@/lib/utils';
 import { Candidate } from '@/types';
 import MATemplate from './MATemplate';
 import CVVideoFooter from '../CVVideoFooter';
-import { resolveCandidateNationality, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
+import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
 
 // KU2 uses the exact same layout as ALM/MA, just with /KU2.png header
 // We import the shared ALMLayoutWithHeader from MATemplate pattern
@@ -23,8 +22,7 @@ function KU2Layout({ candidate, facePhoto, fullBodyPhoto }: CVTemplateProps) {
   const resolvedExps = resolveCandidateWorkExperience(candidate);
   const resolvedNationality = resolveCandidateNationality(candidate);
 
-  const resolvedFace = facePhoto || candidate.facePhotoUrl || candidate.passportImageUrl || null;
-  const resolvedFullBody = fullBodyPhoto || candidate.fullBodyPhotoUrl || resolvedFace;
+  const { face: resolvedFace, fullBody: resolvedFullBody } = resolveCandidatePhotos(candidate, facePhoto, fullBodyPhoto);
 
   const calculateAge = (dob: string | undefined) => {
     if (!dob) return '';
@@ -84,7 +82,7 @@ function KU2Layout({ candidate, facePhoto, fullBodyPhoto }: CVTemplateProps) {
           </div>
         </div>
         <div className="flex gap-2 items-stretch">
-          <div className="w-[270px] shrink-0 flex flex-col"><div className="border-[1.5px] border-black p-0 bg-white flex-1 relative min-h-0 overflow-hidden">{resolvedFullBody ? <img src={resolvedFullBody} className="w-full h-full object-cover" alt="Full Body" /> : <div className="w-full h-full bg-[#f3f4f6] flex items-center justify-center text-xs text-[#9ca3af] font-bold">Full Body Photo</div>}</div></div>
+          <div className="w-[270px] shrink-0 flex flex-col"><div className="border-[1.5px] border-black p-0 bg-white flex-1 relative min-h-0 overflow-hidden">{resolvedFullBody ? <img src={resolvedFullBody} className="w-full h-full object-cover object-center" alt="Full Body" /> : <div className="w-full h-full bg-[#f3f4f6] flex items-center justify-center text-xs text-[#9ca3af] font-bold">Full Body Photo</div>}</div></div>
           <div className="flex-1 flex flex-col gap-0">
             <table className="w-full border-collapse border-[1.5px] border-black text-[13.5px] leading-tight mb-[-1.5px]">
               <thead><tr className="bg-[#b0c4de]"><th colSpan={3} className="border-[1.5px] border-black text-center font-black py-1.5 text-[14px]">Details of Applicant <span dir="rtl" className="ml-2 font-black">بيانات مقدم الطلب</span></th></tr></thead>
