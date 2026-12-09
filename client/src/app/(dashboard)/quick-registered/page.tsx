@@ -4,6 +4,8 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { useQuickRegistrationsQuery, useBrokersQuery, useInvalidateQueries, useCvCountriesQuery } from '@/hooks/useQueryHooks';
+import { matchesCountryFilter } from '@/lib/cvCountries';
+import Select from '@/components/ui/Select';
 import { useSession } from '@/lib/auth-client';
 import { getFileUrl } from '@/lib/utils';
 import BrokerSelect from '@/components/ui/BrokerSelect';
@@ -71,6 +73,7 @@ export default function QuickRegisteredPage() {
   const [registrations, setRegistrations] = useState<QuickReg[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [countryFilter, setCountryFilter] = useState('');
   const { data: session } = useSession();
   const userRole = (session?.user as any)?.role ?? 'user';
   const isSuperAdmin = userRole === 'super_admin';
@@ -274,13 +277,14 @@ export default function QuickRegisteredPage() {
   }, [isRegLoading, isBrokersLoading]);
 
   const filtered = registrations.filter(r => {
-    if (!search) return true;
-    const q = search.toLowerCase();
-    return (
+    const q = search.toLowerCase().trim();
+    const matchesSearch = !q || (
       r.givenNames?.toLowerCase().includes(q) ||
       r.surname?.toLowerCase().includes(q) ||
       r.passportNumber?.toLowerCase().includes(q)
     );
+    const matchesCountry = matchesCountryFilter(r.deploymentCountry, countryFilter, deploymentCountries);
+    return matchesSearch && matchesCountry;
   });
 
   const sorted = [...filtered].sort((a, b) => {
@@ -297,7 +301,7 @@ export default function QuickRegisteredPage() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search]);
+  }, [search, countryFilter]);
 
   // Handle Musaned PDF upload for verification
   const handleMusanedUpload = async (file: File) => {
@@ -616,16 +620,38 @@ export default function QuickRegisteredPage() {
         </div>
       </div>
 
-      {/* Search */}
-      <div className="relative max-w-md">
-        <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-text-tertiary" />
-        <input
-          type="text"
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          placeholder="Search by name or passport..."
-          className="w-full pl-11 pr-4 py-2.5 text-sm rounded-xl border border-border bg-white text-text-primary placeholder:text-text-tertiary/50 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50"
-        />
+      {/* Search & Country Filter */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+        <div className="relative flex-1 max-w-md">
+          <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-text-tertiary" />
+          <input
+            type="text"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search by name or passport..."
+            className="w-full pl-11 pr-4 py-2.5 text-sm rounded-xl border border-border bg-white text-text-primary placeholder:text-text-tertiary/50 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50"
+          />
+        </div>
+        <div className="w-full sm:w-52">
+          <Select
+            placeholder="All Countries"
+            value={countryFilter}
+            onChange={setCountryFilter}
+            options={[
+              { value: '', label: 'All Countries' },
+              ...deploymentCountries.map(c => ({ value: c.name, label: c.name }))
+            ]}
+          />
+        </div>
+        {(search || countryFilter) && (
+          <button
+            type="button"
+            onClick={() => { setSearch(''); setCountryFilter(''); }}
+            className="text-xs font-bold text-red-500 hover:text-red-700 px-3 py-2.5 rounded-xl hover:bg-red-50 transition-colors border border-red-200 cursor-pointer shrink-0"
+          >
+            Clear Filters
+          </button>
+        )}
       </div>
 
       {/* Table */}

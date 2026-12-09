@@ -77,3 +77,20 @@ export function filterTemplatesForCountry<T extends { id: string }>(
     templates: templates.filter((t) => allowed.has(t.id.toLowerCase())),
   };
 }
+
+export function matchesCountryFilter(
+  candidateCountryValue: string | null | undefined,
+  selectedCountryValue: string,
+  countries: DeploymentCountryItem[]
+): boolean {
+  if (!selectedCountryValue || !selectedCountryValue.trim()) return true;
+  if (!candidateCountryValue || !candidateCountryValue.trim()) return false;
+
+  const selectedMatched = findCountryMatch(countries, selectedCountryValue);
+  const candidateMatched = findCountryMatch(countries, candidateCountryValue);
+  if (selectedMatched && candidateMatched) {
+    return selectedMatched.id === candidateMatched.id;
+  }
+
+  return candidateCountryValue.trim().toLowerCase() === selectedCountryValue.trim().toLowerCase();
+}

@@ -17,7 +17,7 @@ import { Candidate } from '@/types';
 
 import { useCandidates, clearCandidatesCache } from '@/hooks/useCandidates';
 import { useCvCountriesQuery } from '@/hooks/useQueryHooks';
-import { filterTemplatesForCountry } from '@/lib/cvCountries';
+import { filterTemplatesForCountry, matchesCountryFilter } from '@/lib/cvCountries';
 import { cn, getFileUrl, convertImageToBase64 } from '@/lib/utils';
 import { buildCvFileName, dataUrlToBlob, downloadBlob, downloadCvWithVideo, fetchCandidateVideoAsset } from '@/lib/cvDownload';
 import { authClient } from '@/lib/auth-client';
@@ -72,7 +72,10 @@ export default function FitCandidatesPage() {
   const { data: session } = authClient.useSession();
   const isSuperAdmin = (session?.user as any)?.role === 'super_admin';
   const { candidates: allCandidates, isLoading, mutate } = useCandidates();
+  const { data: cvCountriesData } = useCvCountriesQuery();
+  const deploymentCountries = useMemo(() => cvCountriesData?.countries || [], [cvCountriesData]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [countryFilter, setCountryFilter] = useState('');
   const [religionFilter, setReligionFilter] = useState('');
   const [experienceFilter, setExperienceFilter] = useState('');
   const [selectedLanguages, setSelectedLanguages] = useState<string[]>([]);
@@ -387,15 +390,22 @@ const normalizeLanguageName = (lang: string): string => {
         ? c.visaSelected === true
         : c.visaSelected !== true;
 
-      return matchesSearch && matchesReligion && matchesExperience && matchesLanguage && matchesFlagged && matchesAgency && matchesVisa;
+      // 8. Country Filter
+      const matchesCountry = matchesCountryFilter(
+        c.deploymentCountry || c.personalInfo?.deploymentCountry,
+        countryFilter,
+        deploymentCountries
+      );
+
+      return matchesSearch && matchesReligion && matchesExperience && matchesLanguage && matchesFlagged && matchesAgency && matchesVisa && matchesCountry;
     });
-  }, [fitCandidates, searchQuery, religionFilter, experienceFilter, selectedLanguages, flaggedFilter, agencyFilter, visaFilter]);
+  }, [fitCandidates, searchQuery, religionFilter, experienceFilter, selectedLanguages, flaggedFilter, agencyFilter, visaFilter, countryFilter, deploymentCountries]);
 
   // Reset to page 1 on filter changes
   useEffect(() => {
     setCurrentPage(1);
     setSelectedIds([]);
-  }, [searchQuery, religionFilter, experienceFilter, selectedLanguages, flaggedFilter, agencyFilter, visaFilter]);
+  }, [searchQuery, religionFilter, experienceFilter, selectedLanguages, flaggedFilter, agencyFilter, visaFilter, countryFilter]);
 
   const deleteCandidate = async (id: string) => {
     setOpenMenuId(null);
@@ -1096,11 +1106,22 @@ const normalizeLanguageName = (lang: string): string => {
                 ]}
               />
             </div>
+            <div className="w-full sm:w-44">
+              <Select
+                placeholder="All Countries"
+                value={countryFilter}
+                onChange={setCountryFilter}
+                options={[
+                  { value: '', label: 'All Countries' },
+                  ...deploymentCountries.map(c => ({ value: c.name, label: c.name }))
+                ]}
+              />
+            </div>
           </div>
 
-          {(searchQuery || religionFilter || experienceFilter || selectedLanguages.length > 0 || flaggedFilter !== 'unflagged' || agencyFilter !== 'all') && (
+          {(searchQuery || religionFilter || countryFilter || experienceFilter || selectedLanguages.length > 0 || flaggedFilter !== 'unflagged' || agencyFilter !== 'all') && (
             <button
-              onClick={() => { setSearchQuery(''); setReligionFilter(''); setExperienceFilter(''); setSelectedLanguages([]); setFlaggedFilter('unflagged'); setAgencyFilter('all'); }}
+              onClick={() => { setSearchQuery(''); setReligionFilter(''); setCountryFilter(''); setExperienceFilter(''); setSelectedLanguages([]); setFlaggedFilter('unflagged'); setAgencyFilter('all'); }}
               className="w-full sm:w-auto px-4 py-2.5 rounded-xl text-[10px] font-black text-red-500 uppercase tracking-widest hover:bg-red-50 transition-colors flex items-center justify-center gap-2 border border-red-200 cursor-pointer"
             >
               <Trash2 size={12} /> Clear All Filters

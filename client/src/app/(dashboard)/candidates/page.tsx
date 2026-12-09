@@ -17,7 +17,8 @@ import { authClient } from '@/lib/auth-client';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { useCandidates } from '@/hooks/useCandidates';
-import { invalidateCandidateStateQueries } from '@/hooks/useQueryHooks';
+import { invalidateCandidateStateQueries, useCvCountriesQuery } from '@/hooks/useQueryHooks';
+import { matchesCountryFilter } from '@/lib/cvCountries';
 
 const TEMPLATES = [
   { id: 'ussus', name: 'USSUS' },
@@ -40,7 +41,10 @@ export default function CandidatesPage() {
   const { data: session } = authClient.useSession();
   const isSuperAdmin = (session?.user as any)?.role === 'super_admin';
   const { candidates, isLoading, error, mutate: setCandidates } = useCandidates();
+  const { data: cvCountriesData } = useCvCountriesQuery();
+  const deploymentCountries = cvCountriesData?.countries || [];
   const [searchQuery, setSearchQuery] = useState('');
+  const [countryFilter, setCountryFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [sortOrder, setSortOrder] = useState('new_to_old');
   const [customDate, setCustomDate] = useState('');
@@ -467,6 +471,11 @@ const normalizeLanguageName = (lang: string): string => {
       }
       const matchesAgency = agencyFilter === 'all' ? true : (c.agency?.toLowerCase() === agencyFilter.toLowerCase());
       const matchesCalling = callingFilter ? c.broker?.name === 'Calling' : true;
+      const matchesCountry = matchesCountryFilter(
+        c.deploymentCountry || c.personalInfo?.deploymentCountry,
+        countryFilter,
+        deploymentCountries
+      );
       const matchesRegistrationTab = true;
 
       let matchesMissingFile = true;
@@ -523,17 +532,17 @@ const normalizeLanguageName = (lang: string): string => {
         matchesLanguage = normSelected.some((sl) => candidateLangs.includes(sl));
       }
 
-      return matchesSearch && matchesStatus && matchesDate && matchesJob && matchesGender && matchesReligion && matchesMissingFile && matchesAgency && matchesCalling && matchesRegistrationTab && matchesExperience && matchesLanguage;
+      return matchesSearch && matchesStatus && matchesDate && matchesJob && matchesGender && matchesReligion && matchesMissingFile && matchesAgency && matchesCalling && matchesCountry && matchesRegistrationTab && matchesExperience && matchesLanguage;
     });
     result.sort((a, b) => {
       const dA = new Date(a.registeredAt).getTime(), dB = new Date(b.registeredAt).getTime();
       return sortOrder === 'new_to_old' ? dB - dA : dA - dB;
     });
     return result;
-  }, [candidates, searchQuery, statusFilter, sortOrder, customDate, jobFilter, genderFilter, religionFilter, missingFileFilter, agencyFilter, callingFilter, regTabFilter, REGISTRATION_CUTOFF, experienceFilter, selectedLanguages]);
+  }, [candidates, searchQuery, statusFilter, sortOrder, customDate, jobFilter, genderFilter, religionFilter, missingFileFilter, agencyFilter, callingFilter, countryFilter, deploymentCountries, regTabFilter, REGISTRATION_CUTOFF, experienceFilter, selectedLanguages]);
 
   // Reset to page 1 whenever filters change
-  React.useEffect(() => { setCurrentPage(1); }, [searchQuery, statusFilter, sortOrder, customDate, jobFilter, genderFilter, religionFilter, missingFileFilter, agencyFilter, callingFilter, regTabFilter]);
+  React.useEffect(() => { setCurrentPage(1); }, [searchQuery, statusFilter, sortOrder, customDate, jobFilter, genderFilter, religionFilter, missingFileFilter, agencyFilter, callingFilter, countryFilter, regTabFilter, experienceFilter, selectedLanguages]);
 
   const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE);
   const paginatedCandidates = filtered.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE);
@@ -674,6 +683,17 @@ const normalizeLanguageName = (lang: string): string => {
           <div className="w-full md:w-36">
             <Select placeholder="All Religions" value={religionFilter} onChange={setReligionFilter} options={[{ value: '', label: 'All Religions' }, { value: 'muslim', label: 'Muslim' }, { value: 'non_muslim', label: 'Non-Muslim' }]} />
           </div>
+          <div className="w-full md:w-44">
+            <Select
+              placeholder="All Countries"
+              value={countryFilter}
+              onChange={setCountryFilter}
+              options={[
+                { value: '', label: 'All Countries' },
+                ...deploymentCountries.map(c => ({ value: c.name, label: c.name }))
+              ]}
+            />
+          </div>
           <div className="w-full md:w-40">
             <Select
               placeholder="All Experience"
@@ -710,8 +730,8 @@ const normalizeLanguageName = (lang: string): string => {
               ]} 
             />
           </div>
-          {(jobFilter || genderFilter || religionFilter || experienceFilter || selectedLanguages.length > 0 || statusFilter || customDate || searchQuery || missingFileFilter || agencyFilter !== 'all' || callingFilter) && (
-            <button onClick={() => { setJobFilter(''); setGenderFilter(''); setReligionFilter(''); setExperienceFilter(''); setSelectedLanguages([]); setStatusFilter(''); setCustomDate(''); setSearchQuery(''); setMissingFileFilter(''); setAgencyFilter('all'); setCallingFilter(false); }} className="text-sm text-text-tertiary hover:text-danger font-medium px-3 transition-colors">
+          {(jobFilter || genderFilter || religionFilter || countryFilter || experienceFilter || selectedLanguages.length > 0 || statusFilter || customDate || searchQuery || missingFileFilter || agencyFilter !== 'all' || callingFilter) && (
+            <button onClick={() => { setJobFilter(''); setGenderFilter(''); setReligionFilter(''); setCountryFilter(''); setExperienceFilter(''); setSelectedLanguages([]); setStatusFilter(''); setCustomDate(''); setSearchQuery(''); setMissingFileFilter(''); setAgencyFilter('all'); setCallingFilter(false); }} className="text-sm text-text-tertiary hover:text-danger font-medium px-3 transition-colors">
               Clear Filters
             </button>
           )}

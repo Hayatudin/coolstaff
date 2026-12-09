@@ -14,7 +14,8 @@ import { TableSkeleton } from '@/components/ui/TableSkeleton';
 import { cn, getFileUrl, getApiBaseUrl } from '@/lib/utils';
 
 import { useCandidates } from '@/hooks/useCandidates';
-import { invalidateCandidateStateQueries } from '@/hooks/useQueryHooks';
+import { invalidateCandidateStateQueries, useCvCountriesQuery } from '@/hooks/useQueryHooks';
+import { matchesCountryFilter } from '@/lib/cvCountries';
 import { useQueryClient } from '@tanstack/react-query';
 
 const normalizeLanguageName = (lang: string): string => {
@@ -52,7 +53,10 @@ export default function RequestedPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { candidates: allCandidates, isLoading, mutate } = useCandidates();
+  const { data: cvCountriesData } = useCvCountriesQuery();
+  const deploymentCountries = cvCountriesData?.countries || [];
   const [searchQuery, setSearchQuery] = useState('');
+  const [countryFilter, setCountryFilter] = useState('');
   const [dateFilter, setDateFilter] = useState<string>('all');
   const [activeTab, setActiveTab] = useState<'Available' | 'Arrived'>('Available');
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
@@ -571,13 +575,19 @@ export default function RequestedPage() {
       matchesLanguage = normSelected.some((sl) => candidateLangs.includes(sl));
     }
 
-    return matchesSearch && matchesTab && matchesDate && matchesReligion && matchesAge && matchesExperience && matchesLanguage;
+    const matchesCountry = matchesCountryFilter(
+      c.deploymentCountry || c.personalInfo?.deploymentCountry,
+      countryFilter,
+      deploymentCountries
+    );
+
+    return matchesSearch && matchesTab && matchesDate && matchesReligion && matchesAge && matchesExperience && matchesLanguage && matchesCountry;
   });
 
   useEffect(() => {
     setCurrentPage(1);
     setSelectedIds([]);
-  }, [searchQuery, dateFilter, activeTab, religionFilter, minAgeFilter, maxAgeFilter, experienceFilter, selectedLanguages]);
+  }, [searchQuery, dateFilter, activeTab, religionFilter, minAgeFilter, maxAgeFilter, experienceFilter, selectedLanguages, countryFilter]);
 
   const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE);
   const paginated = filtered.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE);
@@ -733,11 +743,25 @@ export default function RequestedPage() {
             />
           </div>
 
+          {/* Country Filter */}
+          <div className="w-full md:w-44">
+            <Select
+              placeholder="All Countries"
+              value={countryFilter}
+              onChange={setCountryFilter}
+              options={[
+                { value: '', label: 'All Countries' },
+                ...deploymentCountries.map(c => ({ value: c.name, label: c.name }))
+              ]}
+            />
+          </div>
+
           {/* Clear Filters Button */}
-          {(religionFilter || minAgeFilter || maxAgeFilter || experienceFilter || selectedLanguages.length > 0 || dateFilter !== 'all' || searchQuery) && (
+          {(religionFilter || countryFilter || minAgeFilter || maxAgeFilter || experienceFilter || selectedLanguages.length > 0 || dateFilter !== 'all' || searchQuery) && (
             <button
               onClick={() => {
                 setReligionFilter('');
+                setCountryFilter('');
                 setMinAgeFilter('');
                 setMaxAgeFilter('');
                 setExperienceFilter('');
