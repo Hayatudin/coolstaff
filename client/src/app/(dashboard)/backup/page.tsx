@@ -13,6 +13,8 @@ import { cn, getFileUrl, convertImageToBase64 } from '@/lib/utils';
 import { buildCvFileName, dataUrlToBlob, downloadBlob, downloadCvWithVideo, fetchCandidateVideoAsset } from '@/lib/cvDownload';
 import { api } from '@/lib/api';
 import Button from '@/components/ui/Button';
+import { invalidateCandidateStateQueries } from '@/hooks/useQueryHooks';
+import { useQueryClient } from '@tanstack/react-query';
 import ALMTemplate from '@/components/cv/templates/ALMTemplate';
 import AlmalaTemplate from '@/components/cv/templates/AlmalaTemplate';
 import ArousTemplate from '@/components/cv/templates/ArousTemplate';
@@ -314,6 +316,7 @@ function DeleteModal({
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function BackupPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [cvs, setCvs] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
@@ -391,13 +394,16 @@ export default function BackupPage() {
         body: JSON.stringify({ 
           isRequested: false, 
           visaSelected: false,
-          visaOrContractNumber: null 
+          visaOrContractNumber: null,
+          status: 'pending',
+          cancelVisa: true,
         }),
       });
       if (!res.ok) throw new Error('Failed to restore');
       
       // Remove from the local cvs array because they are no longer in backup
       setCvs(prev => prev.filter(c => c.candidateId !== cv.candidateId));
+      await invalidateCandidateStateQueries(queryClient, cv.candidateId);
       showToast('Candidate restored to active CV folders');
     } catch {
       showToast('Failed to restore candidate', 'error');

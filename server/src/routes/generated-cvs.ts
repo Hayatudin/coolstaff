@@ -318,6 +318,9 @@ export async function buildGeneratedCvsList(): Promise<any[]> {
 // GET /api/generated-cvs
 router.get('/', async (req: Request, res: Response) => {
   try {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     res.json(await buildGeneratedCvsList());
   } catch (error) {
     console.error('Error fetching generated CVs:', error);

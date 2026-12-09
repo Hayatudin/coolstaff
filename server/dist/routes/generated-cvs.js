@@ -326,6 +326,9 @@ async function buildGeneratedCvsList() {
 // GET /api/generated-cvs
 router.get('/', async (req, res) => {
     try {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
         res.json(await buildGeneratedCvsList());
     }
     catch (error) {

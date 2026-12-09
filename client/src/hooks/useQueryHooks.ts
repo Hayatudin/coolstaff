@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
 // --- Query Keys ---
@@ -6,6 +6,7 @@ export const QUERY_KEYS = {
   candidates: ['candidates'],
   quickRegistrations: ['quickRegistrations'],
   brokers: ['brokers'],
+  brokerCandidates: ['broker-candidates'],
   leaders: ['leaders'],
   invoices: ['invoices'],
   deployments: ['deployments'],
@@ -125,6 +126,7 @@ export function useDeploymentsQuery() {
     queryKey: QUERY_KEYS.deployments,
     queryFn: fetchDeploymentsApi,
     staleTime: 1000 * 60 * 5,
+    refetchOnMount: 'always',
   });
 }
 
@@ -133,6 +135,7 @@ export function useGeneratedCVsQuery() {
     queryKey: QUERY_KEYS.generatedCVs,
     queryFn: fetchGeneratedCVsApi,
     staleTime: 1000 * 60 * 5,
+    refetchOnMount: 'always',
   });
 }
 
@@ -159,6 +162,7 @@ export function useCandidateQuery(id: string) {
     enabled: Boolean(id),
     staleTime: 1000 * 60 * 5,
     gcTime: 1000 * 60 * 30,
+    refetchOnMount: 'always',
   });
 }
 
@@ -191,6 +195,27 @@ export function useRolePermissionsQuery() {
 }
 
 // --- Global Query Cache Invalidation Helper Hook ---
+export async function invalidateCandidateStateQueries(
+  queryClient: QueryClient,
+  candidateId?: string
+) {
+  await Promise.all([
+    queryClient.cancelQueries({ queryKey: QUERY_KEYS.candidates }),
+    queryClient.cancelQueries({ queryKey: QUERY_KEYS.brokerCandidates }),
+    queryClient.cancelQueries({ queryKey: QUERY_KEYS.generatedCVs }),
+  ]);
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.candidates }),
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.generatedCVs }),
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.deployments }),
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.brokers }),
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.brokerCandidates }),
+    ...(candidateId
+      ? [queryClient.invalidateQueries({ queryKey: ['candidate', candidateId] })]
+      : []),
+  ]);
+}
+
 export function useInvalidateQueries() {
   const queryClient = useQueryClient();
   return (key: keyof typeof QUERY_KEYS | (keyof typeof QUERY_KEYS)[]) => {

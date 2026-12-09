@@ -13,6 +13,7 @@ import PersonalInfoForm from '@/components/registration/PersonalInfoForm';
 import Button from '@/components/ui/Button';
 import { ArrowRight, ArrowLeft, CheckCircle2, UserPlus, ScanLine, Upload, FileText, UploadCloud, Loader2 } from 'lucide-react';
 import { useCandidates, clearCandidatesCache } from '@/hooks/useCandidates';
+import { invalidateCandidateStateQueries } from '@/hooks/useQueryHooks';
 import { authClient } from '@/lib/auth-client';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -772,9 +773,13 @@ function RegistrationContent() {
           fullBodyPhotoUrl: compressedFullBody,
           videoUrl: videoUrl || null,
           allowVideo: videoUrl ? true : allowVideo,
-          status: isEditMode ? (candidates.find(c => c.id === editId)?.status || 'pending') : 'pending',
-          isRequested: isEditMode ? (candidates.find(c => c.id === editId)?.isRequested || false) : false,
-          visaSelected: isEditMode ? (candidates.find(c => c.id === editId)?.visaSelected || false) : false,
+          ...(isEditMode
+            ? {}
+            : {
+                status: 'pending',
+                isRequested: false,
+                visaSelected: false,
+              }),
           registeredById: session?.user?.id || null,
           quickRegistrationId: quickRegistrationId || null,
           agency: (personalInfo as any).agency || candidateAgency || quickRegData?.agency || quickRegData?.office || (isEditMode ? candidates.find(c => c.id === editId)?.agency : undefined) || 'daera',
@@ -788,13 +793,9 @@ function RegistrationContent() {
 
       const data = await response.json();
       clearCandidatesCache();
-      queryClient.invalidateQueries({ queryKey: ['candidates'] });
+      await invalidateCandidateStateQueries(queryClient, editId || data.id);
       queryClient.invalidateQueries({ queryKey: ['quickRegistrations'] });
-      queryClient.invalidateQueries({ queryKey: ['generatedCVs'] });
       queryClient.invalidateQueries({ queryKey: ['agency-available-candidates'] });
-      if (editId) {
-        queryClient.invalidateQueries({ queryKey: ['candidate', editId] });
-      }
       window.dispatchEvent(new Event('app-refresh'));
       setRegisteredCandidateId(data.id);
       setSubmitted(true);

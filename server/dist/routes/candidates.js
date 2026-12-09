@@ -20,9 +20,16 @@ function formatDbError(error) {
         return 'Unknown error';
     return error.message || String(error);
 }
+const isVisaSelectedFlag = (val) => val === 1 || val === true;
+const setNoCacheHeaders = (res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+};
 // GET /api/candidates
 router.get('/', async (req, res) => {
     try {
+        setNoCacheHeaders(res);
         const session = await (0, auth_helper_1.getSession)(req);
         const role = session?.user?.role;
         const isSuperAdmin = role === 'super_admin';
@@ -642,6 +649,7 @@ router.get('/by-passport/:passportNumber', async (req, res) => {
 // GET /api/candidates/:id
 router.get('/:id', async (req, res) => {
     try {
+        setNoCacheHeaders(res);
         const session = await (0, auth_helper_1.getSession)(req);
         const role = session?.user?.role;
         const isSuperAdmin = role === 'super_admin';
@@ -834,6 +842,8 @@ router.put('/:id', async (req, res) => {
     try {
         const { id } = req.params;
         const body = req.body;
+        const isExplicitCancelVisa = body.cancelVisa === true;
+        delete body.cancelVisa;
         const priceVal = body.price;
         delete body.price;
         if (body.personalInfo)
@@ -860,14 +870,39 @@ router.put('/:id', async (req, res) => {
             (0, upload_1.uploadToLocal)(body.personalInfo?.labourIdUrl, 'labour-id'),
             (0, upload_1.uploadToLocal)(body.videoUrl, 'videos')
         ]);
-        const [existingRows] = await db_1.pool.query('SELECT passportNumber, visaDate, registeredById, Youtube_URL, quickVideoUrl, facePhotoUrl, fullBodyPhotoUrl, agency FROM Candidate WHERE id = ? LIMIT 1', [id]);
+        const [existingRows] = await db_1.pool.query('SELECT passportNumber, visaDate, visaSelected, isRequested, status, visaOrContractNumber, registeredById, Youtube_URL, quickVideoUrl, facePhotoUrl, fullBodyPhotoUrl, agency FROM Candidate WHERE id = ? LIMIT 1', [id]);
         const existingCandidate = existingRows?.[0];
-        let visaDateVal = existingCandidate?.visaDate;
-        if (body.visaSelected) {
+        const wasVisaSelected = isVisaSelectedFlag(existingCandidate?.visaSelected);
+        let nextVisaSelected;
+        let nextIsRequested;
+        let nextStatus;
+        let visaDateVal = existingCandidate?.visaDate || null;
+        if (wasVisaSelected && !isExplicitCancelVisa) {
+            nextVisaSelected = true;
+            nextIsRequested = true;
+            nextStatus =
+                existingCandidate?.status &&
+                    !['pending', 'available'].includes(String(existingCandidate.status).toLowerCase())
+                    ? existingCandidate.status
+                    : 'visa selected';
             visaDateVal = existingCandidate?.visaDate || new Date();
         }
-        else if (body.visaSelected === false) {
+        else if (isExplicitCancelVisa) {
+            nextVisaSelected = false;
+            nextIsRequested = false;
+            nextStatus = 'pending';
             visaDateVal = null;
+        }
+        else if (body.visaSelected === true) {
+            nextVisaSelected = true;
+            nextIsRequested = true;
+            nextStatus = body.status || 'visa selected';
+            visaDateVal = existingCandidate?.visaDate || new Date();
+        }
+        else {
+            nextVisaSelected = false;
+            nextIsRequested = body.isRequested ?? isVisaSelectedFlag(existingCandidate?.isRequested);
+            nextStatus = body.status || existingCandidate?.status || 'pending';
         }
         const updateFields = {
             passportNumber: body.passportData.passportNumber,
@@ -909,13 +944,18 @@ router.put('/:id', async (req, res) => {
             emergencyContactAddress: body.personalInfo.emergencyContactAddress,
             additionalPhones: body.personalInfo.additionalPhones || [],
             brokerId: body.personalInfo.brokerId || null,
-            status: body.status,
-            isRequested: body.isRequested,
-            visaSelected: body.visaSelected,
+            status: nextStatus,
+            isRequested: nextIsRequested,
+            visaSelected: nextVisaSelected,
             agency: body.agency || existingCandidate?.agency || 'daera',
             salary: body.personalInfo?.salary || '1000SR',
             allowVideo: videoUrl ? true : (body.allowVideo ?? false),
             visaDate: visaDateVal,
+            ...(wasVisaSelected && !isExplicitCancelVisa && existingCandidate?.visaOrContractNumber
+                ? { visaOrContractNumber: existingCandidate.visaOrContractNumber }
+                : isExplicitCancelVisa
+                    ? { visaOrContractNumber: null }
+                    : {}),
         };
         if (passportImageUrl)
             updateFields.passportImageUrl = passportImageUrl;
@@ -1013,7 +1053,14 @@ router.put('/:id', async (req, res) => {
             }
         }
         const [updatedRows] = await db_1.pool.query('SELECT * FROM Candidate WHERE id = ? LIMIT 1', [id]);
-        res.json(updatedRows[0]);
+        const updatedRow = updatedRows[0];
+        res.json(updatedRow
+            ? {
+                ...updatedRow,
+                visaSelected: isVisaSelectedFlag(updatedRow.visaSelected),
+                isRequested: isVisaSelectedFlag(updatedRow.isRequested),
+            }
+            : null);
     }
     catch (error) {
         console.error('Failed to update candidate:', error);
@@ -1066,6 +1113,9 @@ router.patch('/:id', async (req, res) => {
     try {
         const { id } = req.params;
         const body = req.body;
+        const isExplicitCancelVisa = body.cancelVisa === true ||
+            (body.visaSelected === false && body.visaOrContractNumber === null);
+        delete body.cancelVisa;
         if (body.medicalStatus === 'Unfit') {
             body.isRequested = true;
             await db_1.db.delete(db_1.generatedCv).where((0, drizzle_orm_1.eq)(db_1.generatedCv.candidateId, id));
@@ -1111,8 +1161,34 @@ router.patch('/:id', async (req, res) => {
             updateFields.allowVideo = Boolean(allowVideoVal);
         if (deployedDateVal !== undefined)
             updateFields.deployedDate = deployedDateVal ? new Date(deployedDateVal) : null;
-        const [existingPatchRows] = await db_1.pool.query('SELECT passportNumber, facePhotoUrl, fullBodyPhotoUrl, Youtube_URL, quickVideoUrl FROM `Candidate` WHERE `id` = ? LIMIT 1', [id]);
+        const [existingPatchRows] = await db_1.pool.query('SELECT passportNumber, facePhotoUrl, fullBodyPhotoUrl, Youtube_URL, quickVideoUrl, visaSelected, isRequested, visaDate, visaOrContractNumber, status FROM `Candidate` WHERE `id` = ? LIMIT 1', [id]);
         const existingBeforePatch = existingPatchRows?.[0];
+        const wasVisaSelected = isVisaSelectedFlag(existingBeforePatch?.visaSelected);
+        if (isExplicitCancelVisa) {
+            updateFields.visaSelected = false;
+            updateFields.isRequested = false;
+            updateFields.visaOrContractNumber = null;
+            updateFields.visaDate = null;
+            updateFields.status = body.status || 'pending';
+        }
+        else if (body.visaSelected === true) {
+            updateFields.visaSelected = true;
+            updateFields.isRequested = true;
+            updateFields.status = body.status || 'visa selected';
+            updateFields.visaDate = existingBeforePatch?.visaDate || new Date();
+        }
+        else if (wasVisaSelected) {
+            // Once selected, visaSelected remains true unless explicitly cancelled
+            updateFields.visaSelected = true;
+            updateFields.isRequested = true;
+            if (updateFields.status !== undefined &&
+                ['pending', 'available'].includes(String(updateFields.status).toLowerCase())) {
+                delete updateFields.status;
+            }
+            if (updateFields.visaOrContractNumber === null) {
+                delete updateFields.visaOrContractNumber;
+            }
+        }
         let syncedPatchVideoUrl = undefined;
         if (videoUrlVal !== undefined) {
             if (!videoUrlVal) {
@@ -1218,7 +1294,14 @@ router.patch('/:id', async (req, res) => {
             }
         }
         const [updatedRows] = await db_1.pool.query('SELECT * FROM Candidate WHERE id = ? LIMIT 1', [id]);
-        res.json(updatedRows[0]);
+        const updatedRow = updatedRows[0];
+        res.json(updatedRow
+            ? {
+                ...updatedRow,
+                visaSelected: isVisaSelectedFlag(updatedRow.visaSelected),
+                isRequested: isVisaSelectedFlag(updatedRow.isRequested),
+            }
+            : null);
     }
     catch (error) {
         console.error('Failed to update candidate:', error);

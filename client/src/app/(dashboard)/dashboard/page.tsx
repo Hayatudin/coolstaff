@@ -22,8 +22,10 @@ import {
   useQuickRegistrationsQuery, 
   useGeneratedCVsQuery, 
   useNotificationsQuery,
-  useInvalidateQueries
+  useInvalidateQueries,
+  invalidateCandidateStateQueries,
 } from '@/hooks/useQueryHooks';
+import { useQueryClient } from '@tanstack/react-query';
 
 const MUSANED_URL = 'https://accounts.wahid.sa/auth/realms/wahid/protocol/openid-connect/auth?client_id=etawtheeq-fe&redirect_uri=https%3A%2F%2Ftawtheeq.musaned.com.sa%2Flogin&state=1afbc6a5-ab04-454a-864e-2139d00d05a5&response_mode=fragment&response_type=code&scope=openid&nonce=c08d47d0-27af-41b3-8812-5ea7548fd14e&code_challenge=mlx9pnpSqR2PmNC1onUouVnZeV3FM3T2f8ELMWSHvds&code_challenge_method=S256';
 
@@ -33,6 +35,7 @@ type MetricFilter = 'all' | 'candidates' | 'requested' | 'quick' | 'fit';
 export default function DashboardPage() {
   const router = useRouter();
   const invalidateQueries = useInvalidateQueries();
+  const queryClient = useQueryClient();
   const {
     candidates: allCandidates,
     isLoading,
@@ -359,7 +362,10 @@ export default function DashboardPage() {
         bodyPayload.visaOrContractNumber = visaNum;
       } else if (current) {
         bodyPayload.visaOrContractNumber = null;
+        bodyPayload.cancelVisa = true;
       }
+
+      await queryClient.cancelQueries({ queryKey: ['candidates'] });
 
       const res = await api(`/api/candidates/${id}`, {
         method: 'PATCH',
@@ -367,13 +373,24 @@ export default function DashboardPage() {
         body: JSON.stringify(bodyPayload),
       });
       if (!res.ok) throw new Error();
+      const updatedCandidate = await res.json().catch(() => null);
+      const nextVisaSelected = updatedCandidate?.visaSelected !== undefined ? Boolean(updatedCandidate.visaSelected) : !current;
+      const nextIsRequested = updatedCandidate?.isRequested !== undefined ? Boolean(updatedCandidate.isRequested) : !current;
+      const nextStatus = updatedCandidate?.status || (nextVisaSelected ? 'visa selected' : 'pending');
+      const nextVisaNum =
+        updatedCandidate?.visaOrContractNumber !== undefined
+          ? updatedCandidate.visaOrContractNumber
+          : bodyPayload.visaOrContractNumber;
+
       setAllCandidates(prev => prev.map(c => c.id === id ? { 
         ...c, 
-        isRequested: !current, 
-        visaSelected: !current,
-        status: !current ? 'visa selected' : 'pending',
-        visaOrContractNumber: bodyPayload.visaOrContractNumber 
+        isRequested: nextIsRequested, 
+        visaSelected: nextVisaSelected,
+        status: nextStatus,
+        visaDate: updatedCandidate?.visaDate ?? c.visaDate,
+        visaOrContractNumber: nextVisaNum
       } : c));
+      await invalidateCandidateStateQueries(queryClient, id);
     } catch { alert('Failed to update status'); }
   };
 

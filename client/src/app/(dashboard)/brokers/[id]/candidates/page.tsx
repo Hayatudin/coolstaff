@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Users, Loader2, Search, ArrowLeft, FileText,
   ChevronRight, Filter, Download, Trash2, Briefcase,
@@ -19,7 +19,7 @@ import { api } from '@/lib/api';
 import { getFileUrl, cn, convertImageToBase64, getApiBaseUrl } from '@/lib/utils';
 import { buildCvFileName, dataUrlToBlob, downloadBlob, downloadCvWithVideo, fetchCandidateVideoAsset } from '@/lib/cvDownload';
 import { useSession } from '@/lib/auth-client';
-import { useLeadersQuery, useInvalidateQueries } from '@/hooks/useQueryHooks';
+import { useLeadersQuery, useInvalidateQueries, invalidateCandidateStateQueries } from '@/hooks/useQueryHooks';
 
 // Import CV templates
 import ALMTemplate from '@/components/cv/templates/ALMTemplate';
@@ -108,6 +108,7 @@ export default function BrokerCandidatesPage() {
 
   const { data: fetchedLeaders = [], refetch: refetchLeaders } = useLeadersQuery();
   const invalidateQueries = useInvalidateQueries();
+  const queryClient = useQueryClient();
   const sortedLeaders = useMemo(() => {
     const arr = Array.isArray(fetchedLeaders) ? [...fetchedLeaders] : [];
     return arr.sort((a: Leader, b: Leader) =>
@@ -126,7 +127,18 @@ export default function BrokerCandidatesPage() {
       return await res.json();
     },
     staleTime: 1000 * 60 * 5,
+    refetchOnMount: 'always',
   });
+
+  const syncBrokerCandidates = useCallback(
+    (updater: (prev: BrokerCandidate[]) => BrokerCandidate[]) => {
+      setCandidates(updater);
+      queryClient.setQueryData(['broker-candidates', brokerId], (old: any) =>
+        old && Array.isArray(old.candidates) ? { ...old, candidates: updater(old.candidates) } : old
+      );
+    },
+    [brokerId, queryClient]
+  );
 
   useEffect(() => {
     if (brokerQueryData) {
@@ -519,7 +531,11 @@ export default function BrokerCandidatesPage() {
         bodyPayload.visaOrContractNumber = visaNum;
       } else if (current) {
         bodyPayload.visaOrContractNumber = null; // Clear if cancelled
+        bodyPayload.cancelVisa = true;
       }
+
+      await queryClient.cancelQueries({ queryKey: ['broker-candidates', brokerId] });
+      await queryClient.cancelQueries({ queryKey: ['candidates'] });
 
       console.log('Sending toggleRequested payload:', bodyPayload);
       const res = await api(`/api/candidates/${id}`, {
@@ -532,15 +548,29 @@ export default function BrokerCandidatesPage() {
         const errorData = await res.json().catch(() => ({}));
         throw new Error(errorData.error || 'Failed to update status');
       }
-      
-      setCandidates(prev => prev.map(c => c.id === id ? { 
-        ...c, 
-        isRequested: !current, 
-        visaSelected: !current,
-        status: !current ? 'visa selected' : 'pending',
-        visaOrContractNumber: bodyPayload.visaOrContractNumber 
-      } : c));
-      showToast(!current ? 'Visa Selected status updated!' : 'Visa Selection cancelled!');
+      const updatedCandidate = await res.json().catch(() => null);
+      const nextVisaSelected = updatedCandidate?.visaSelected !== undefined ? Boolean(updatedCandidate.visaSelected) : !current;
+      const nextIsRequested = updatedCandidate?.isRequested !== undefined ? Boolean(updatedCandidate.isRequested) : !current;
+      const nextStatus = updatedCandidate?.status || (nextVisaSelected ? 'visa selected' : 'pending');
+      const nextVisaNum =
+        updatedCandidate?.visaOrContractNumber !== undefined
+          ? updatedCandidate.visaOrContractNumber
+          : bodyPayload.visaOrContractNumber;
+
+      const patchRow = (c: BrokerCandidate): BrokerCandidate =>
+        c.id === id
+          ? {
+              ...c,
+              isRequested: nextIsRequested,
+              visaSelected: nextVisaSelected,
+              status: nextStatus,
+              visaOrContractNumber: nextVisaNum,
+            }
+          : c;
+
+      syncBrokerCandidates(prev => prev.map(patchRow));
+      await invalidateCandidateStateQueries(queryClient, id);
+      showToast(nextVisaSelected ? 'Visa Selected status updated!' : 'Visa Selection cancelled!');
     } catch (err: any) { 
       console.error(err);
       alert(err.message || 'Failed to update status'); 
@@ -559,9 +589,10 @@ export default function BrokerCandidatesPage() {
         const errorData = await res.json().catch(() => ({}));
         throw new Error(errorData.error || 'Failed to update medical status');
       }
-      setCandidates(prev => prev.map(c =>
+      syncBrokerCandidates(prev => prev.map(c =>
         c.id === candidateId ? { ...c, medicalStatus: newStatus } : c
       ));
+      await invalidateCandidateStateQueries(queryClient, candidateId);
       showToast(`Medical status updated to ${newStatus}`);
       if (newStatus === 'Unfit') {
         fetchBrokerData();
@@ -582,9 +613,10 @@ export default function BrokerCandidatesPage() {
         body: JSON.stringify({ isFlagged: !currentFlagged }),
       });
       if (!res.ok) throw new Error();
-      setCandidates(prev => prev.map(c =>
+      syncBrokerCandidates(prev => prev.map(c =>
         c.id === candidateId ? { ...c, isFlagged: !currentFlagged } : c
       ));
+      await invalidateCandidateStateQueries(queryClient, candidateId);
       showToast(!currentFlagged ? 'Candidate Flagged' : 'Candidate Unflagged');
     } catch {
       showToast('Failed to update flag status', 'error');
@@ -598,8 +630,9 @@ export default function BrokerCandidatesPage() {
     try {
       const res = await api(`/api/candidates/${candidateId}`, { method: 'DELETE' });
       if (!res.ok) throw new Error();
-      setCandidates(prev => prev.filter(c => c.id !== candidateId));
+      syncBrokerCandidates(prev => prev.filter(c => c.id !== candidateId));
       setSelectedIds(prev => prev.filter(id => id !== candidateId));
+      await invalidateCandidateStateQueries(queryClient, candidateId);
       showToast('Candidate deleted successfully');
     } catch {
       showToast('Failed to delete candidate', 'error');
@@ -1055,9 +1088,10 @@ export default function BrokerCandidatesPage() {
         body: JSON.stringify({ isLocked: !currentlyLocked }),
       });
       if (!res.ok) throw new Error('Failed');
-      setCandidates(prev => prev.map(c =>
+      syncBrokerCandidates(prev => prev.map(c =>
         c.id === candidateId ? { ...c, isLocked: !currentlyLocked } : c
       ));
+      await invalidateCandidateStateQueries(queryClient, candidateId);
       showToast(currentlyLocked ? 'Candidate unlocked' : 'Candidate locked');
     } catch {
       showToast('Failed to update lock status', 'error');

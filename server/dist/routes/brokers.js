@@ -198,6 +198,9 @@ router.post('/move-candidates-bulk', async (req, res) => {
 // GET /api/brokers/:id/candidates
 router.get('/:id/candidates', async (req, res) => {
     try {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
         const { id } = req.params;
         const { search, interval, startDate, endDate } = req.query;
         const [brokerRows] = await db_1.pool.query('SELECT * FROM Broker WHERE id = ? LIMIT 1', [id]);

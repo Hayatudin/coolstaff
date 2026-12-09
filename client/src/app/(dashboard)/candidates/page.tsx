@@ -17,6 +17,7 @@ import { authClient } from '@/lib/auth-client';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { useCandidates } from '@/hooks/useCandidates';
+import { invalidateCandidateStateQueries } from '@/hooks/useQueryHooks';
 
 const TEMPLATES = [
   { id: 'ussus', name: 'USSUS' },
@@ -339,7 +340,10 @@ const normalizeLanguageName = (lang: string): string => {
         bodyPayload.visaOrContractNumber = visaNum;
       } else if (current) {
         bodyPayload.visaOrContractNumber = null; // Clear if cancelled
+        bodyPayload.cancelVisa = true;
       }
+
+      await queryClient.cancelQueries({ queryKey: ['candidates'] });
 
       console.log('Sending toggleRequested payload:', bodyPayload);
       const res = await api(`/api/candidates/${id}`, {
@@ -352,13 +356,24 @@ const normalizeLanguageName = (lang: string): string => {
         const errorData = await res.json().catch(() => ({}));
         throw new Error(errorData.error || 'Failed to update status');
       }
+      const updatedCandidate = await res.json().catch(() => null);
+      const nextVisaSelected = updatedCandidate?.visaSelected !== undefined ? Boolean(updatedCandidate.visaSelected) : !current;
+      const nextIsRequested = updatedCandidate?.isRequested !== undefined ? Boolean(updatedCandidate.isRequested) : !current;
+      const nextStatus = updatedCandidate?.status || (nextVisaSelected ? 'visa selected' : 'pending');
+      const nextVisaNum =
+        updatedCandidate?.visaOrContractNumber !== undefined
+          ? updatedCandidate.visaOrContractNumber
+          : bodyPayload.visaOrContractNumber;
+
       setCandidates(prev => prev.map(c => c.id === id ? { 
         ...c, 
-        isRequested: !current, 
-        visaSelected: !current,
-        status: !current ? 'visa selected' : 'pending',
-        visaOrContractNumber: bodyPayload.visaOrContractNumber 
+        isRequested: nextIsRequested, 
+        visaSelected: nextVisaSelected,
+        status: nextStatus,
+        visaDate: updatedCandidate?.visaDate ?? c.visaDate,
+        visaOrContractNumber: nextVisaNum
       } : c));
+      await invalidateCandidateStateQueries(queryClient, id);
     } catch (err: any) { 
       console.error(err);
       alert(err.message || 'Failed to update status'); 
@@ -893,7 +908,7 @@ const normalizeLanguageName = (lang: string): string => {
 
                     {/* Visa Selected */}
                     <td className="px-6 py-4 whitespace-nowrap">
-                      {candidate.isRequested ? (
+                      {(candidate.visaSelected || candidate.isRequested) ? (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-100">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                           Visa Selected
@@ -904,7 +919,7 @@ const normalizeLanguageName = (lang: string): string => {
                           Pending Visa
                         </span>
                       )}
-                      {candidate.isRequested && candidate.visaOrContractNumber && (
+                      {(candidate.visaSelected || candidate.isRequested) && candidate.visaOrContractNumber && (
                         <p className="text-[10px] text-text-tertiary mt-1 max-w-[100px] truncate" title={candidate.visaOrContractNumber}>No: {candidate.visaOrContractNumber}</p>
                       )}
                     </td>
@@ -998,7 +1013,7 @@ const normalizeLanguageName = (lang: string): string => {
                             style={{ position: 'fixed', top: menuCoords.top, left: menuCoords.left, zIndex: 9999 }}
                             data-action-menu
                           >
-                            {candidate.isRequested ? (
+                            {(candidate.visaSelected || candidate.isRequested) ? (
                               <button onClick={(e) => { e.stopPropagation(); setOpenMenuId(null); setMenuCoords(null); setCancelVisaModalId(candidate.id); }} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-gray-50 transition-colors text-left">
                                 <CheckCircle size={16} className="text-amber-500" />
                                 <span>Cancel Visa Selected</span>

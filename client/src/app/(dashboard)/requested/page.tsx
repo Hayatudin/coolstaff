@@ -14,6 +14,8 @@ import { TableSkeleton } from '@/components/ui/TableSkeleton';
 import { cn, getFileUrl, getApiBaseUrl } from '@/lib/utils';
 
 import { useCandidates } from '@/hooks/useCandidates';
+import { invalidateCandidateStateQueries } from '@/hooks/useQueryHooks';
+import { useQueryClient } from '@tanstack/react-query';
 
 const normalizeLanguageName = (lang: string): string => {
   if (!lang) return '';
@@ -48,6 +50,7 @@ const TEMPLATES = [
 
 export default function RequestedPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { candidates: allCandidates, isLoading, mutate } = useCandidates();
   const [searchQuery, setSearchQuery] = useState('');
   const [dateFilter, setDateFilter] = useState<string>('all');
@@ -96,7 +99,7 @@ export default function RequestedPage() {
       langSet.add(clean);
     };
 
-    allCandidates.filter(c => c.isRequested).forEach(c => {
+    allCandidates.filter(c => Boolean(c.visaSelected || c.isRequested)).forEach(c => {
       const langs = c.personalInfo?.languages || (c as any).languages;
       if (Array.isArray(langs)) {
         langs.forEach(addLang);
@@ -375,7 +378,7 @@ export default function RequestedPage() {
   }, []);
 
   const candidates = allCandidates
-    .filter(c => c.isRequested)
+    .filter(c => Boolean(c.visaSelected || c.isRequested))
     .sort((a, b) => {
       const dateA = a.visaDate ? new Date(a.visaDate).getTime() : (a.registeredAt ? new Date(a.registeredAt).getTime() : 0);
       const dateB = b.visaDate ? new Date(b.visaDate).getTime() : (b.registeredAt ? new Date(b.registeredAt).getTime() : 0);
@@ -403,6 +406,7 @@ export default function RequestedPage() {
 
   const cancelVisa = async (id: string) => {
     try {
+      await queryClient.cancelQueries({ queryKey: ['candidates'] });
       const res = await api(`/api/candidates/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -410,7 +414,8 @@ export default function RequestedPage() {
           isRequested: false,
           visaSelected: false,
           visaOrContractNumber: null,
-          status: 'pending'
+          status: 'pending',
+          cancelVisa: true,
         }),
       });
       if (!res.ok) throw new Error();
@@ -419,8 +424,10 @@ export default function RequestedPage() {
         isRequested: false,
         visaSelected: false,
         visaOrContractNumber: null,
+        visaDate: null,
         status: 'pending'
       } : cand));
+      await invalidateCandidateStateQueries(queryClient, id);
       setCancelVisaModalId(null);
       setCancelVisaReason('');
     } catch { alert('Failed to update status'); }

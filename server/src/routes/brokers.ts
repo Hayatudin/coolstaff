@@ -240,6 +240,9 @@ router.post('/move-candidates-bulk', async (req: Request, res: Response) => {
 // GET /api/brokers/:id/candidates
 router.get('/:id/candidates', async (req: Request, res: Response) => {
   try {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     const { id } = req.params;
     const { search, interval, startDate, endDate } = req.query;
 
