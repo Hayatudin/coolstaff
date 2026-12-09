@@ -190,7 +190,16 @@ function ChangeTemplateModal({
   isLoading: boolean;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
-  const others = TEMPLATES.filter(t => t.id !== currentTemplateId);
+  const { data: cvCountriesData } = useCvCountriesQuery();
+  const countriesList = cvCountriesData?.countries || [];
+  const candidateDeploymentCountry =
+    cv?.candidate?.deploymentCountry || cv?.candidate?.personalInfo?.deploymentCountry || null;
+  const { matchedCountry, templates: allowedByCountry } = filterTemplatesForCountry(
+    TEMPLATES,
+    candidateDeploymentCountry,
+    countriesList
+  );
+  const others = allowedByCountry.filter(t => t.id !== currentTemplateId);
 
   // Add Enter key trigger
   useEffect(() => {
@@ -215,6 +224,11 @@ function ChangeTemplateModal({
             <h2 className="text-lg font-bold text-text-primary">Change Template</h2>
             <p className="text-sm text-text-secondary mt-0.5">
               Select a new template for <strong>{cv.candidate.passportData?.givenNames} {cv.candidate.passportData?.surname}</strong>
+              {matchedCountry && (
+                <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold">
+                  Country: {matchedCountry.name}
+                </span>
+              )}
             </p>
           </div>
           <button onClick={onClose} className="p-2 rounded-lg hover:bg-surface transition-colors text-text-tertiary hover:text-text-primary">
@@ -224,6 +238,13 @@ function ChangeTemplateModal({
 
         {/* Template grid with live previews */}
         <div className="flex-1 overflow-y-auto p-6">
+          {others.length === 0 ? (
+            <div className="py-12 text-center text-sm text-text-tertiary">
+              {matchedCountry
+                ? `No other CV templates are assigned to ${matchedCountry.name}.`
+                : 'No other templates available.'}
+            </div>
+          ) : (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             {others.map(template => {
               const TC = template.component;
@@ -261,6 +282,7 @@ function ChangeTemplateModal({
               );
             })}
           </div>
+          )}
         </div>
 
         {/* Footer */}
@@ -356,7 +378,8 @@ function DeleteModal({
   );
 }
 
-import { useGeneratedCVsQuery, useLeadersQuery, useInvalidateQueries } from '@/hooks/useQueryHooks';
+import { useGeneratedCVsQuery, useLeadersQuery, useInvalidateQueries, useCvCountriesQuery } from '@/hooks/useQueryHooks';
+import { filterTemplatesForCountry } from '@/lib/cvCountries';
 
 // ── Main Content ──────────────────────────────────────────────────────────────
 function GeneratedCVsContent() {
@@ -368,6 +391,7 @@ function GeneratedCVsContent() {
 
   const { data: fetchedCVs = [], isLoading: isQueryLoading, refetch } = useGeneratedCVsQuery();
   const { data: fetchedLeaders = [] } = useLeadersQuery();
+  const { data: cvCountriesData } = useCvCountriesQuery();
   const invalidateQueries = useInvalidateQueries();
   const [cvs, setCvs] = useState<any[]>([]);
   const sortedLeaders = useMemo(() => {
@@ -2552,9 +2576,17 @@ const normalizeLanguageName = (lang: string): string => {
             </div>
             <div className="flex-1 overflow-y-auto p-6">
               <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                {TEMPLATES.filter(t => t.id !== selectedFolder).map(template => {
-                  const TC = template.component;
+                {(() => {
                   const sampleCv = activeCVs.find(c => selectedCVIds.has(c.id));
+                  const sampleCountry =
+                    sampleCv?.candidate?.deploymentCountry || sampleCv?.candidate?.personalInfo?.deploymentCountry || null;
+                  const bulkAllowed = filterTemplatesForCountry(
+                    TEMPLATES,
+                    sampleCountry,
+                    cvCountriesData?.countries || []
+                  ).templates;
+                  return bulkAllowed.filter(t => t.id !== selectedFolder).map(template => {
+                  const TC = template.component;
                   return (
                     <button
                       key={template.id}
@@ -2579,7 +2611,8 @@ const normalizeLanguageName = (lang: string): string => {
                       </div>
                     </button>
                   );
-                })}
+                });
+                })()}
               </div>
             </div>
             <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-border bg-gray-50/50">

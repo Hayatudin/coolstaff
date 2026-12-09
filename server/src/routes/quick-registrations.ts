@@ -81,6 +81,7 @@ function formatQuickRegistrationRow(r: any, fallbackRegisteredBy = 'Walk-in') {
     verificationStatus: r.verificationStatus,
     promotedCandidateId: r.promotedCandidateId,
     agency: r.agency || 'daera',
+    deploymentCountry: r.deploymentCountry || null,
     passportType: r.passportType || 'original',
     languages: parseJsonField(r.languages),
     allowVideo: r.allowVideo === 1 || r.allowVideo === true,
@@ -237,6 +238,7 @@ router.post('/', async (req: Request, res: Response) => {
       relativePhones: body.relativePhones ? JSON.stringify(body.relativePhones) : null,
       videoUrl: videoUrl || null,
       agency: body.agency || 'daera',
+      deploymentCountry: typeof body.deploymentCountry === 'string' && body.deploymentCountry.trim() ? body.deploymentCountry.trim() : null,
       passportType: body.passportType || 'original',
       languages: body.languages ? JSON.stringify(body.languages) : null,
       allowVideo: body.allowVideo ?? false,
@@ -325,6 +327,7 @@ router.put('/:id', async (req: Request, res: Response) => {
     if (body.relativePhones !== undefined) updateFields.relativePhones = body.relativePhones ? JSON.stringify(body.relativePhones) : null;
     if (videoUrl !== undefined) updateFields.videoUrl = videoUrl;
     if (body.agency !== undefined) updateFields.agency = body.agency || 'daera';
+    if (body.deploymentCountry !== undefined) updateFields.deploymentCountry = typeof body.deploymentCountry === 'string' && body.deploymentCountry.trim() ? body.deploymentCountry.trim() : null;
     if (body.passportType !== undefined) updateFields.passportType = body.passportType || 'original';
     if (body.languages !== undefined) updateFields.languages = body.languages ? JSON.stringify(body.languages) : null;
     if (body.allowVideo !== undefined) updateFields.allowVideo = Boolean(body.allowVideo);

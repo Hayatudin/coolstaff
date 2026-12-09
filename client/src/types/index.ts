@@ -55,6 +55,7 @@ export interface CandidatePersonalInfo {
   labourIdUrl?: string;
   brokerId?: string;
   salary?: string;
+  deploymentCountry?: string | null;
 }
 
 export interface Candidate {
@@ -87,6 +88,7 @@ export interface Candidate {
   broker?: Broker;
    latestCVTemplate?: string | null;
    agency?: string | null;
+   deploymentCountry?: string | null;
   generatedCVs?: ({ id: string; templateId: string; facePhotoUrl?: string; fullBodyPhotoUrl?: string; createdAt?: string } | string)[];
   registeredBy?: string;
   hasInvoice?: boolean;

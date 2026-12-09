@@ -616,6 +616,7 @@ async function ensureDatabaseSchema() {
         { name: 'travelDate', type: 'DATETIME(3) NULL' },
         { name: 'agencyStatus', type: "VARCHAR(191) NOT NULL DEFAULT 'Under Process'" },
         { name: 'agencySelected', type: 'TINYINT(1) NOT NULL DEFAULT 0' },
+        { name: 'deploymentCountry', type: 'VARCHAR(191) NULL' },
         { name: 'price', type: 'VARCHAR(191) NULL' },
         { name: 'laborID', type: 'VARCHAR(191) NULL' }
     ];
@@ -647,6 +648,7 @@ async function ensureDatabaseSchema() {
         { name: 'registeredById', type: 'VARCHAR(191) NULL' },
         { name: 'languages', type: 'JSON NULL' },
         { name: 'allowVideo', type: 'TINYINT(1) NOT NULL DEFAULT 0' },
+        { name: 'deploymentCountry', type: 'VARCHAR(191) NULL' },
         { name: 'laborID', type: 'VARCHAR(191) NULL' }
     ];
     for (const col of quickRegColumns) {
@@ -787,5 +789,13 @@ async function ensureDatabaseSchema() {
         console.log('✅ Ensured composite unique index Broker_name_leaderId_key (name, leaderId).');
     }
     catch (_) { }
+    try {
+        const { ensureCvCountriesInitialized } = await Promise.resolve().then(() => __importStar(require('./cv-countries')));
+        await ensureCvCountriesInitialized();
+        console.log('✅ Verified/Seeded DeploymentCountry & CvTemplateCountry tables.');
+    }
+    catch (countryErr) {
+        console.warn('⚠️ DeploymentCountry check warning:', countryErr.message || countryErr);
+    }
     console.log('✅ Database self-healing complete.');
 }

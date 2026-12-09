@@ -276,6 +276,7 @@ router.get('/', async (req: Request, res: Response) => {
         hasInvoice: (invoiceMap.get(c.id)?.length ?? 0) > 0,
         isInvoiceDelivered: invoiceMap.get(c.id)?.some((i: any) => i.isDelivered) || false,
         agency: c.agency || 'daera',
+        deploymentCountry: c.deploymentCountry || null,
         agencyStatus: c.agencyStatus || 'On process',
         allowVideo: allowVideoVal,
         quickVideoUrl: encryptPath(quickVideoVal)
@@ -364,6 +365,10 @@ router.post('/promote-from-quick', async (req: Request, res: Response) => {
     if (qr.agency) {
       setClauses.push('`agency` = ?');
       params.push(qr.agency);
+    }
+    if (qr.deploymentCountry) {
+      setClauses.push('`deploymentCountry` = ?');
+      params.push(qr.deploymentCountry);
     }
     setClauses.push('`allowVideo` = ?');
     params.push(allowVideo ? 1 : 0);
@@ -543,6 +548,10 @@ router.post('/', async (req: Request, res: Response) => {
     // `body.agency` holds the selected company agency ('daera' | 'coolstaff' | 'boss').
     let finalTemplateId: string | null = null;
     let candidateAgency = 'daera';
+    let candidateDeploymentCountry: string | null =
+      (typeof body.deploymentCountry === 'string' && body.deploymentCountry.trim()) ||
+      (typeof body.personalInfo?.deploymentCountry === 'string' && body.personalInfo.deploymentCountry.trim()) ||
+      null;
 
     if (isCallingCandidate) {
       finalTemplateId =
@@ -568,21 +577,31 @@ router.post('/', async (req: Request, res: Response) => {
         try {
           if (body.quickRegistrationId) {
             const [qr]: any = await pool.query(
-              'SELECT agency FROM QuickRegistration WHERE id = ? LIMIT 1',
+              'SELECT agency, deploymentCountry FROM QuickRegistration WHERE id = ? LIMIT 1',
               [body.quickRegistrationId]
             );
-            if (qr && qr.length > 0 && typeof qr[0].agency === 'string') {
-              qrAgency = qr[0].agency.trim().toLowerCase() || null;
-              if (!resolvedAgency) resolvedAgency = normalizeTemplateId(qr[0].agency);
+            if (qr && qr.length > 0) {
+              if (typeof qr[0].agency === 'string') {
+                qrAgency = qr[0].agency.trim().toLowerCase() || null;
+                if (!resolvedAgency) resolvedAgency = normalizeTemplateId(qr[0].agency);
+              }
+              if (!candidateDeploymentCountry && typeof qr[0].deploymentCountry === 'string' && qr[0].deploymentCountry.trim()) {
+                candidateDeploymentCountry = qr[0].deploymentCountry.trim();
+              }
             }
           } else if (body.passportData?.passportNumber) {
             const [qr]: any = await pool.query(
-              'SELECT agency FROM QuickRegistration WHERE UPPER(TRIM(passportNumber)) = UPPER(TRIM(?)) LIMIT 1',
+              'SELECT agency, deploymentCountry FROM QuickRegistration WHERE UPPER(TRIM(passportNumber)) = UPPER(TRIM(?)) LIMIT 1',
               [body.passportData.passportNumber]
             );
-            if (qr && qr.length > 0 && typeof qr[0].agency === 'string') {
-              qrAgency = qr[0].agency.trim().toLowerCase() || null;
-              if (!resolvedAgency) resolvedAgency = normalizeTemplateId(qr[0].agency);
+            if (qr && qr.length > 0) {
+              if (typeof qr[0].agency === 'string') {
+                qrAgency = qr[0].agency.trim().toLowerCase() || null;
+                if (!resolvedAgency) resolvedAgency = normalizeTemplateId(qr[0].agency);
+              }
+              if (!candidateDeploymentCountry && typeof qr[0].deploymentCountry === 'string' && qr[0].deploymentCountry.trim()) {
+                candidateDeploymentCountry = qr[0].deploymentCountry.trim();
+              }
             }
           }
         } catch (_) {}
@@ -649,6 +668,7 @@ router.post('/', async (req: Request, res: Response) => {
       status: body.status || 'pending',
       salary: body.personalInfo?.salary || '1000SR',
       agency: candidateAgency,
+      deploymentCountry: candidateDeploymentCountry || null,
       brokerId: finalBrokerId || null,
       registeredById: registeredById || null,
       allowVideo: body.allowVideo ?? false,
@@ -680,7 +700,7 @@ router.post('/', async (req: Request, res: Response) => {
     if (body.quickRegistrationId) {
       try {
         const [qrRows]: any = await pool.query(
-          `SELECT \`allowVideo\`, \`laborID\` FROM \`QuickRegistration\` WHERE \`id\` = ?`,
+          `SELECT \`allowVideo\`, \`laborID\`, \`deploymentCountry\` FROM \`QuickRegistration\` WHERE \`id\` = ?`,
           [body.quickRegistrationId]
         );
         if (qrRows && qrRows.length > 0) {
@@ -688,6 +708,9 @@ router.post('/', async (req: Request, res: Response) => {
           const candUpdates: any = { allowVideo: qrAllowVideo };
           if (qrRows[0].laborID && !laborIdVal) {
             candUpdates.laborID = qrRows[0].laborID;
+          }
+          if (qrRows[0].deploymentCountry && !candidateDeploymentCountry) {
+            candUpdates.deploymentCountry = qrRows[0].deploymentCountry;
           }
           await db.update(candidateTable).set(candUpdates).where(eq(candidateTable.id, candidateId));
         }
@@ -941,6 +964,7 @@ router.get('/:id', async (req: Request, res: Response) => {
       latestCVTemplate: generatedCVs?.[0]?.templateId || null,
       registeredBy: registeredByName,
       agency: c.agency || 'daera',
+      deploymentCountry: c.deploymentCountry || null,
       allowVideo: (youtubeUrl || uploadedVideoUrl || c.quickVideoUrl) ? true : (c.allowVideo === 1 || c.allowVideo === true),
       price: isSuperAdmin ? candidatePrice : null,
     };
@@ -1076,6 +1100,15 @@ router.put('/:id', async (req: Request, res: Response) => {
       isRequested: nextIsRequested,
       visaSelected: nextVisaSelected,
       agency: body.agency || existingCandidate?.agency || 'daera',
+      ...(body.deploymentCountry !== undefined || body.personalInfo?.deploymentCountry !== undefined
+        ? {
+            deploymentCountry:
+              typeof (body.deploymentCountry ?? body.personalInfo?.deploymentCountry) === 'string' &&
+              (body.deploymentCountry ?? body.personalInfo?.deploymentCountry).trim()
+                ? (body.deploymentCountry ?? body.personalInfo?.deploymentCountry).trim()
+                : null,
+          }
+        : {}),
       salary: body.personalInfo?.salary || '1000SR',
       allowVideo: videoUrl ? true : (body.allowVideo ?? false),
       visaDate: visaDateVal,

@@ -6,6 +6,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/auth-client';
 import { getApiBaseUrl } from '@/lib/utils';
+import { useCvCountriesQuery } from '@/hooks/useQueryHooks';
+import { filterTemplatesForCountry } from '@/lib/cvCountries';
 import PassportUploader from '@/components/registration/PassportUploader';
 import PassportDataFields from '@/components/registration/PassportDataFields';
 import { PassportData, WorkExperienceEntry, Broker } from '@/types';
@@ -108,7 +110,15 @@ export default function QuickRegistrationPage() {
   const [laborID, setLaborID] = useState('');
   const [agency, setAgency] = useState('');
   const [office, setOffice] = useState('');
+  const [deploymentCountry, setDeploymentCountry] = useState('');
   const [passportType, setPassportType] = useState('original');
+
+  const { data: cvCountriesData } = useCvCountriesQuery();
+  const countriesList = cvCountriesData?.countries || [];
+  const filteredOffices = React.useMemo(() => {
+    if (!deploymentCountry || countriesList.length === 0) return OFFICES;
+    return filterTemplatesForCountry(OFFICES, deploymentCountry, countriesList).templates;
+  }, [deploymentCountry, countriesList]);
 
   // Broker list
   const [brokers, setBrokers] = useState<Broker[]>([]);
@@ -322,6 +332,12 @@ export default function QuickRegistrationPage() {
       return;
     }
 
+    if (!deploymentCountry) {
+      setError('Deployment Country selection is required.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
     if (isCalling && !office) {
       setError('Office selection is required.');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -392,6 +408,7 @@ export default function QuickRegistrationPage() {
             videoUrl: null,
             allowVideo,
             agency,
+            deploymentCountry,
             office,
             isCalling: true,
             status: 'pending',
@@ -427,6 +444,7 @@ export default function QuickRegistrationPage() {
             videoUrl: null,
             allowVideo,
             agency,
+            deploymentCountry,
             passportType,
             registeredById: session?.user?.id || null,
             languages: selectedLanguages,
@@ -872,6 +890,31 @@ export default function QuickRegistrationPage() {
               required={!isCalling}
             />
 
+            <div className="md:col-span-2 pt-4 border-t border-border/60">
+              <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-2">
+                Deployment Country <span className="text-red-500">*</span>
+              </label>
+              <select
+                value={deploymentCountry}
+                onChange={e => {
+                  const nextCountry = e.target.value;
+                  setDeploymentCountry(nextCountry);
+                  if (office) {
+                    const allowed = filterTemplatesForCountry(OFFICES, nextCountry, countriesList).templates;
+                    if (!allowed.some(o => o.id === office)) {
+                      setOffice('');
+                    }
+                  }
+                }}
+                className="w-full h-12 px-4 py-2.5 text-sm rounded-xl border border-border bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 transition-all cursor-pointer"
+              >
+                <option value="" disabled>Select Deployment Country...</option>
+                {countriesList.map(c => (
+                  <option key={c.id} value={c.name}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+
             {isCalling ? (
               <>
                 <div className="md:col-span-1 pt-4 border-t border-border/60">
@@ -895,7 +938,7 @@ export default function QuickRegistrationPage() {
                     className="w-full h-12 px-4 py-2.5 text-sm rounded-xl border border-border bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 transition-all cursor-pointer"
                   >
                     <option value="" disabled>Select Office...</option>
-                    {OFFICES.map(off => (
+                    {filteredOffices.map(off => (
                       <option key={off.id} value={off.id}>{off.name}</option>
                     ))}
                   </select>

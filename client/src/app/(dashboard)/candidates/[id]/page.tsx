@@ -527,6 +527,7 @@ export default function CandidateDetailPage() {
               <InfoItem icon={MapPin} label="Address" value={[pi.address, pi.city, pi.state, pi.country].filter(Boolean).join(', ')} />
               <InfoItem icon={GraduationCap} label="Education" value={pi.educationLevel} />
               <InfoItem icon={Briefcase} label="Job" value={pi.job} />
+              <InfoItem icon={Globe} label="Deployment Country" value={c.deploymentCountry || pi.deploymentCountry} />
               <InfoItem icon={FileText} label="ID Number" value={pi.idNumber} />
               <div className="group flex flex-col py-3 px-4 rounded-2xl hover:bg-primary/5 transition-colors border border-transparent hover:border-primary/10 min-w-0 bg-gray-50 border-gray-200">
                 <div className="flex items-center justify-between mb-1">

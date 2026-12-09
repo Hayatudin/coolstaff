@@ -7,6 +7,7 @@ import { Copy, Check, ArrowLeft, Loader2, User, Calendar, Globe, Briefcase, Grad
 import { useSession } from '@/lib/auth-client';
 import { getFileUrl } from '@/lib/utils';
 import BrokerSelect from '@/components/ui/BrokerSelect';
+import { useCvCountriesQuery } from '@/hooks/useQueryHooks';
 
 interface QuickRegistration {
   id: string;
@@ -35,6 +36,7 @@ interface QuickRegistration {
   passportImageUrl?: string | null;
   createdAt: string;
   agency?: string | null;
+  deploymentCountry?: string | null;
   passportType?: string | null;
   languages?: string[] | null;
   laborID?: string | null;
@@ -78,6 +80,8 @@ export default function QuickRegistrationPreviewPage({ params }: { params: Promi
   const router = useRouter();
   const { data: session } = useSession();
   const isSuperAdmin = (session?.user as any)?.role === 'super_admin';
+  const { data: cvCountriesData } = useCvCountriesQuery();
+  const deploymentCountries = cvCountriesData?.countries || [];
   const [data, setData] = useState<QuickRegistration | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -262,6 +266,7 @@ export default function QuickRegistrationPreviewPage({ params }: { params: Promi
     relativeIdImageUrl: undefined as string | undefined,
     videoUrl: undefined as string | undefined,
     agency: '',
+    deploymentCountry: '',
     passportType: 'scan',
     languages: [] as string[],
     laborID: '',
@@ -461,6 +466,7 @@ export default function QuickRegistrationPreviewPage({ params }: { params: Promi
       relativeIdImageUrl: undefined,
       videoUrl: undefined,
       agency: reg.agency || 'daera',
+      deploymentCountry: reg.deploymentCountry || '',
       passportType: reg.passportType || 'scan',
       languages: Array.isArray(reg.languages) ? reg.languages : [],
       laborID: reg.laborID || '',
@@ -510,6 +516,7 @@ export default function QuickRegistrationPreviewPage({ params }: { params: Promi
         relativePhones: editForm.relativePhones.filter(p => p.trim() !== ''),
         jobExperience: JSON.stringify(editForm.jobExperience),
         agency: editForm.agency || 'daera',
+        deploymentCountry: editForm.deploymentCountry || null,
         passportType: editForm.passportType || 'scan',
         languages: editForm.languages,
         laborID: editForm.laborID || null,
@@ -725,6 +732,7 @@ export default function QuickRegistrationPreviewPage({ params }: { params: Promi
           <CopyField label="Gender" value={data.gender || ''} icon={<User size={16} />} />
           <CopyField label="Broker" value={data.broker?.name || (data as any).brokerName || ''} icon={<Users size={16} />} />
           <CopyField label="Agency" value={data.agency ? data.agency.charAt(0).toUpperCase() + data.agency.slice(1) : 'Daera'} icon={<BookOpen size={16} />} />
+          <CopyField label="Deployment Country" value={data.deploymentCountry || ''} icon={<Globe size={16} />} />
           <CopyField label="Marital Status" value={data.maritalStatus || ''} icon={<Heart size={16} />} />
           {data.numberOfChildren > 0 && (
             <CopyField label="Number of Children" value={String(data.numberOfChildren)} icon={<Baby size={16} />} />
@@ -1352,6 +1360,23 @@ export default function QuickRegistrationPreviewPage({ params }: { params: Promi
                         <option value="daera">Daera</option>
                         <option value="coolstaff">Coolstaff</option>
                         <option value="boss">Boss</option>
+                      </select>
+                    </div>
+
+                    {/* Deployment Country Dropdown */}
+                    <div className="md:col-span-2">
+                      <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-1">
+                        Deployment Country
+                      </label>
+                      <select
+                        value={editForm.deploymentCountry}
+                        onChange={e => setEditForm(prev => ({ ...prev, deploymentCountry: e.target.value }))}
+                        className="w-full px-4 py-2.5 rounded-xl border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 bg-white text-text-primary transition-all cursor-pointer"
+                      >
+                        <option value="">Select Deployment Country...</option>
+                        {deploymentCountries.map(c => (
+                          <option key={c.id} value={c.name}>{c.name}</option>
+                        ))}
                       </select>
                     </div>
 

@@ -13,6 +13,7 @@ import { allCountries } from '@/data/countries';
 import { Plus, Trash2, AlertTriangle, Video } from 'lucide-react';
 import { getFileUrl } from '@/lib/utils';
 import FileUpload from '@/components/ui/FileUpload';
+import { useCvCountriesQuery } from '@/hooks/useQueryHooks';
 
 const jobOptions = ['House Maid', 'Driver', 'Babysitter', 'Cook', 'Nurse', 'Cleaner', 'Caregiver'];
 
@@ -208,6 +209,8 @@ export default function PersonalInfoForm({
   };
 
   // Ensure there's at least one empty experience object to render the fields
+  const { data: cvCountriesData } = useCvCountriesQuery();
+  const deploymentCountries = cvCountriesData?.countries || [];
   const experiences = data.workExperience?.length > 0 ? data.workExperience : [{ experienceStatus: 'New', country: '', yearsOfExperience: '' }];
 
   // Helper for capitalization
@@ -479,6 +482,19 @@ export default function PersonalInfoForm({
               onCreate={onBrokerCreate}
             />
             {isBrokerMismatch(data.brokerId, quickRegistrationData, brokers) && <MismatchAlert />}
+          </div>
+
+          {/* Deployment Country Dropdown */}
+          <div>
+            <Select
+              label="Deployment Country"
+              required
+              options={deploymentCountries.map(c => ({ value: c.name, label: c.name }))}
+              value={data.deploymentCountry || ''}
+              onChange={v => onChange('deploymentCountry', v)}
+              placeholder="Select deployment country"
+            />
+            {isStringMismatch(data.deploymentCountry, quickRegistrationData?.deploymentCountry) && <MismatchAlert />}
           </div>
         </div>
       </section>

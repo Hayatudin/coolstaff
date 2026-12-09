@@ -16,6 +16,8 @@ import MultiSelect from '@/components/ui/MultiSelect';
 import { Candidate } from '@/types';
 
 import { useCandidates, clearCandidatesCache } from '@/hooks/useCandidates';
+import { useCvCountriesQuery } from '@/hooks/useQueryHooks';
+import { filterTemplatesForCountry } from '@/lib/cvCountries';
 import { cn, getFileUrl, convertImageToBase64 } from '@/lib/utils';
 import { buildCvFileName, dataUrlToBlob, downloadBlob, downloadCvWithVideo, fetchCandidateVideoAsset } from '@/lib/cvDownload';
 import { authClient } from '@/lib/auth-client';
@@ -1643,7 +1645,15 @@ function ChangeTemplateModal({
   isLoading: boolean;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
-  const others = TEMPLATES;
+  const { data: cvCountriesData } = useCvCountriesQuery();
+  const countriesList = cvCountriesData?.countries || [];
+  const candidateDeploymentCountry =
+    candidate?.deploymentCountry || candidate?.personalInfo?.deploymentCountry || null;
+  const { matchedCountry, templates: others } = filterTemplatesForCountry(
+    TEMPLATES,
+    candidateDeploymentCountry,
+    countriesList
+  );
 
   // Add Enter key trigger
   useEffect(() => {
@@ -1668,6 +1678,11 @@ function ChangeTemplateModal({
             <h2 className="text-lg font-bold text-text-primary">Change CV Template</h2>
             <p className="text-xs text-text-secondary mt-0.5">
               Select a new design layout for <strong>{candidate.passportData?.givenNames} {candidate.passportData?.surname}</strong>
+              {matchedCountry && (
+                <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[11px] font-semibold">
+                  Country: {matchedCountry.name}
+                </span>
+              )}
             </p>
           </div>
           <button onClick={onClose} className="p-2 rounded-lg hover:bg-gray-200 transition-colors text-text-tertiary hover:text-text-primary">

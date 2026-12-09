@@ -19,7 +19,8 @@ import { api } from '@/lib/api';
 import { getFileUrl, cn, convertImageToBase64, getApiBaseUrl } from '@/lib/utils';
 import { buildCvFileName, dataUrlToBlob, downloadBlob, downloadCvWithVideo, fetchCandidateVideoAsset } from '@/lib/cvDownload';
 import { useSession } from '@/lib/auth-client';
-import { useLeadersQuery, useInvalidateQueries, invalidateCandidateStateQueries } from '@/hooks/useQueryHooks';
+import { useLeadersQuery, useInvalidateQueries, invalidateCandidateStateQueries, useCvCountriesQuery } from '@/hooks/useQueryHooks';
+import { filterTemplatesForCountry } from '@/lib/cvCountries';
 
 // Import CV templates
 import ALMTemplate from '@/components/cv/templates/ALMTemplate';
@@ -95,6 +96,7 @@ interface BrokerCandidate {
   price?: string | null;
   videoUrl?: string | null;
   allowVideo?: boolean;
+  deploymentCountry?: string | null;
 }
 
 export default function BrokerCandidatesPage() {
@@ -108,6 +110,7 @@ export default function BrokerCandidatesPage() {
   const [candidates, setCandidates] = useState<BrokerCandidate[]>([]);
 
   const { data: fetchedLeaders = [], refetch: refetchLeaders } = useLeadersQuery();
+  const { data: cvCountriesData } = useCvCountriesQuery();
   const invalidateQueries = useInvalidateQueries();
   const queryClient = useQueryClient();
   const sortedLeaders = useMemo(() => {
@@ -1740,7 +1743,7 @@ export default function BrokerCandidatesPage() {
                           title={Boolean(activeTmplId) && role !== 'super_admin' ? "Template Change (Super Admin Only)" : undefined}
                         >
                           <option value="" disabled>Select Agency...</option>
-                          {TEMPLATES.map(t => (
+                          {filterTemplatesForCountry(TEMPLATES, candidate.deploymentCountry, cvCountriesData?.countries || []).templates.map(t => (
                             <option key={t.id} value={t.id}>{t.name}</option>
                           ))}
                         </select>

@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
-import { useQuickRegistrationsQuery, useBrokersQuery, useInvalidateQueries } from '@/hooks/useQueryHooks';
+import { useQuickRegistrationsQuery, useBrokersQuery, useInvalidateQueries, useCvCountriesQuery } from '@/hooks/useQueryHooks';
 import { useSession } from '@/lib/auth-client';
 import { getFileUrl } from '@/lib/utils';
 import BrokerSelect from '@/components/ui/BrokerSelect';
@@ -46,6 +46,7 @@ interface QuickReg {
   brokerId?: string | null;
   broker?: { id: string; name: string } | null;
   agency?: string | null;
+  deploymentCountry?: string | null;
   passportType?: string | null;
   languages?: string[] | null;
   laborID?: string | null;
@@ -172,6 +173,7 @@ export default function QuickRegisteredPage() {
     relativeIdImageUrl: undefined as string | undefined,
     videoUrl: undefined as string | undefined,
     agency: '',
+    deploymentCountry: '',
     passportType: 'scan',
     languages: [] as string[],
     laborID: '',
@@ -227,6 +229,8 @@ export default function QuickRegisteredPage() {
 
   const { data: fetchedRegs = [], isLoading: isRegLoading } = useQuickRegistrationsQuery();
   const { data: fetchedBrokers = [], isLoading: isBrokersLoading } = useBrokersQuery();
+  const { data: cvCountriesData } = useCvCountriesQuery();
+  const deploymentCountries = cvCountriesData?.countries || [];
   const invalidateQueries = useInvalidateQueries();
 
   const handleCreateBroker = async (name: string) => {
@@ -487,6 +491,7 @@ export default function QuickRegisteredPage() {
       relativeIdImageUrl: undefined,
       videoUrl: undefined,
       agency: reg.agency || 'daera',
+      deploymentCountry: reg.deploymentCountry || '',
       passportType: reg.passportType || 'scan',
       languages: Array.isArray(reg.languages) ? reg.languages : [],
       laborID: reg.laborID || '',
@@ -536,6 +541,7 @@ export default function QuickRegisteredPage() {
         relativePhones: editForm.relativePhones.filter(p => p.trim() !== ''),
         jobExperience: JSON.stringify(editForm.jobExperience),
         agency: editForm.agency || 'daera',
+        deploymentCountry: editForm.deploymentCountry || null,
         passportType: editForm.passportType || 'scan',
         languages: editForm.languages,
         laborID: editForm.laborID || null,
@@ -632,6 +638,7 @@ export default function QuickRegisteredPage() {
                 <th className="px-6 py-4 font-semibold whitespace-nowrap">Passport No.</th>
                 {isSuperAdmin && <th className="px-6 py-4 font-semibold whitespace-nowrap">Registrar</th>}
                 <th className="px-6 py-4 font-semibold whitespace-nowrap">Agency</th>
+                <th className="px-6 py-4 font-semibold whitespace-nowrap">Country</th>
                 <th className="px-6 py-4 font-semibold whitespace-nowrap">Broker</th>
                 <th className="px-6 py-4 font-semibold whitespace-nowrap">Status</th>
                 <th className="px-6 py-4 font-semibold whitespace-nowrap">Date</th>
@@ -642,7 +649,7 @@ export default function QuickRegisteredPage() {
             <tbody className="divide-y divide-border/20">
               {loading ? (
                 <tr>
-                  <td colSpan={isSuperAdmin ? 9 : 8} className="px-6 py-12 text-center">
+                  <td colSpan={isSuperAdmin ? 10 : 9} className="px-6 py-12 text-center">
                     <div className="flex flex-col items-center gap-3">
                       <Loader2 size={32} className="text-primary animate-spin" />
                       <p className="text-sm font-medium text-text-tertiary">Loading registrations...</p>
@@ -696,6 +703,15 @@ export default function QuickRegisteredPage() {
                         <span className="capitalize px-2.5 py-1 rounded-md bg-gray-100 border border-gray-200 font-semibold text-text-primary text-[10px]">
                           {r.agency || 'daera'}
                         </span>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        {r.deploymentCountry ? (
+                          <span className="px-2.5 py-1 rounded-md bg-blue-50 border border-blue-200 font-semibold text-blue-700 text-[10px]">
+                            {r.deploymentCountry}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-text-tertiary">—</span>
+                        )}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-xs text-text-secondary font-semibold">
                         {r.broker?.name || '—'}
@@ -1202,6 +1218,23 @@ export default function QuickRegisteredPage() {
                         <option value="daera">Daera</option>
                         <option value="coolstaff">Coolstaff</option>
                         <option value="boss">Boss</option>
+                      </select>
+                    </div>
+
+                    {/* Deployment Country Dropdown */}
+                    <div className="md:col-span-2">
+                      <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-1">
+                        Deployment Country
+                      </label>
+                      <select
+                        value={editForm.deploymentCountry}
+                        onChange={e => setEditForm(prev => ({ ...prev, deploymentCountry: e.target.value }))}
+                        className="w-full px-4 py-2.5 rounded-xl border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 bg-white text-text-primary transition-all cursor-pointer"
+                      >
+                        <option value="">Select Deployment Country...</option>
+                        {deploymentCountries.map(c => (
+                          <option key={c.id} value={c.name}>{c.name}</option>
+                        ))}
                       </select>
                     </div>
 

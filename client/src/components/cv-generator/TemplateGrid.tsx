@@ -2,13 +2,20 @@
 
 import React from 'react';
 import { cn } from '@/lib/utils';
-import { Check } from 'lucide-react';
+import { Check, ArrowRightLeft } from 'lucide-react';
 import { CVTemplate } from '@/types';
+import { DeploymentCountryItem } from '@/lib/cvCountries';
 
 interface TemplateGridProps {
   templates: CVTemplate[];
   selectedId: string | null;
   onSelect: (id: string) => void;
+  title?: string;
+  canManageCountries?: boolean;
+  countries?: DeploymentCountryItem[];
+  currentCountryId?: string | null;
+  onMoveTemplate?: (templateId: string, targetCountryId: string) => void;
+  movingTemplateId?: string | null;
 }
 
 const templateColors: Record<string, { from: string; to: string; accent: string }> = {
@@ -19,70 +26,110 @@ const templateColors: Record<string, { from: string; to: string; accent: string 
   elegant: { from: 'from-amber-500', to: 'to-yellow-600', accent: 'bg-amber-500' },
 };
 
-export default function TemplateGrid({ templates, selectedId, onSelect }: TemplateGridProps) {
+export default function TemplateGrid({
+  templates,
+  selectedId,
+  onSelect,
+  title = 'Choose CV Template',
+  canManageCountries = false,
+  countries = [],
+  currentCountryId,
+  onMoveTemplate,
+  movingTemplateId = null,
+}: TemplateGridProps) {
   return (
     <div>
-      <label className="text-sm font-medium text-text-secondary block mb-3">Choose CV Template</label>
+      <label className="text-sm font-medium text-text-secondary block mb-3">{title}</label>
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
         {templates.map((template) => {
           const isSelected = selectedId === template.id;
           const colors = templateColors[template.category];
+          const otherCountries = countries.filter((c) => c.id !== currentCountryId);
           return (
-            <button
+            <div
               key={template.id}
-              type="button"
-              onClick={() => onSelect(template.id)}
               className={cn(
-                'relative rounded-xl border-2 overflow-hidden transition-all duration-300 cursor-pointer group text-left',
+                'relative rounded-xl border-2 overflow-hidden transition-all duration-300 flex flex-col bg-surface',
                 isSelected
                   ? 'border-primary shadow-lg shadow-primary/20 scale-[1.02]'
                   : 'border-border hover:border-primary/40 hover:shadow-md'
               )}
             >
-              {/* Template Preview */}
-              <div className="aspect-[3/4] bg-white relative flex flex-col border-b border-border overflow-hidden">
-                {/* Real Template Header */}
-                <div className="w-full h-[60px] bg-slate-50 flex-shrink-0">
-                  {template.thumbnail ? (
-                    <img src={template.thumbnail} className="w-full h-full object-contain object-top" alt={template.name} />
-                  ) : (
-                    <div className={cn('w-full h-full bg-gradient-to-br', colors.from, colors.to)} />
-                  )}
-                </div>
-                
-                {/* Simulated CV layout lines below it to fill space */}
-                <div className="flex-1 w-full bg-slate-50 p-3 opacity-60">
-                   <div className="space-y-1.5">
-                     <div className="h-1.5 bg-slate-300 rounded w-3/4" />
-                     <div className="h-1 bg-slate-200 rounded w-1/2" />
-                     <div className="mt-3 space-y-1">
-                       {[...Array(5)].map((_, i) => (
-                         <div key={i} className="h-1 bg-slate-200 rounded" style={{ width: `${70 + ((i * 17) % 30)}%` }} />
-                       ))}
-                     </div>
-                   </div>
-                </div>
-
-                {/* Selected checkmark */}
-                {isSelected && (
-                  <div className="absolute top-2 right-2 w-6 h-6 bg-primary rounded-full flex items-center justify-center shadow-md z-10 animate-scale-pop">
-                    <Check size={12} className="text-white" strokeWidth={3} />
+              <button
+                type="button"
+                onClick={() => onSelect(template.id)}
+                className="flex-1 flex flex-col cursor-pointer group text-left w-full"
+              >
+                {/* Template Preview */}
+                <div className="aspect-[3/4] w-full bg-white relative flex flex-col border-b border-border overflow-hidden">
+                  {/* Real Template Header */}
+                  <div className="w-full h-[60px] bg-slate-50 flex-shrink-0">
+                    {template.thumbnail ? (
+                      <img src={template.thumbnail} className="w-full h-full object-contain object-top" alt={template.name} />
+                    ) : (
+                      <div className={cn('w-full h-full bg-gradient-to-br', colors.from, colors.to)} />
+                    )}
                   </div>
-                )}
+                  
+                  {/* Simulated CV layout lines below it to fill space */}
+                  <div className="flex-1 w-full bg-slate-50 p-3 opacity-60">
+                     <div className="space-y-1.5">
+                       <div className="h-1.5 bg-slate-300 rounded w-3/4" />
+                       <div className="h-1 bg-slate-200 rounded w-1/2" />
+                       <div className="mt-3 space-y-1">
+                         {[...Array(5)].map((_, i) => (
+                           <div key={i} className="h-1 bg-slate-200 rounded" style={{ width: `${70 + ((i * 17) % 30)}%` }} />
+                         ))}
+                       </div>
+                     </div>
+                  </div>
 
-                {/* Hover overlay */}
-                <div className="absolute inset-0 bg-black/0 group-hover:bg-black/5 transition-colors duration-200 z-0" />
-              </div>
+                  {/* Selected checkmark */}
+                  {isSelected && (
+                    <div className="absolute top-2 right-2 w-6 h-6 bg-primary rounded-full flex items-center justify-center shadow-md z-10 animate-scale-pop">
+                      <Check size={12} className="text-white" strokeWidth={3} />
+                    </div>
+                  )}
 
-              {/* Template Info */}
-              <div className="p-3 bg-surface">
-                <div className="flex items-center gap-2 mb-1">
-                  <div className={cn('w-2 h-2 rounded-full', colors.accent)} />
-                  <p className="text-sm font-semibold text-text-primary">{template.name}</p>
+                  {/* Hover overlay */}
+                  <div className="absolute inset-0 bg-black/0 group-hover:bg-black/5 transition-colors duration-200 z-0" />
                 </div>
-                <p className="text-xs text-text-tertiary line-clamp-2">{template.description}</p>
-              </div>
-            </button>
+
+                {/* Template Info */}
+                <div className="p-3 bg-surface">
+                  <div className="flex items-center gap-2 mb-1">
+                    <div className={cn('w-2 h-2 rounded-full', colors.accent)} />
+                    <p className="text-sm font-semibold text-text-primary">{template.name}</p>
+                  </div>
+                  <p className="text-xs text-text-tertiary line-clamp-2">{template.description}</p>
+                </div>
+              </button>
+
+              {canManageCountries && otherCountries.length > 0 && onMoveTemplate && (
+                <div className="px-2.5 py-2 border-t border-border/60 bg-gray-50/80 flex items-center gap-1.5">
+                  <ArrowRightLeft size={11} className="text-text-tertiary shrink-0" />
+                  <select
+                    value=""
+                    disabled={movingTemplateId === template.id}
+                    onChange={(e) => {
+                      const targetId = e.target.value;
+                      if (targetId) onMoveTemplate(template.id, targetId);
+                    }}
+                    className="w-full text-[11px] font-semibold text-text-secondary bg-white border border-border rounded-lg px-2 py-1 focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer disabled:opacity-50"
+                    title="Move template to another country"
+                  >
+                    <option value="">
+                      {movingTemplateId === template.id ? 'Moving...' : 'Move to country...'}
+                    </option>
+                    {otherCountries.map((country) => (
+                      <option key={country.id} value={country.id}>
+                        Move to {country.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
           );
         })}
       </div>

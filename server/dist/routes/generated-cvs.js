@@ -129,6 +129,7 @@ const formatCandidate = (c) => {
         visaSelected: c.visaSelected,
         visaDate: c.visaDate ? new Date(c.visaDate).toISOString() : null,
         salary: c.salary || '1000SR',
+        deploymentCountry: c.deploymentCountry || null,
         cvDownloaded: false,
     };
 };

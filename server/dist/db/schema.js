@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.rolePermission = exports.passport = exports.preRegisteredVideo = exports.invoiceRelations = exports.invoice = exports.quickRegistrationRelations = exports.quickRegistration = exports.verification = exports.accountRelations = exports.account = exports.sessionRelations = exports.session = exports.userRelations = exports.user = exports.notification = exports.generatedCvRelations = exports.generatedCv = exports.candidateRelations = exports.candidate = exports.leaderRelations = exports.leader = exports.brokerRelations = exports.broker = exports.generateId = void 0;
+exports.cvTemplateCountry = exports.deploymentCountry = exports.rolePermission = exports.passport = exports.preRegisteredVideo = exports.invoiceRelations = exports.invoice = exports.quickRegistrationRelations = exports.quickRegistration = exports.verification = exports.accountRelations = exports.account = exports.sessionRelations = exports.session = exports.userRelations = exports.user = exports.notification = exports.generatedCvRelations = exports.generatedCv = exports.candidateRelations = exports.candidate = exports.leaderRelations = exports.leader = exports.brokerRelations = exports.broker = exports.generateId = void 0;
 const mysql_core_1 = require("drizzle-orm/mysql-core");
 const drizzle_orm_1 = require("drizzle-orm");
 const crypto_1 = __importDefault(require("crypto"));
@@ -113,6 +113,7 @@ exports.candidate = (0, mysql_core_1.mysqlTable)('Candidate', {
     travelDate: (0, mysql_core_1.datetime)('travelDate'),
     agencyStatus: (0, mysql_core_1.varchar)('agencyStatus', { length: 255 }).notNull().default('Under Process'),
     agencySelected: (0, mysql_core_1.boolean)('agencySelected').notNull().default(false),
+    deploymentCountry: (0, mysql_core_1.varchar)('deploymentCountry', { length: 255 }),
     laborID: (0, mysql_core_1.varchar)('laborID', { length: 255 }),
     brokerId: (0, mysql_core_1.varchar)('brokerId', { length: 255 }),
     registeredById: (0, mysql_core_1.varchar)('registeredById', { length: 255 }),
@@ -277,6 +278,7 @@ exports.quickRegistration = (0, mysql_core_1.mysqlTable)('QuickRegistration', {
     videoUrl: (0, mysql_core_1.varchar)('videoUrl', { length: 500 }),
     languages: (0, mysql_core_1.json)('languages'),
     allowVideo: (0, mysql_core_1.boolean)('allowVideo').notNull().default(false),
+    deploymentCountry: (0, mysql_core_1.varchar)('deploymentCountry', { length: 255 }),
     laborID: (0, mysql_core_1.varchar)('laborID', { length: 255 }),
     brokerId: (0, mysql_core_1.varchar)('brokerId', { length: 255 }),
     registeredById: (0, mysql_core_1.varchar)('registeredById', { length: 255 }),
@@ -346,5 +348,19 @@ exports.passport = (0, mysql_core_1.mysqlTable)('Passport', {
 exports.rolePermission = (0, mysql_core_1.mysqlTable)('RolePermission', {
     role: (0, mysql_core_1.varchar)('role', { length: 64 }).primaryKey(),
     allowedRoutes: (0, mysql_core_1.json)('allowedRoutes').$type().notNull(),
+    updatedAt: (0, mysql_core_1.datetime)('updatedAt').notNull().default((0, drizzle_orm_1.sql) `CURRENT_TIMESTAMP`),
+});
+// ── DeploymentCountry ───────────────────────────────────────────────────────
+exports.deploymentCountry = (0, mysql_core_1.mysqlTable)('DeploymentCountry', {
+    id: (0, mysql_core_1.varchar)('id', { length: 191 }).primaryKey(),
+    name: (0, mysql_core_1.varchar)('name', { length: 191 }).notNull(),
+    sortOrder: (0, mysql_core_1.int)('sortOrder').notNull().default(0),
+    createdAt: (0, mysql_core_1.datetime)('createdAt').notNull().default((0, drizzle_orm_1.sql) `CURRENT_TIMESTAMP`),
+    updatedAt: (0, mysql_core_1.datetime)('updatedAt').notNull().default((0, drizzle_orm_1.sql) `CURRENT_TIMESTAMP`),
+});
+// ── CvTemplateCountry ───────────────────────────────────────────────────────
+exports.cvTemplateCountry = (0, mysql_core_1.mysqlTable)('CvTemplateCountry', {
+    templateId: (0, mysql_core_1.varchar)('templateId', { length: 191 }).primaryKey(),
+    countryId: (0, mysql_core_1.varchar)('countryId', { length: 191 }).notNull(),
     updatedAt: (0, mysql_core_1.datetime)('updatedAt').notNull().default((0, drizzle_orm_1.sql) `CURRENT_TIMESTAMP`),
 });

@@ -123,6 +123,7 @@ export const candidate = mysqlTable('Candidate', {
   travelDate: datetime('travelDate'),
   agencyStatus: varchar('agencyStatus', { length: 255 }).notNull().default('Under Process'),
   agencySelected: boolean('agencySelected').notNull().default(false),
+  deploymentCountry: varchar('deploymentCountry', { length: 255 }),
   laborID: varchar('laborID', { length: 255 }),
   brokerId: varchar('brokerId', { length: 255 }),
   registeredById: varchar('registeredById', { length: 255 }),
@@ -299,6 +300,7 @@ export const quickRegistration = mysqlTable('QuickRegistration', {
   videoUrl: varchar('videoUrl', { length: 500 }),
   languages: json('languages'),
   allowVideo: boolean('allowVideo').notNull().default(false),
+  deploymentCountry: varchar('deploymentCountry', { length: 255 }),
   laborID: varchar('laborID', { length: 255 }),
   brokerId: varchar('brokerId', { length: 255 }),
   registeredById: varchar('registeredById', { length: 255 }),
@@ -374,6 +376,22 @@ export const passport = mysqlTable('Passport', {
 export const rolePermission = mysqlTable('RolePermission', {
   role: varchar('role', { length: 64 }).primaryKey(),
   allowedRoutes: json('allowedRoutes').$type<string[]>().notNull(),
+  updatedAt: datetime('updatedAt').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+// ── DeploymentCountry ───────────────────────────────────────────────────────
+export const deploymentCountry = mysqlTable('DeploymentCountry', {
+  id: varchar('id', { length: 191 }).primaryKey(),
+  name: varchar('name', { length: 191 }).notNull(),
+  sortOrder: int('sortOrder').notNull().default(0),
+  createdAt: datetime('createdAt').notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: datetime('updatedAt').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+// ── CvTemplateCountry ───────────────────────────────────────────────────────
+export const cvTemplateCountry = mysqlTable('CvTemplateCountry', {
+  templateId: varchar('templateId', { length: 191 }).primaryKey(),
+  countryId: varchar('countryId', { length: 191 }).notNull(),
   updatedAt: datetime('updatedAt').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 

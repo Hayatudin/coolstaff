@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { CvCountriesResponse, DEFAULT_CV_COUNTRIES_DATA } from '@/lib/cvCountries';
 
 // --- Query Keys ---
 export const QUERY_KEYS = {
@@ -15,6 +16,7 @@ export const QUERY_KEYS = {
   users: ['users'],
   notifications: ['notifications'],
   rolePermissions: ['rolePermissions'],
+  cvCountries: ['cvCountries'],
 };
 
 // --- API Fetchers ---
@@ -191,6 +193,32 @@ export function useRolePermissionsQuery() {
     queryKey: QUERY_KEYS.rolePermissions,
     queryFn: fetchRolePermissionsApi,
     staleTime: 1000 * 60 * 5, // 5 minutes cache
+  });
+}
+
+export async function fetchCvCountriesApi(): Promise<CvCountriesResponse> {
+  try {
+    const res = await api('/api/settings/cv-countries', { cache: 'no-store' });
+    if (!res.ok) return DEFAULT_CV_COUNTRIES_DATA;
+    const data = await res.json();
+    if (Array.isArray(data?.countries)) {
+      return {
+        countries: data.countries,
+        templateCountryMap: data.templateCountryMap || {},
+      };
+    }
+    return DEFAULT_CV_COUNTRIES_DATA;
+  } catch (err) {
+    console.warn('Failed to fetch CV countries:', err);
+    return DEFAULT_CV_COUNTRIES_DATA;
+  }
+}
+
+export function useCvCountriesQuery() {
+  return useQuery({
+    queryKey: QUERY_KEYS.cvCountries,
+    queryFn: fetchCvCountriesApi,
+    staleTime: 1000 * 60 * 2,
   });
 }
 

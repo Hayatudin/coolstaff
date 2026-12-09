@@ -66,7 +66,7 @@ const emptyPersonalInfo: CandidatePersonalInfo = {
   state: '', country: '', educationLevel: '', languages: [],
   workExperience: [], skills: [], medicalStatus: 'Pending', knownConditions: '',
   emergencyContactName: '', emergencyContactRelation: '', emergencyContactPhone: '', emergencyContactAddress: '',
-  additionalPhones: [], brokerId: '', salary: '1000SR',
+  additionalPhones: [], brokerId: '', salary: '1000SR', deploymentCountry: '',
 };
 
 const convertDateStr = (dateStr?: string | null): string => {
@@ -278,6 +278,7 @@ function RegistrationContent() {
 
         // Broker and Quick Registration files:
         brokerId: quickRegistration.brokerId || quickRegistration.broker?.id || prev.brokerId,
+        deploymentCountry: quickRegistration.deploymentCountry || prev.deploymentCountry || '',
         cocDocumentUrl: quickRegistration.cocDocumentUrl || '',
         labourIdUrl: quickRegistration.labourIdUrl || '',
         laborID: quickRegistration.laborID || quickRegistration.laborId || '',
@@ -408,7 +409,11 @@ function RegistrationContent() {
         const c = await res.json();
         if (c && isMounted) {
           setPassportData(c.passportData || emptyPassportData);
-          setPersonalInfo({ ...(c.personalInfo || emptyPersonalInfo), laborID: c.laborID || c.personalInfo?.laborID || '' });
+          setPersonalInfo({
+            ...(c.personalInfo || emptyPersonalInfo),
+            laborID: c.laborID || c.personalInfo?.laborID || '',
+            deploymentCountry: c.deploymentCountry || c.personalInfo?.deploymentCountry || '',
+          });
           if (c.agency) setCandidateAgency(c.agency);
           setPassportImage(c.passportImageUrl || null);
           setFacePhoto(c.facePhotoUrl || null);
@@ -427,7 +432,11 @@ function RegistrationContent() {
         const c = candidates.find((x: any) => x.id === editId);
         if (c) {
           setPassportData(c.passportData);
-          setPersonalInfo({ ...(c.personalInfo || emptyPersonalInfo), laborID: c.laborID || c.personalInfo?.laborID || '' });
+          setPersonalInfo({
+            ...(c.personalInfo || emptyPersonalInfo),
+            laborID: c.laborID || c.personalInfo?.laborID || '',
+            deploymentCountry: c.deploymentCountry || c.personalInfo?.deploymentCountry || '',
+          });
           if (c.agency) setCandidateAgency(c.agency);
           setPassportImage(c.passportImageUrl || null);
           setFacePhoto(c.facePhotoUrl || null);
@@ -692,6 +701,7 @@ function RegistrationContent() {
           
           // Merge from Quick Registration if found:
           brokerId: (quickReg ? (quickReg.brokerId || quickReg.broker?.id) : '') || prev.brokerId,
+          deploymentCountry: (quickReg ? quickReg.deploymentCountry : '') || prev.deploymentCountry || '',
           cocDocumentUrl: (quickReg ? quickReg.cocDocumentUrl : '') || prev.cocDocumentUrl || '',
           labourIdUrl: (quickReg ? quickReg.labourIdUrl : '') || prev.labourIdUrl || '',
           laborID: (quickReg ? (quickReg.laborID || quickReg.laborId) : '') || prev.laborID || '',
@@ -782,6 +792,11 @@ function RegistrationContent() {
               }),
           registeredById: session?.user?.id || null,
           quickRegistrationId: quickRegistrationId || null,
+          deploymentCountry:
+            personalInfo.deploymentCountry ||
+            quickRegData?.deploymentCountry ||
+            (isEditMode ? candidates.find(c => c.id === editId)?.deploymentCountry : undefined) ||
+            null,
           agency: (personalInfo as any).agency || candidateAgency || quickRegData?.agency || quickRegData?.office || (isEditMode ? candidates.find(c => c.id === editId)?.agency : undefined) || 'daera',
         }),
       });
