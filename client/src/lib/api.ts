@@ -2,7 +2,7 @@
  * Central API helper for the frontend to communicate with the standalone backend.
  */
 import { authClient } from './auth-client';
-import { getApiBaseUrl } from './utils';
+import { getApiBaseUrl, fetchWithApiFallback } from './utils';
 
 export class ApiError extends Error {
   status: number;
@@ -53,7 +53,7 @@ async function fetchFreshToken(): Promise<string | null> {
     const session = await authClient.getSession({
       fetchOptions: { cache: 'no-store' },
     });
-    const token = session?.data?.session?.token || null;
+    const token = (session?.data as any)?.session?.token || (session?.data as any)?.token || null;
     if (token) {
       cachedToken = token;
       tokenExpiresAt = Date.now() + 4 * 60 * 1000; // 4 minutes
@@ -112,7 +112,7 @@ export async function resolveSessionToken(forceFresh = false): Promise<string | 
       const raw = localStorage.getItem('coolstaff_user_session');
       if (raw) {
         const parsed = JSON.parse(raw);
-        const token = parsed?.data?.session?.token;
+        const token = parsed?.data?.session?.token || parsed?.data?.token;
         if (token) {
           cachedToken = token;
           tokenExpiresAt = Date.now() + 4 * 60 * 1000;
@@ -183,24 +183,13 @@ export async function api(path: string, options: RequestInit = {}) {
   let retried401 = false;
   
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
-    let timeoutId: any = null;
     try {
-      let signal = requestOptions.signal;
-      if (!signal && typeof AbortController !== 'undefined') {
-        const controller = new AbortController();
-        timeoutId = setTimeout(() => {
-          controller.abort(new Error('API request timed out'));
-        }, 30000);
-        signal = controller.signal;
-      }
-
-      const response = await fetch(url, {
-        ...requestOptions,
-        signal,
+      const response = await fetchWithApiFallback(url, requestOptions, {
+        primaryTimeoutMs: 10000,
+        fallbackTimeoutMs: 20000,
       });
-      if (timeoutId) clearTimeout(timeoutId);
       attachSafeBodyMethods(response);
-      
+
       // Handle 401 Unauthorized with single auto-retry after forced live session refresh
       if (response.status === 401 && !retried401) {
         retried401 = true;
@@ -208,23 +197,13 @@ export async function api(path: string, options: RequestInit = {}) {
         const freshToken = await resolveSessionToken(true);
         if (freshToken) {
           (requestOptions.headers as Record<string, string>)['Authorization'] = `Bearer ${freshToken}`;
-          let retryTimeoutId: any = null;
-          let retrySignal = requestOptions.signal;
-          if (!retrySignal && typeof AbortController !== 'undefined') {
-            const retryController = new AbortController();
-            retryTimeoutId = setTimeout(() => {
-              retryController.abort(new Error('API retry timed out'));
-            }, 30000);
-            retrySignal = retryController.signal;
-          }
-          try {
-            const retryResponse = await fetch(url, { ...requestOptions, signal: retrySignal });
-            attachSafeBodyMethods(retryResponse);
-            if (retryResponse.ok) {
-              return retryResponse;
-            }
-          } finally {
-            if (retryTimeoutId) clearTimeout(retryTimeoutId);
+          const retryResponse = await fetchWithApiFallback(url, requestOptions, {
+            primaryTimeoutMs: 10000,
+            fallbackTimeoutMs: 20000,
+          });
+          attachSafeBodyMethods(retryResponse);
+          if (retryResponse.ok) {
+            return retryResponse;
           }
         }
       }
@@ -251,8 +230,6 @@ export async function api(path: string, options: RequestInit = {}) {
 
       return response;
     } catch (err: any) {
-      if (timeoutId) clearTimeout(timeoutId);
-
       if (err instanceof ApiError) {
         throw err;
       }

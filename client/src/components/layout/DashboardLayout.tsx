@@ -148,19 +148,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
           <div className="space-y-1.5">
             <h2 className="text-lg font-extrabold text-gray-900">
-              {isConnectionError ? 'Server Unreachable or Slow Network' : 'Sign In Required'}
+              {isConnectionError ? 'Something went wrong' : 'Sign In Required'}
             </h2>
             <p className="text-sm text-gray-500 leading-relaxed">
               {isConnectionError
-                ? 'We could not verify your session because the server did not respond in time. Please check your connection or retry.'
+                ? 'We could not reach the server right now. Please try again or sign in.'
                 : 'Redirecting you to the sign-in page...'}
             </p>
           </div>
-          {(sessionError as any)?.message && isConnectionError && (
-            <div className="bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-mono text-gray-600 break-words">
-              {(sessionError as any).message}
-            </div>
-          )}
           <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
             {isConnectionError && (
               <button

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Eye, EyeOff, Lock, Mail, User, Loader2, AlertCircle, Home, LogIn, UserPlus } from 'lucide-react';
 import { signIn, signUp, getSession, saveSessionToCache } from '@/lib/auth-client';
 import { DASHBOARD_ROLES, getFirstAllowedRoute, type Role } from '@/lib/role-config';
+import { getDirectApiBaseUrl } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,16 +18,86 @@ const getPostLoginRoute = (role?: string): string => {
   return '/';
 };
 
-const withTimeout = <T,>(promise: Promise<T>, timeoutMs = 12000): Promise<T> => {
+const withTimeout = <T,>(promise: Promise<T>, timeoutMs = 22000): Promise<T> => {
   let timer: any;
   const timeoutPromise = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      reject(new Error('Connection timed out. Please check your network and try again.'));
+      reject(new Error('Connection timed out. Please try again.'));
     }, timeoutMs);
   });
   return Promise.race([promise, timeoutPromise]).finally(() => {
     if (timer) clearTimeout(timer);
   });
+};
+
+const extractAuthPayload = (raw: any): any | null => {
+  if (!raw || typeof raw !== 'object') return null;
+  if (raw.user && typeof raw.user === 'object') return raw;
+  if (raw.data && typeof raw.data === 'object' && raw.data.user && typeof raw.data.user === 'object') {
+    return raw.data;
+  }
+  return null;
+};
+
+const directAuthRequest = async (endpoint: string, body: Record<string, any>) => {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 12000) : null;
+  try {
+    const response = await fetch(`${getDirectApiBaseUrl()}${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(body),
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+
+    const text = await response.text();
+    const trimmed = text.trim();
+    if (!trimmed || trimmed.startsWith('<')) {
+      return { data: null, error: { status: response.status || 502, message: 'Something went wrong. Please try again.' } };
+    }
+
+    const parsed = JSON.parse(trimmed);
+    if (!response.ok) {
+      return {
+        data: null,
+        error: {
+          status: response.status,
+          code: parsed?.code,
+          message: parsed?.message || parsed?.error || 'Something went wrong. Please try again.',
+        },
+      };
+    }
+
+    return { data: parsed, error: null };
+  } catch {
+    return { data: null, error: { status: 0, message: 'Something went wrong. Please try again.' } };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+};
+
+const mapAuthErrorMessage = (err: any, mode: 'signin' | 'signup'): string => {
+  const msg = String(err?.message || '').toLowerCase();
+  const status = Number(err?.status || 0);
+  const code = String(err?.code || '').toUpperCase();
+
+  if (mode === 'signup' && (msg.includes('already exists') || code === 'USER_ALREADY_EXISTS')) {
+    return 'An account with this email already exists. Please sign in instead.';
+  }
+  if (status === 401 || msg.includes('invalid') || msg.includes('credential') || msg.includes('password')) {
+    return 'Invalid email or password. Please verify your credentials.';
+  }
+  if (status === 404 || msg.includes('user not found') || msg.includes('not found')) {
+    return 'No account found with this email address.';
+  }
+  if (msg.includes('timed out')) {
+    return 'Connection timed out. Please try again.';
+  }
+  if (status >= 400 && status < 500 && err?.message && !String(err.message).includes('<')) {
+    return String(err.message);
+  }
+  return 'Something went wrong. Please try again.';
 };
 
 function LoginForm() {
@@ -47,116 +118,79 @@ function LoginForm() {
     setIsLoading(true);
 
     try {
-      if (mode === 'signin') {
-        const executeSignIn = async () => {
-          return await withTimeout(
-            signIn.email({
-              email: email.trim(),
-              password,
-            }),
-            12000
-          );
-        };
+      const trimmedEmail = email.trim();
+      const displayName = name.trim() || trimmedEmail.split('@')[0];
+      const endpoint = mode === 'signin' ? '/api/auth/sign-in/email' : '/api/auth/sign-up/email';
+      const payload =
+        mode === 'signin'
+          ? { email: trimmedEmail, password }
+          : { email: trimmedEmail, password, name: displayName };
 
-        let res: any;
-        try {
-          res = await executeSignIn();
-        } catch (firstErr: any) {
-          console.warn('[Login] Initial attempt stalled or timed out, retrying immediately...', firstErr);
-          await new Promise((r) => setTimeout(r, 400));
-          res = await executeSignIn();
+      const executeAuth = async () =>
+        await withTimeout(
+          mode === 'signin'
+            ? signIn.email({ email: trimmedEmail, password })
+            : signUp.email({ email: trimmedEmail, password, name: displayName }),
+          22000
+        );
+
+      let res: any;
+      try {
+        res = await executeAuth();
+      } catch (firstErr: any) {
+        console.warn(`[${mode}] Initial attempt stalled or failed, retrying...`, firstErr);
+        await new Promise((r) => setTimeout(r, 400));
+        res = await directAuthRequest(endpoint, payload);
+      }
+
+      let authPayload = extractAuthPayload(res?.data);
+
+      // Final direct fallback if response returned neither an explicit error nor user payload
+      if (!res?.error && !authPayload) {
+        const fallbackRes = await directAuthRequest(endpoint, payload);
+        if (fallbackRes.error) {
+          res = fallbackRes;
+        } else {
+          authPayload = extractAuthPayload(fallbackRes.data);
         }
+      }
 
-        if (res.error) {
-          const msg = res.error.message?.toLowerCase() || '';
-          const status = (res.error as any).status;
-
-          if (status === 401 || msg.includes('invalid') || msg.includes('credential') || msg.includes('password')) {
-            setError('Invalid email or password. Please verify your credentials.');
-          } else if (status === 404 || msg.includes('user not found') || msg.includes('not found')) {
-            setError('No account found with this email address.');
-          } else if (status >= 500 || msg.includes('database') || msg.includes('econnrefused') || msg.includes('connect')) {
-            setError('Database unreachable or server temporarily unavailable. Please try again shortly.');
-          } else {
-            setError(res.error.message || 'Failed to sign in. Please try again.');
-          }
-          return;
-        }
-
-        if (res.data && typeof res.data === 'object' && res.data.user) {
-          saveSessionToCache(res.data);
-          let role = (res.data.user as any)?.role as string | undefined;
-
-          if (!role) {
-            try {
-              const sessionRes = await withTimeout(getSession(), 5000);
-              if (sessionRes?.data?.user) {
-                saveSessionToCache(sessionRes.data);
-                role = (sessionRes.data.user as any)?.role;
-              }
-            } catch {
-              // Fallback to default route if session fetch times out
-            }
-          }
-
-          window.location.href = getPostLoginRoute(role);
-          return;
-        }
-
-        setError('Unable to reach the authentication server cleanly. Please verify the server is running and try again.');
-        return;
-      } else {
-        // Sign Up Mode
-        const displayName = name.trim() || email.split('@')[0];
-        const executeSignUp = async () => {
-          return await withTimeout(
-            signUp.email({
-              email: email.trim(),
-              password,
-              name: displayName,
-            }),
-            12000
-          );
-        };
-
-        let res: any;
-        try {
-          res = await executeSignUp();
-        } catch (firstErr: any) {
-          console.warn('[Signup] Initial attempt stalled or timed out, retrying immediately...', firstErr);
-          await new Promise((r) => setTimeout(r, 400));
-          res = await executeSignUp();
-        }
-
-        if (res.error) {
-          const msg = res.error.message?.toLowerCase() || '';
-          if (msg.includes('already exists') || (res.error as any).code === 'USER_ALREADY_EXISTS') {
-            setError('An account with this email already exists. Please sign in instead.');
-          } else {
-            setError(res.error.message || 'Failed to create account.');
-          }
-          return;
-        }
-
-        if (res.data && typeof res.data === 'object' && res.data.user) {
-          saveSessionToCache(res.data);
-          const role = (res.data.user as any)?.role as string | undefined;
-          window.location.href = getPostLoginRoute(role);
-          return;
-        }
-
-        setError('Unable to reach the authentication server cleanly. Please verify the server is running and try again.');
+      if (res?.error) {
+        setError(mapAuthErrorMessage(res.error, mode));
         return;
       }
+
+      if (authPayload) {
+        saveSessionToCache(authPayload);
+        let role = (authPayload.user as any)?.role as string | undefined;
+
+        if (mode === 'signin' && !role) {
+          try {
+            const sessionRes = await withTimeout(getSession(), 5000);
+            if (sessionRes?.data?.user) {
+              saveSessionToCache(sessionRes.data);
+              role = (sessionRes.data.user as any)?.role;
+            }
+          } catch {
+            // Fallback to default route if session fetch times out
+          }
+        }
+
+        window.location.href = getPostLoginRoute(role);
+        return;
+      }
+
+      setError('Something went wrong. Please try again.');
+      return;
     } catch (err: any) {
       console.error('Authentication Error:', err);
-      const isTimeout = err?.message?.includes('timed out');
-      if (isTimeout) {
-        setError('Connection timed out. The server took too long to respond. Please check your network and try again.');
-      } else if (err?.message?.includes('Failed to fetch') || err?.name === 'TypeError') {
-        setError('Cannot connect to the authentication server. Please check your internet connection.');
+      const msg = String(err?.message || '').toLowerCase();
+      if (msg.includes('timed out')) {
+        setError('Connection timed out. Please try again.');
+      } else if (msg.includes('failed to fetch') || err?.name === 'TypeError') {
+        setError('Unable to connect. Please check your internet connection and try again.');
       } else {
-        setError(err?.message || 'An error occurred during authentication.');
+        setError('Something went wrong. Please try again.');
       }
     } finally {
       setIsLoading(false);

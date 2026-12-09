@@ -15,24 +15,173 @@ export function formatDate(dateString: string): string {
   });
 }
 
-export function getApiBaseUrl(): string {
+export function getDirectApiBaseUrl(): string {
+  const envUrl = process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_BETTER_AUTH_URL;
+  if (envUrl && !envUrl.includes('localhost') && !envUrl.includes('127.0.0.1')) {
+    return envUrl.replace(/\/$/, '');
+  }
+
   if (typeof window !== 'undefined') {
     const hostname = window.location.hostname;
     if (hostname !== 'localhost' && hostname !== '127.0.0.1') {
-      // In production browser, use window.location.origin so all /api requests
-      // route seamlessly through the Next.js rewrite proxy.
-      // This completely eliminates CORS preflight, cross-origin cookie restrictions,
-      // and desktop UDP/QUIC HTTP/3 packet drop stalls.
-      return window.location.origin;
+      const bareHost = hostname.replace(/^www\./, '');
+      return bareHost.startsWith('api.') ? window.location.origin : `https://api.${bareHost}`;
     }
   }
 
-  const envUrl = process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_BETTER_AUTH_URL;
-  if (process.env.NODE_ENV === 'production' && (!envUrl || envUrl.includes('localhost'))) {
+  if (process.env.NODE_ENV === 'production') {
     return 'https://api.coolstaffagency.com';
   }
 
   return (envUrl || 'http://localhost:4000').replace(/\/$/, '');
+}
+
+export function getApiBaseUrl(): string {
+  if (typeof window !== 'undefined') {
+    const hostname = window.location.hostname;
+    if (hostname !== 'localhost' && hostname !== '127.0.0.1') {
+      // In production browser, try same-origin first so /api requests use the Next.js rewrite proxy
+      // without CORS preflight; fetchWithApiFallback drops to getDirectApiBaseUrl() if proxy fails.
+      return window.location.origin;
+    }
+  }
+
+  return getDirectApiBaseUrl();
+}
+
+export function getDirectFallbackUrl(requestUrl: string): string | null {
+  if (typeof window === 'undefined') return null;
+
+  const hostname = window.location.hostname;
+  if (hostname === 'localhost' || hostname === '127.0.0.1') {
+    return null;
+  }
+
+  const directBase = getDirectApiBaseUrl();
+  const origin = window.location.origin;
+  if (!directBase || directBase === origin) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(requestUrl, origin);
+    if (parsed.origin === origin && (parsed.pathname === '/api' || parsed.pathname.startsWith('/api/'))) {
+      return `${directBase}${parsed.pathname}${parsed.search}`;
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+export async function isUnexpectedHtmlResponse(response: Response): Promise<boolean> {
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  if (contentType.includes('text/html') || contentType.includes('application/xhtml+xml')) {
+    return true;
+  }
+
+  // Skip buffering known JSON or binary downloads/streams
+  if (
+    contentType.includes('application/json') ||
+    contentType.includes('application/pdf') ||
+    contentType.includes('application/octet-stream') ||
+    contentType.includes('video/') ||
+    contentType.includes('image/') ||
+    contentType.includes('application/zip')
+  ) {
+    return false;
+  }
+
+  try {
+    const sample = (await response.clone().text()).slice(0, 200).trim().toLowerCase();
+    return sample.startsWith('<') || sample.startsWith('<!doctype');
+  } catch {
+    return false;
+  }
+}
+
+export interface ApiFallbackFetchOptions {
+  primaryTimeoutMs?: number;
+  fallbackTimeoutMs?: number;
+}
+
+/**
+ * Fetches via the primary URL and automatically retries once against the direct API domain
+ * when a same-origin /api proxy request fails, times out, returns 404/5xx, or returns HTML.
+ */
+export async function fetchWithApiFallback(
+  input: RequestInfo | URL,
+  init: RequestInit = {},
+  options: ApiFallbackFetchOptions = {}
+): Promise<Response> {
+  const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+  const fallbackUrl = getDirectFallbackUrl(urlStr);
+  const { primaryTimeoutMs = fallbackUrl ? 8000 : 30000, fallbackTimeoutMs = 15000 } = options;
+
+  const externalSignal = init.signal;
+  if (externalSignal?.aborted) {
+    throw externalSignal.reason ?? new DOMException('Aborted', 'AbortError');
+  }
+
+  const runFetch = async (targetUrl: string, timeoutMs: number): Promise<Response> => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let onExternalAbort: (() => void) | null = null;
+
+    if (controller) {
+      if (timeoutMs > 0) {
+        timer = setTimeout(() => {
+          controller.abort(new Error('Request timed out'));
+        }, timeoutMs);
+      }
+      if (externalSignal) {
+        onExternalAbort = () => controller.abort(externalSignal.reason);
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
+
+    try {
+      return await fetch(targetUrl, {
+        ...init,
+        credentials: init.credentials || 'include',
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (externalSignal && onExternalAbort) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
+    }
+  };
+
+  let primaryError: unknown = null;
+  let primaryResponse: Response | null = null;
+
+  try {
+    primaryResponse = await runFetch(urlStr, primaryTimeoutMs);
+    if (!fallbackUrl) {
+      return primaryResponse;
+    }
+
+    const badStatus = primaryResponse.status === 404 || primaryResponse.status >= 500;
+    const isHtml = await isUnexpectedHtmlResponse(primaryResponse);
+    if (!badStatus && !isHtml) {
+      return primaryResponse;
+    }
+  } catch (err) {
+    primaryError = err;
+    if (!fallbackUrl || externalSignal?.aborted) {
+      throw err;
+    }
+  }
+
+  try {
+    return await runFetch(fallbackUrl!, fallbackTimeoutMs);
+  } catch (fallbackErr) {
+    if (primaryResponse) return primaryResponse;
+    throw fallbackErr || primaryError;
+  }
 }
 
 export function getDownloadUrl(path: string | null | undefined) {

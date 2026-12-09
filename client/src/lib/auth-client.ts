@@ -1,11 +1,45 @@
 import { createAuthClient } from 'better-auth/react';
 import { useState, useEffect } from 'react';
-import { getApiBaseUrl } from './utils';
+import { getApiBaseUrl, fetchWithApiFallback, isUnexpectedHtmlResponse } from './utils';
+
+const authFetchWithFallback = async (
+  input: RequestInfo | URL,
+  init?: RequestInit
+): Promise<Response> => {
+  const response = await fetchWithApiFallback(
+    input,
+    {
+      ...init,
+      credentials: 'include',
+    },
+    {
+      primaryTimeoutMs: 8000,
+      fallbackTimeoutMs: 12000,
+    }
+  );
+
+  // Convert HTML error pages (e.g. proxy/gateway challenges) into structured JSON 502 errors
+  // so Better Auth never treats raw HTML as a valid response body.
+  if (await isUnexpectedHtmlResponse(response)) {
+    return new Response(
+      JSON.stringify({ message: 'Something went wrong. Please try again.' }),
+      {
+        status: 502,
+        statusText: 'Bad Gateway',
+        headers: { 'Content-Type': 'application/json' },
+      }
+    );
+  }
+
+  return response;
+};
 
 export const authClient = createAuthClient({
   baseURL: getApiBaseUrl(),
   fetchOptions: {
-    timeout: 12000,
+    timeout: 22000,
+    credentials: 'include',
+    customFetchImpl: authFetchWithFallback,
   },
   user: {
     additionalFields: {
@@ -44,8 +78,9 @@ export function saveSessionToCache(sessionData: any) {
       _savedAt: Date.now(),
     };
     localStorage.setItem(SESSION_CACHE_KEY, JSON.stringify(payload));
-    if (sessionData.session?.token) {
-      localStorage.setItem('coolstaff_token', sessionData.session.token);
+    const token = sessionData.session?.token || sessionData.token;
+    if (token) {
+      localStorage.setItem('coolstaff_token', token);
     }
   } catch (e) {
     console.warn('Failed to save session to cache', e);

@@ -1,6 +1,11 @@
 import type { NextConfig } from "next";
 
-const apiUrl = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
+const rawEnvApiUrl = process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_BETTER_AUTH_URL;
+const apiUrl = (
+  process.env.NODE_ENV === 'production' && (!rawEnvApiUrl || rawEnvApiUrl.includes('localhost'))
+    ? 'https://api.coolstaffagency.com'
+    : rawEnvApiUrl || 'http://localhost:4000'
+).replace(/\/$/, '');
 
 const nextConfig: NextConfig = {
   output: 'standalone',
