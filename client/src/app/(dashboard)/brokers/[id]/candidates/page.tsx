@@ -85,6 +85,7 @@ interface BrokerCandidate {
   }[];
   isLocked?: boolean;
   visaSelected?: boolean;
+  status?: string;
   religion?: string | null;
   isFlagged?: boolean;
   flaggedAt?: string | null;
