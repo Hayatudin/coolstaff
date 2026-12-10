@@ -157,6 +157,7 @@ export async function fetchWithApiFallback(
 
   let primaryError: unknown = null;
   let primaryResponse: Response | null = null;
+  let primaryBadOrHtml = false;
 
   try {
     primaryResponse = await runFetch(urlStr, primaryTimeoutMs);
@@ -166,7 +167,8 @@ export async function fetchWithApiFallback(
 
     const badStatus = primaryResponse.status === 404 || primaryResponse.status >= 500;
     const isHtml = await isUnexpectedHtmlResponse(primaryResponse);
-    if (!badStatus && !isHtml) {
+    primaryBadOrHtml = badStatus || isHtml;
+    if (!primaryBadOrHtml) {
       return primaryResponse;
     }
   } catch (err) {
@@ -179,7 +181,7 @@ export async function fetchWithApiFallback(
   try {
     return await runFetch(fallbackUrl!, fallbackTimeoutMs);
   } catch (fallbackErr) {
-    if (primaryResponse) return primaryResponse;
+    if (primaryResponse && !primaryBadOrHtml) return primaryResponse;
     throw fallbackErr || primaryError;
   }
 }
@@ -265,8 +267,8 @@ export function delay(ms: number): Promise<void> {
 export async function compressImage(dataUrl: string, maxWidth = 1200, quality = 0.7): Promise<string> {
   return new Promise((resolve, _reject) => {
     if (!dataUrl) return resolve(dataUrl);
-    // If it's already a hosted URL or a server-relative path, don't try to compress it
-    if (dataUrl.startsWith('http') || dataUrl.startsWith('uploads/') || dataUrl.startsWith('/uploads/')) return resolve(dataUrl);
+    // Only compress image data URLs; leave hosted URLs, paths, and PDFs untouched
+    if (!dataUrl.startsWith('data:image/')) return resolve(dataUrl);
 
     const img = new Image();
     img.onload = () => {

@@ -363,11 +363,11 @@ router.post('/', async (req, res) => {
             (0, upload_1.uploadToLocal)(body.passportImageUrl, 'passports'),
             (0, upload_1.uploadToLocal)(body.facePhotoUrl, 'faces'),
             (0, upload_1.uploadToLocal)(body.fullBodyPhotoUrl, 'fullbody'),
-            (0, upload_1.uploadToLocal)(body.personalInfo.cocDocumentUrl, 'coc'),
-            (0, upload_1.uploadToLocal)(body.personalInfo.medicalDocumentUrl, 'medical'),
-            (0, upload_1.uploadToLocal)(body.personalInfo.candidateIdImageUrl, 'candidate-id'),
-            (0, upload_1.uploadToLocal)(body.personalInfo.relativeIdImageUrl, 'relative-id'),
-            (0, upload_1.uploadToLocal)(body.personalInfo.labourIdUrl, 'labour-id'),
+            (0, upload_1.uploadToLocal)(body.personalInfo?.cocDocumentUrl, 'coc'),
+            (0, upload_1.uploadToLocal)(body.personalInfo?.medicalDocumentUrl, 'medical'),
+            (0, upload_1.uploadToLocal)(body.personalInfo?.candidateIdImageUrl, 'candidate-id'),
+            (0, upload_1.uploadToLocal)(body.personalInfo?.relativeIdImageUrl, 'relative-id'),
+            (0, upload_1.uploadToLocal)(body.personalInfo?.labourIdUrl, 'labour-id'),
             (0, upload_1.uploadToLocal)(body.videoUrl, 'videos')
         ]);
         let laborIdVal = body.laborID || body.personalInfo?.laborID || null;
@@ -587,7 +587,19 @@ router.post('/', async (req, res) => {
             videoUrl: matchedPreRegisteredVideoUrl || (videoUrl && videoUrl.startsWith('http') ? videoUrl : null),
             quickVideoUrl: videoUrl && !videoUrl.startsWith('http') ? videoUrl : null,
         };
-        await db_1.db.insert(db_1.candidate).values(candidateValues);
+        try {
+            await db_1.db.insert(db_1.candidate).values(candidateValues);
+        }
+        catch (insertErr) {
+            const msg = insertErr?.message || String(insertErr);
+            if (msg.includes('deploymentCountry') || insertErr?.code === 'ER_BAD_FIELD_ERROR') {
+                await db_1.pool.query('ALTER TABLE `Candidate` ADD COLUMN `deploymentCountry` VARCHAR(191) NULL').catch(() => { });
+                await db_1.db.insert(db_1.candidate).values(candidateValues);
+            }
+            else {
+                throw insertErr;
+            }
+        }
         // Ensure candidate has initial GeneratedCV record under their selected office/template
         if (finalTemplateId) {
             try {

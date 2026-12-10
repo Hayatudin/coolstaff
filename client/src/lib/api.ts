@@ -2,7 +2,7 @@
  * Central API helper for the frontend to communicate with the standalone backend.
  */
 import { authClient } from './auth-client';
-import { getApiBaseUrl, fetchWithApiFallback } from './utils';
+import { getApiBaseUrl, getDirectApiBaseUrl, fetchWithApiFallback, isUnexpectedHtmlResponse } from './utils';
 
 export class ApiError extends Error {
   status: number;
@@ -161,7 +161,13 @@ function attachSafeBodyMethods(response: Response): Response {
 export async function api(path: string, options: RequestInit = {}) {
   // Ensure path starts with a slash
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
-  const url = `${getApiBaseUrl()}${cleanPath}`;
+  const method = (options.method || 'GET').toUpperCase();
+  const isMutation = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
+  const bodyLength = typeof options.body === 'string' ? options.body.length : 0;
+  const useDirectBackend = isMutation && (bodyLength > 200 * 1024 || options.body instanceof FormData);
+
+  const primaryBase = useDirectBackend ? getDirectApiBaseUrl() : getApiBaseUrl();
+  const url = `${primaryBase}${cleanPath}`;
   
   const isFormData = options.body instanceof FormData;
   const token = await resolveSessionToken();
@@ -178,16 +184,17 @@ export async function api(path: string, options: RequestInit = {}) {
     credentials: 'include',
   };
 
-  const maxRetries = 3;
+  const timeoutConfig = isMutation
+    ? { primaryTimeoutMs: 30000, fallbackTimeoutMs: 45000 }
+    : { primaryTimeoutMs: 10000, fallbackTimeoutMs: 20000 };
+
+  const maxRetries = isMutation ? 2 : 3;
   let delay = 500; // ms
   let retried401 = false;
   
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
-      const response = await fetchWithApiFallback(url, requestOptions, {
-        primaryTimeoutMs: 10000,
-        fallbackTimeoutMs: 20000,
-      });
+      const response = await fetchWithApiFallback(url, requestOptions, timeoutConfig);
       attachSafeBodyMethods(response);
 
       // Handle 401 Unauthorized with single auto-retry after forced live session refresh
@@ -197,15 +204,28 @@ export async function api(path: string, options: RequestInit = {}) {
         const freshToken = await resolveSessionToken(true);
         if (freshToken) {
           (requestOptions.headers as Record<string, string>)['Authorization'] = `Bearer ${freshToken}`;
-          const retryResponse = await fetchWithApiFallback(url, requestOptions, {
-            primaryTimeoutMs: 10000,
-            fallbackTimeoutMs: 20000,
-          });
+          const retryResponse = await fetchWithApiFallback(url, requestOptions, timeoutConfig);
           attachSafeBodyMethods(retryResponse);
-          if (retryResponse.ok) {
+          const retryIsHtml = await isUnexpectedHtmlResponse(retryResponse);
+          if (retryResponse.ok && !retryIsHtml) {
             return retryResponse;
           }
+          if (retryIsHtml) {
+            throw new ApiError(
+              'Unable to reach API cleanly (received HTML gateway response). Please try again.',
+              502,
+              { isHtml: true }
+            );
+          }
         }
+      }
+
+      if (await isUnexpectedHtmlResponse(response)) {
+        throw new ApiError(
+          'Unable to reach API cleanly (received HTML gateway response). Please try again.',
+          response.status >= 400 ? response.status : 502,
+          { isHtml: true }
+        );
       }
 
       if (!response.ok) {
@@ -230,19 +250,26 @@ export async function api(path: string, options: RequestInit = {}) {
 
       return response;
     } catch (err: any) {
-      if (err instanceof ApiError) {
+      const isRetryableHtmlGateway = err instanceof ApiError && Boolean(err.data?.isHtml);
+      if (err instanceof ApiError && !isRetryableHtmlGateway) {
         throw err;
       }
 
       const isNetworkError =
-        err instanceof TypeError ||
-        err.name === 'AbortError' ||
-        err.name === 'TypeError' ||
-        err.message?.includes('fetch') ||
-        err.message?.includes('NetworkError') ||
-        err.message?.includes('network') ||
-        err.message?.includes('timed out');
-      const isServerTemporarilyDown = err.message?.includes('502') || err.message?.includes('503') || err.message?.includes('504');
+        !isMutation && (
+          err instanceof TypeError ||
+          err.name === 'AbortError' ||
+          err.name === 'TypeError' ||
+          err.message?.includes('fetch') ||
+          err.message?.includes('NetworkError') ||
+          err.message?.includes('network') ||
+          err.message?.includes('timed out')
+        );
+      const isServerTemporarilyDown =
+        isRetryableHtmlGateway ||
+        err.message?.includes('502') ||
+        err.message?.includes('503') ||
+        err.message?.includes('504');
 
       if ((isNetworkError || isServerTemporarilyDown) && attempt < maxRetries) {
         console.warn(`[API] Attempt ${attempt} failed (${err?.message || 'network delay'}). Retrying in ${delay}ms...`);

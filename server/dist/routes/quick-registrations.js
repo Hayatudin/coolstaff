@@ -172,7 +172,7 @@ router.post('/', async (req, res) => {
         catch (ebErr) {
             console.warn('Failed to ensure broker in DAERA OFFICE 2 on quick registration:', ebErr);
         }
-        await db_1.db.insert(db_1.quickRegistration).values({
+        const qrValues = {
             id: qrId,
             passportNumber: body.passportNumber || '',
             surname: body.surname || '',
@@ -203,7 +203,20 @@ router.post('/', async (req, res) => {
             languages: body.languages ? JSON.stringify(body.languages) : null,
             allowVideo: body.allowVideo ?? false,
             registeredById,
-        });
+        };
+        try {
+            await db_1.db.insert(db_1.quickRegistration).values(qrValues);
+        }
+        catch (insertErr) {
+            const msg = insertErr?.message || String(insertErr);
+            if (msg.includes('deploymentCountry') || insertErr?.code === 'ER_BAD_FIELD_ERROR') {
+                await db_1.pool.query('ALTER TABLE `QuickRegistration` ADD COLUMN `deploymentCountry` VARCHAR(191) NULL').catch(() => { });
+                await db_1.db.insert(db_1.quickRegistration).values(qrValues);
+            }
+            else {
+                throw insertErr;
+            }
+        }
         const [rows] = await db_1.pool.query(`
       ${QUICK_REG_SELECT}
       WHERE qr.id = ? LIMIT 1

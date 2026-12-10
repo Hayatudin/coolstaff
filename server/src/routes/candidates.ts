@@ -429,11 +429,11 @@ router.post('/', async (req: Request, res: Response) => {
       uploadToLocal(body.passportImageUrl, 'passports'),
       uploadToLocal(body.facePhotoUrl, 'faces'),
       uploadToLocal(body.fullBodyPhotoUrl, 'fullbody'),
-      uploadToLocal(body.personalInfo.cocDocumentUrl, 'coc'),
-      uploadToLocal(body.personalInfo.medicalDocumentUrl, 'medical'),
-      uploadToLocal(body.personalInfo.candidateIdImageUrl, 'candidate-id'),
-      uploadToLocal(body.personalInfo.relativeIdImageUrl, 'relative-id'),
-      uploadToLocal(body.personalInfo.labourIdUrl, 'labour-id'),
+      uploadToLocal(body.personalInfo?.cocDocumentUrl, 'coc'),
+      uploadToLocal(body.personalInfo?.medicalDocumentUrl, 'medical'),
+      uploadToLocal(body.personalInfo?.candidateIdImageUrl, 'candidate-id'),
+      uploadToLocal(body.personalInfo?.relativeIdImageUrl, 'relative-id'),
+      uploadToLocal(body.personalInfo?.labourIdUrl, 'labour-id'),
       uploadToLocal(body.videoUrl, 'videos')
     ]);
 
@@ -676,7 +676,17 @@ router.post('/', async (req: Request, res: Response) => {
       quickVideoUrl: videoUrl && !videoUrl.startsWith('http') ? videoUrl : null,
     };
 
-    await db.insert(candidateTable).values(candidateValues);
+    try {
+      await db.insert(candidateTable).values(candidateValues);
+    } catch (insertErr: any) {
+      const msg = insertErr?.message || String(insertErr);
+      if (msg.includes('deploymentCountry') || insertErr?.code === 'ER_BAD_FIELD_ERROR') {
+        await pool.query('ALTER TABLE `Candidate` ADD COLUMN `deploymentCountry` VARCHAR(191) NULL').catch(() => {});
+        await db.insert(candidateTable).values(candidateValues);
+      } else {
+        throw insertErr;
+      }
+    }
 
     // Ensure candidate has initial GeneratedCV record under their selected office/template
     if (finalTemplateId) {

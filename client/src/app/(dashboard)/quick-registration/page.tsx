@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/auth-client';
-import { getApiBaseUrl } from '@/lib/utils';
+import { compressImage } from '@/lib/utils';
 import { useCvCountriesQuery } from '@/hooks/useQueryHooks';
 import { filterTemplatesForCountry } from '@/lib/cvCountries';
 import PassportUploader from '@/components/registration/PassportUploader';
@@ -362,6 +362,20 @@ export default function QuickRegistrationPage() {
         payloadSurname = '';
       }
 
+      const [
+        compressedPassport,
+        compressedFace,
+        compressedCoc,
+        compressedCandidateId,
+        compressedRelativeId,
+      ] = await Promise.all([
+        passportImage ? compressImage(passportImage, 1200, 0.72) : Promise.resolve(null),
+        facePhotoUrl ? compressImage(facePhotoUrl, 800, 0.72) : Promise.resolve(null),
+        cocDocumentUrl ? compressImage(cocDocumentUrl, 1200, 0.72) : Promise.resolve(null),
+        candidateIdImageUrl ? compressImage(candidateIdImageUrl, 1200, 0.72) : Promise.resolve(null),
+        relativeIdImageUrl ? compressImage(relativeIdImageUrl, 1200, 0.72) : Promise.resolve(null),
+      ]);
+
       const url = isCalling ? '/api/candidates' : '/api/quick-registrations';
       const bodyPayload = isCalling
         ? {
@@ -386,11 +400,11 @@ export default function QuickRegistrationPage() {
               additionalPhones: additionalPhones.filter(Boolean),
               languages: selectedLanguages,
               brokerId: 'calling-broker', // Backend handles auto-connecting to 'Calling' broker
-              cocDocumentUrl,
+              cocDocumentUrl: compressedCoc,
               labourIdUrl,
               laborID: laborID || null,
-              candidateIdImageUrl,
-              relativeIdImageUrl,
+              candidateIdImageUrl: compressedCandidateId,
+              relativeIdImageUrl: compressedRelativeId,
               medicalStatus: 'Pending',
               biometricStatus: 'Pending',
               job: 'Calling',
@@ -403,8 +417,8 @@ export default function QuickRegistrationPage() {
               })),
             },
             laborID: laborID || null,
-            passportImageUrl: passportImage,
-            facePhotoUrl: facePhotoUrl,
+            passportImageUrl: compressedPassport,
+            facePhotoUrl: compressedFace,
             videoUrl: null,
             allowVideo,
             agency,
@@ -432,15 +446,15 @@ export default function QuickRegistrationPage() {
             }))),
             maritalStatus,
             numberOfChildren,
-            passportImageUrl: passportImage,
+            passportImageUrl: compressedPassport,
             religion,
             brokerId: selectedBrokerId || null,
             relativePhones: null,
-            cocDocumentUrl,
+            cocDocumentUrl: compressedCoc,
             labourIdUrl: null,
             laborID,
-            candidateIdImageUrl,
-            relativeIdImageUrl,
+            candidateIdImageUrl: compressedCandidateId,
+            relativeIdImageUrl: compressedRelativeId,
             videoUrl: null,
             allowVideo,
             agency,
