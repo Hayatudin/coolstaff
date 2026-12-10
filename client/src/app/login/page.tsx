@@ -18,7 +18,7 @@ const getPostLoginRoute = (role?: string): string => {
   return '/';
 };
 
-const withTimeout = <T,>(promise: Promise<T>, timeoutMs = 22000): Promise<T> => {
+const withTimeout = <T,>(promise: Promise<T>, timeoutMs = 65000): Promise<T> => {
   let timer: any;
   const timeoutPromise = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
@@ -39,11 +39,33 @@ const extractAuthPayload = (raw: any): any | null => {
   return null;
 };
 
-const directAuthRequest = async (endpoint: string, body: Record<string, any>) => {
+const isCredentialRejectionError = (err: any): boolean => {
+  if (!err) return false;
+  const status = Number(err?.status || 0);
+  const msg = String(err?.message || '').toLowerCase();
+  const code = String(err?.code || '').toUpperCase();
+  if (status === 401 || status === 403 || status === 404 || status === 409 || status === 422) {
+    return true;
+  }
+  if (
+    code.includes('INVALID') ||
+    code.includes('USER_ALREADY_EXISTS') ||
+    msg.includes('invalid email') ||
+    msg.includes('invalid password') ||
+    msg.includes('credential') ||
+    msg.includes('already exists') ||
+    msg.includes('user not found')
+  ) {
+    return true;
+  }
+  return false;
+};
+
+const postAuthEndpoint = async (baseUrl: string, endpoint: string, body: Record<string, any>, timeoutMs = 35000) => {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), 12000) : null;
+  const timer = controller ? setTimeout(() => controller.abort(new Error('Request timed out')), timeoutMs) : null;
   try {
-    const response = await fetch(`${getDirectApiBaseUrl()}${endpoint}`, {
+    const response = await fetch(`${baseUrl.replace(/\/$/, '')}${endpoint}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
@@ -54,7 +76,7 @@ const directAuthRequest = async (endpoint: string, body: Record<string, any>) =>
     const text = await response.text();
     const trimmed = text.trim();
     if (!trimmed || trimmed.startsWith('<')) {
-      return { data: null, error: { status: response.status || 502, message: 'Something went wrong. Please try again.' } };
+      return { data: null, error: { status: response.status >= 400 ? response.status : 502, message: 'Gateway returned non-JSON response.' } };
     }
 
     const parsed = JSON.parse(trimmed);
@@ -64,17 +86,52 @@ const directAuthRequest = async (endpoint: string, body: Record<string, any>) =>
         error: {
           status: response.status,
           code: parsed?.code,
-          message: parsed?.message || parsed?.error || 'Something went wrong. Please try again.',
+          message: parsed?.message || parsed?.error || 'Authentication failed.',
         },
       };
     }
 
     return { data: parsed, error: null };
-  } catch {
-    return { data: null, error: { status: 0, message: 'Something went wrong. Please try again.' } };
+  } catch (err: any) {
+    const isTimeout =
+      err?.name === 'AbortError' ||
+      String(err?.message || '').toLowerCase().includes('timed out');
+    return {
+      data: null,
+      error: {
+        status: isTimeout ? 408 : 0,
+        message: isTimeout
+          ? 'Connection timed out. Please try again.'
+          : 'Unable to reach server cleanly. Please check your connection and try again.',
+      },
+    };
   } finally {
     if (timer) clearTimeout(timer);
   }
+};
+
+const directAuthRequest = async (endpoint: string, body: Record<string, any>) => {
+  const bases = Array.from(
+    new Set(
+      [
+        getDirectApiBaseUrl(),
+        typeof window !== 'undefined' ? window.location.origin : '',
+      ].filter(Boolean)
+    )
+  );
+
+  let lastResult: any = { data: null, error: { status: 0, message: 'Unable to connect. Please try again.' } };
+  for (const base of bases) {
+    const res = await postAuthEndpoint(base, endpoint, body, 35000);
+    if (!res.error && extractAuthPayload(res.data)) {
+      return res;
+    }
+    if (res.error && isCredentialRejectionError(res.error)) {
+      return res;
+    }
+    lastResult = res;
+  }
+  return lastResult;
 };
 
 const mapAuthErrorMessage = (err: any, mode: 'signin' | 'signup'): string => {
@@ -91,13 +148,16 @@ const mapAuthErrorMessage = (err: any, mode: 'signin' | 'signup'): string => {
   if (status === 404 || msg.includes('user not found') || msg.includes('not found')) {
     return 'No account found with this email address.';
   }
-  if (msg.includes('timed out')) {
-    return 'Connection timed out. Please try again.';
+  if (status === 408 || msg.includes('timed out')) {
+    return 'Connection timed out. Your network may be slow—please try again.';
+  }
+  if (status === 0 || status >= 500 || msg.includes('reach') || msg.includes('internet') || msg.includes('connection')) {
+    return 'Unable to reach the authentication server cleanly. Please check your internet connection and try again.';
   }
   if (status >= 400 && status < 500 && err?.message && !String(err.message).includes('<')) {
     return String(err.message);
   }
-  return 'Something went wrong. Please try again.';
+  return 'Unable to complete sign in. Please try again.';
 };
 
 function LoginForm() {
@@ -131,31 +191,34 @@ function LoginForm() {
           mode === 'signin'
             ? signIn.email({ email: trimmedEmail, password })
             : signUp.email({ email: trimmedEmail, password, name: displayName }),
-          22000
+          65000
         );
 
       let res: any;
       try {
         res = await executeAuth();
       } catch (firstErr: any) {
-        console.warn(`[${mode}] Initial attempt stalled or failed, retrying...`, firstErr);
+        console.warn(`[${mode}] Initial attempt stalled or failed, retrying directly...`, firstErr);
         await new Promise((r) => setTimeout(r, 400));
         res = await directAuthRequest(endpoint, payload);
       }
 
       let authPayload = extractAuthPayload(res?.data);
 
-      // Final direct fallback if response returned neither an explicit error nor user payload
-      if (!res?.error && !authPayload) {
+      // Even if signIn.email returned a non-credential transport/gateway error, always attempt
+      // direct endpoint fallback across direct backend & same-origin before failing.
+      if (!authPayload && (!res?.error || !isCredentialRejectionError(res.error))) {
         const fallbackRes = await directAuthRequest(endpoint, payload);
-        if (fallbackRes.error) {
+        const fallbackPayload = extractAuthPayload(fallbackRes.data);
+        if (fallbackPayload) {
           res = fallbackRes;
-        } else {
-          authPayload = extractAuthPayload(fallbackRes.data);
+          authPayload = fallbackPayload;
+        } else if (fallbackRes.error) {
+          res = fallbackRes;
         }
       }
 
-      if (res?.error) {
+      if (res?.error && !authPayload) {
         setError(mapAuthErrorMessage(res.error, mode));
         return;
       }
@@ -166,13 +229,13 @@ function LoginForm() {
 
         if (mode === 'signin' && !role) {
           try {
-            const sessionRes = await withTimeout(getSession(), 5000);
+            const sessionRes = await withTimeout(getSession(), 4000);
             if (sessionRes?.data?.user) {
               saveSessionToCache(sessionRes.data);
               role = (sessionRes.data.user as any)?.role;
             }
           } catch {
-            // Fallback to default route if session fetch times out
+            // Fallback to default route if session fetch times out on slow network
           }
         }
 
@@ -180,17 +243,15 @@ function LoginForm() {
         return;
       }
 
-      setError('Something went wrong. Please try again.');
+      setError('Unable to complete sign in. Please check your connection and try again.');
       return;
     } catch (err: any) {
       console.error('Authentication Error:', err);
       const msg = String(err?.message || '').toLowerCase();
       if (msg.includes('timed out')) {
         setError('Connection timed out. Please try again.');
-      } else if (msg.includes('failed to fetch') || err?.name === 'TypeError') {
-        setError('Unable to connect. Please check your internet connection and try again.');
       } else {
-        setError('Something went wrong. Please try again.');
+        setError('Unable to connect cleanly. Please check your internet connection and try again.');
       }
     } finally {
       setIsLoading(false);

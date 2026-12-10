@@ -84,6 +84,16 @@ app.use((req, res, next) => {
 app.use((0, cookie_parser_1.default)());
 // Better Auth handler — MUST come before body parsers (which drain the stream)
 const auth_1 = require("./lib/auth");
+const auth_helper_1 = require("./lib/auth-helper");
+const SKIPPED_AUTH_REQ_HEADERS = new Set([
+    'host',
+    'connection',
+    'keep-alive',
+    'transfer-encoding',
+    'content-length',
+    'content-encoding',
+    'upgrade',
+]);
 app.all('/api/auth/*', async (req, res) => {
     const origin = req.headers.origin;
     if (origin) {
@@ -102,7 +112,9 @@ app.all('/api/auth/*', async (req, res) => {
         // Construct standard Web Request with stable Better-Auth base URL
         const authBase = process.env.BETTER_AUTH_URL || 'https://api.coolstaffagency.com';
         const cleanUrl = req.originalUrl || req.url;
-        const fullUrl = `${authBase.replace(/\/$/, '')}${cleanUrl}`;
+        const normalizedBase = authBase.replace(/\/$/, '');
+        const fullUrl = `${normalizedBase}${cleanUrl}`;
+        const authHost = new URL(normalizedBase).host;
         let body = undefined;
         if (req.method !== 'GET' && req.method !== 'HEAD') {
             if (req.body && Object.keys(req.body).length > 0) {
@@ -120,7 +132,11 @@ app.all('/api/auth/*', async (req, res) => {
         }
         const headers = new Headers();
         for (const [key, value] of Object.entries(req.headers)) {
-            if (value !== undefined) {
+            const lowerKey = key.toLowerCase();
+            if (key.startsWith(':') || SKIPPED_AUTH_REQ_HEADERS.has(lowerKey) || value === undefined) {
+                continue;
+            }
+            try {
                 if (Array.isArray(value)) {
                     value.forEach((v) => headers.append(key, v));
                 }
@@ -128,7 +144,11 @@ app.all('/api/auth/*', async (req, res) => {
                     headers.set(key, value);
                 }
             }
+            catch {
+                // Ignore malformed incoming header values cleanly
+            }
         }
+        headers.set('host', authHost);
         const webRequest = new Request(fullUrl, {
             method: req.method,
             headers,
@@ -137,6 +157,50 @@ app.all('/api/auth/*', async (req, res) => {
             duplex: 'half',
         });
         const response = await auth_1.auth.handler(webRequest);
+        // Bearer-token fallback for get-session on laptops where browsers block cookies
+        if (req.method === 'GET' &&
+            cleanUrl.split('?')[0].endsWith('/get-session') &&
+            req.headers.authorization?.startsWith('Bearer ')) {
+            const rawBuffer = response.body ? Buffer.from(await response.arrayBuffer()) : Buffer.alloc(0);
+            let parsedSession = null;
+            try {
+                const txt = rawBuffer.toString('utf8').trim();
+                if (txt && txt !== 'null')
+                    parsedSession = JSON.parse(txt);
+            }
+            catch { }
+            if (!parsedSession?.user) {
+                const bearerSession = await (0, auth_helper_1.getSession)(req).catch(() => null);
+                if (bearerSession?.user) {
+                    res.status(200);
+                    return res.json(bearerSession);
+                }
+            }
+            res.status(response.status);
+            response.headers.forEach((value, key) => {
+                const lowerKey = key.toLowerCase();
+                if (lowerKey === 'transfer-encoding' ||
+                    lowerKey === 'content-encoding' ||
+                    lowerKey === 'content-length' ||
+                    lowerKey === 'connection' ||
+                    lowerKey === 'keep-alive' ||
+                    lowerKey === 'alt-svc') {
+                    return;
+                }
+                if (lowerKey === 'set-cookie') {
+                    const rawSetCookie = response.headers.getSetCookie?.() || [value];
+                    res.setHeader('Set-Cookie', rawSetCookie);
+                }
+                else {
+                    res.setHeader(key, value);
+                }
+            });
+            if (origin)
+                res.setHeader('Access-Control-Allow-Origin', origin);
+            res.setHeader('Access-Control-Allow-Credentials', 'true');
+            res.setHeader('Alt-Svc', 'clear');
+            return res.send(rawBuffer);
+        }
         res.status(response.status);
         const ignoredHeaders = new Set([
             'transfer-encoding',

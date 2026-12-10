@@ -30,7 +30,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       setVerifyTimedOut(false);
       return;
     }
-    const timer = setTimeout(() => setVerifyTimedOut(true), 8000);
+    const timer = setTimeout(() => setVerifyTimedOut(true), 15000);
     return () => clearTimeout(timer);
   }, [isPending]);
 

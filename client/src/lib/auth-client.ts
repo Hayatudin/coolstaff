@@ -6,38 +6,88 @@ const authFetchWithFallback = async (
   input: RequestInfo | URL,
   init?: RequestInit
 ): Promise<Response> => {
-  const response = await fetchWithApiFallback(
-    input,
-    {
-      ...init,
-      credentials: 'include',
-    },
-    {
-      primaryTimeoutMs: 8000,
-      fallbackTimeoutMs: 12000,
-    }
-  );
-
-  // Convert HTML error pages (e.g. proxy/gateway challenges) into structured JSON 502 errors
-  // so Better Auth never treats raw HTML as a valid response body.
-  if (await isUnexpectedHtmlResponse(response)) {
-    return new Response(
-      JSON.stringify({ message: 'Something went wrong. Please try again.' }),
-      {
-        status: 502,
-        statusText: 'Bad Gateway',
-        headers: { 'Content-Type': 'application/json' },
+  const headers = new Headers(init?.headers || undefined);
+  if (typeof window !== 'undefined' && !headers.has('Authorization')) {
+    try {
+      const cachedToken = localStorage.getItem('coolstaff_token');
+      if (cachedToken) {
+        headers.set('Authorization', `Bearer ${cachedToken}`);
       }
-    );
+    } catch {}
   }
 
-  return response;
+  const maxAttempts = 2;
+  let lastError: any = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const response = await fetchWithApiFallback(
+        input,
+        {
+          ...init,
+          headers,
+          credentials: 'include',
+        },
+        {
+          // Generous timeouts so authentication works reliably on low/slow networks
+          primaryTimeoutMs: 20000,
+          fallbackTimeoutMs: 35000,
+        }
+      );
+
+      // Convert HTML error pages (e.g. proxy/gateway challenges) into structured JSON 502 errors
+      // so Better Auth never treats raw HTML as a valid response body.
+      if (await isUnexpectedHtmlResponse(response)) {
+        if (attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 600));
+          continue;
+        }
+        return new Response(
+          JSON.stringify({ message: 'Connection interrupted. Please try again.' }),
+          {
+            status: 502,
+            statusText: 'Bad Gateway',
+            headers: { 'Content-Type': 'application/json' },
+          }
+        );
+      }
+
+      if (response.status >= 502 && response.status <= 504 && attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 600));
+        continue;
+      }
+
+      return response;
+    } catch (err: any) {
+      lastError = err;
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 600));
+        continue;
+      }
+    }
+  }
+
+  const isTimeout =
+    lastError?.name === 'AbortError' ||
+    String(lastError?.message || '').toLowerCase().includes('timed out');
+  return new Response(
+    JSON.stringify({
+      message: isTimeout
+        ? 'Connection timed out. Please try again.'
+        : 'Unable to reach authentication server. Please check your internet connection and try again.',
+    }),
+    {
+      status: isTimeout ? 408 : 503,
+      statusText: isTimeout ? 'Request Timeout' : 'Service Unavailable',
+      headers: { 'Content-Type': 'application/json' },
+    }
+  );
 };
 
 export const authClient = createAuthClient({
   baseURL: getApiBaseUrl(),
   fetchOptions: {
-    timeout: 22000,
+    timeout: 65000,
     credentials: 'include',
     customFetchImpl: authFetchWithFallback,
   },
@@ -187,7 +237,7 @@ export function useSession() {
     error:
       nativeSession.error ||
       (invalidHtmlResponse
-        ? new Error('Server returned an unexpected HTML response instead of JSON.')
+        ? new Error('Connection interrupted while checking session.')
         : null),
     isPending: nativeSession.isPending ?? true,
   };

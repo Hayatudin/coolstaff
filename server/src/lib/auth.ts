@@ -26,6 +26,8 @@ const envOrigins = (process.env.TRUSTED_ORIGINS || '')
 
 const trustedOrigins = Array.from(new Set([...defaultOrigins, ...envOrigins]));
 
+const useDomainCookie = Boolean(process.env.BETTER_AUTH_URL?.includes('coolstaffagency.com'));
+
 export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET || '74RzhyeAPZVictmFaCAA/1TPEkfdE+469xOQtWgrPbI=',
   baseURL: process.env.BETTER_AUTH_URL || 'https://api.coolstaffagency.com',
@@ -55,9 +57,11 @@ export const auth = betterAuth({
     disableCSRFCheck: true,
     useSecureCookies: isProduction,
     defaultCookieAttributes: {
-      sameSite: isProduction ? ('none' as const) : ('lax' as const),
+      // SameSite=Lax works cleanly as first-party across *.coolstaffagency.com in all browsers
+      // without being flagged by strict tracking prevention on laptops
+      sameSite: useDomainCookie ? ('lax' as const) : isProduction ? ('none' as const) : ('lax' as const),
       secure: isProduction,
-      domain: process.env.BETTER_AUTH_URL?.startsWith('https://') ? '.coolstaffagency.com' : undefined,
+      domain: useDomainCookie ? '.coolstaffagency.com' : undefined,
     },
   },
 
