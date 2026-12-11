@@ -6,19 +6,24 @@ import Sidebar from './Sidebar';
 import Topbar from './Topbar';
 import { cn } from '@/lib/utils';
 import { useSession } from '@/lib/auth-client';
-import { DASHBOARD_ROLES, canAccess, getFirstAllowedRoute, ROLE_CONFIG, Role } from '@/lib/role-config';
-import { useRolePermissionsQuery } from '@/hooks/useQueryHooks';
-import { ShieldAlert, WifiOff, RefreshCw, LogIn } from 'lucide-react';
+import { DASHBOARD_ROLES, canAccess, getFirstAllowedRoute, getRoleConfig, getRouteAccessMode, isDashboardRole, ROLE_CONFIG, Role } from '@/lib/role-config';
+import { useRoleSettingsQuery } from '@/hooks/useQueryHooks';
+import { ShieldAlert, WifiOff, RefreshCw, LogIn, Eye } from 'lucide-react';
 import ClientErrorBoundary from '@/components/ui/ClientErrorBoundary';
+import { setCurrentRouteViewOnly } from '@/lib/api';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isAccessDenied, setIsAccessDenied] = useState(false);
   const [verifyTimedOut, setVerifyTimedOut] = useState(false);
+  const [viewOnlyNotice, setViewOnlyNotice] = useState(false);
 
   const { data: session, isPending, error: sessionError, refetch: refetchSession } = useSession();
-  const { data: customPermissions, isLoading: isPermissionsLoading } = useRolePermissionsQuery();
+  const { data: roleSettings, isLoading: isPermissionsLoading } = useRoleSettingsQuery();
+  const customPermissions = roleSettings?.permissions;
+  const customAccessModes = roleSettings?.accessModes;
+  const dynamicRoles = roleSettings?.roles;
   const router = useRouter();
   const pathname = usePathname() || '/';
 
@@ -50,8 +55,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
     const role = (String((session.user as any)?.role || 'user') as Role);
 
-    // Verify role belongs to dashboard roles
-    if (!DASHBOARD_ROLES.includes(role)) {
+    // Verify role belongs to dashboard roles (built-in or custom role with permissions)
+    if (!isDashboardRole(role, customPermissions, dynamicRoles)) {
       router.replace('/');
       return;
     }
@@ -71,7 +76,26 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     } else {
       setIsAccessDenied(false);
     }
-  }, [session, isPending, isConnectionError, isPermissionsLoading, customPermissions, router, pathname]);
+  }, [session, isPending, isConnectionError, isPermissionsLoading, customPermissions, dynamicRoles, router, pathname]);
+
+  const currentRole = String((session?.user as any)?.role || 'user');
+  const routeAccessMode = session?.user
+    ? getRouteAccessMode(currentRole, pathname, customAccessModes, customPermissions)
+    : 'edit';
+  const isViewOnly = Boolean(
+    session?.user &&
+      currentRole !== 'super_admin' &&
+      !isAccessDenied &&
+      routeAccessMode === 'view'
+  );
+
+  useEffect(() => {
+    setCurrentRouteViewOnly(isViewOnly);
+    setViewOnlyNotice(false);
+    return () => {
+      setCurrentRouteViewOnly(false);
+    };
+  }, [isViewOnly, pathname]);
 
   // Close mobile sidebar on route change or resize to desktop
   useEffect(() => {
@@ -230,7 +254,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   <div>
                     <h2 className="text-xl font-black text-gray-900">Access Restricted</h2>
                     <p className="text-sm text-gray-500 mt-1">
-                      Your role (<span className="font-bold text-gray-700">{ROLE_CONFIG[((session?.user as any)?.role as Role)]?.label || (session?.user as any)?.role || 'user'}</span>) does not have permission to view <code className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-mono text-xs">{pathname}</code>.
+                      Your role (<span className="font-bold text-gray-700">{getRoleConfig(String((session?.user as any)?.role || 'user'), dynamicRoles).label}</span>) does not have permission to view <code className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-mono text-xs">{pathname}</code>.
                     </p>
                   </div>
                   <div className="pt-2 flex justify-center">
@@ -245,7 +269,35 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 </div>
               </div>
             ) : (
-              children
+              <>
+                {isViewOnly && (
+                  <div className="mb-4 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-center justify-between gap-3 shadow-xs">
+                    <div className="flex items-center gap-2 text-xs font-semibold">
+                      <Eye size={15} className="text-amber-600 shrink-0" />
+                      <span>
+                        <strong>View-Only Access:</strong> You can view and search this page, but creating, editing, or deleting is disabled for your role.
+                      </span>
+                    </div>
+                    {viewOnlyNotice && (
+                      <span className="text-[11px] font-bold text-rose-600 shrink-0">
+                        Action blocked (read-only)
+                      </span>
+                    )}
+                  </div>
+                )}
+                <div
+                  onSubmitCapture={(e) => {
+                    if (isViewOnly) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setViewOnlyNotice(true);
+                      alert('View-only access: your role can only view this page and cannot make changes.');
+                    }
+                  }}
+                >
+                  {children}
+                </div>
+              </>
             )}
           </ClientErrorBoundary>
         </main>

@@ -4,6 +4,7 @@ const express_1 = require("express");
 const db_1 = require("../db");
 const drizzle_orm_1 = require("drizzle-orm");
 const auth_1 = require("../lib/auth");
+const role_permissions_1 = require("../lib/role-permissions");
 const router = (0, express_1.Router)();
 const requireSuperAdmin = async (req, res, next) => {
     req.user = { role: 'super_admin' };
@@ -90,8 +91,8 @@ router.post('/', requireSuperAdmin, async (req, res) => {
         if (!name || !email || !password) {
             return res.status(400).json({ error: 'name, email and password are required' });
         }
-        const VALID_ROLES = ['user', 'super_admin', 'agency', 'registrar', 'processor', 'coordinator', 'accountant', 'video_uploader', 'genaral', 'calling'];
-        const assignedRole = VALID_ROLES.includes(role) ? role : 'user';
+        const validRoles = await (0, role_permissions_1.getValidRoleSet)();
+        const assignedRole = validRoles.has(role) ? role : 'user';
         const authRes = await auth_1.auth.api.signUpEmail({
             body: { name, email, password },
         });
@@ -122,8 +123,8 @@ router.patch('/:id', requireSuperAdmin, async (req, res) => {
     try {
         const { id } = req.params;
         const { role, agency } = req.body;
-        const VALID_ROLES = ['user', 'super_admin', 'agency', 'registrar', 'processor', 'coordinator', 'accountant', 'video_uploader', 'genaral', 'calling'];
-        if (role && !VALID_ROLES.includes(role)) {
+        const validRoles = await (0, role_permissions_1.getValidRoleSet)();
+        if (role && !validRoles.has(role)) {
             return res.status(400).json({ error: 'Invalid role' });
         }
         const updateData = {};

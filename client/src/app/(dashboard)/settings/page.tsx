@@ -23,7 +23,12 @@ import {
   ClipboardList,
   Users as UsersIcon,
   Video,
-  ShieldAlert
+  ShieldAlert,
+  Plus,
+  Trash2,
+  Eye,
+  Edit3,
+  X
 } from 'lucide-react';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
@@ -36,10 +41,13 @@ import {
   SYSTEM_PAGES, 
   DEFAULT_ROLE_PERMISSIONS, 
   AGENCY_ONLY_ROUTES,
-  ROLE_CONFIG, 
+  ROLE_CONFIG,
+  getRoleConfig,
+  type PageAccessMode,
+  type SystemRoleDefinition,
   type Role 
 } from '@/lib/role-config';
-import { useRolePermissionsQuery, useInvalidateQueries } from '@/hooks/useQueryHooks';
+import { useRoleSettingsQuery, useInvalidateQueries } from '@/hooks/useQueryHooks';
 
 const ROLE_DESCRIPTIONS: Record<Role, string> = {
   super_admin: 'Full system administrator with permanent, unrestricted access to all modules, settings, and user management.',
@@ -266,58 +274,131 @@ export default function SettingsPage() {
   };
 
   // Role Permissions Query & State
-  const { data: serverPermissions } = useRolePermissionsQuery();
+  const { data: roleSettings } = useRoleSettingsQuery();
   const invalidateQueries = useInvalidateQueries();
 
+  const rolesList: SystemRoleDefinition[] = React.useMemo(() => {
+    if (Array.isArray(roleSettings?.roles) && roleSettings!.roles.length > 0) {
+      return roleSettings!.roles;
+    }
+    return ALL_ROLES.map((r, idx) => ({
+      role: r,
+      label: ROLE_CONFIG[r]?.label || r,
+      isSystem: true,
+      sortOrder: idx + 1,
+    }));
+  }, [roleSettings?.roles]);
+
   const [permissionsState, setPermissionsState] = useState<Record<string, string[]>>({});
-  const [selectedRole, setSelectedRole] = useState<Role>('genaral');
+  const [accessModesState, setAccessModesState] = useState<Record<string, Record<string, PageAccessMode>>>({});
+  const [selectedRole, setSelectedRole] = useState<string>('genaral');
   const [rolePageSearch, setRolePageSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
+  const [createRoleOpen, setCreateRoleOpen] = useState(false);
+  const [newRoleName, setNewRoleName] = useState('');
+  const [copyFromRole, setCopyFromRole] = useState('');
+  const [isCreatingRole, setIsCreatingRole] = useState(false);
+  const [deletingRoleKey, setDeletingRoleKey] = useState<string | null>(null);
 
   useEffect(() => {
+    const serverPermissions = roleSettings?.permissions;
+    const serverModes = roleSettings?.accessModes;
     const merged: Record<string, string[]> = {};
-    for (const r of ALL_ROLES) {
+    const mergedModes: Record<string, Record<string, PageAccessMode>> = {};
+
+    for (const roleItem of rolesList) {
+      const r = roleItem.role;
+      let routes: string[] = [];
       if (r === 'super_admin') {
-        merged[r] = SYSTEM_PAGES
+        routes = SYSTEM_PAGES
           .filter(p => !AGENCY_ONLY_ROUTES.includes(p.path))
           .map(p => p.path);
       } else if (serverPermissions && Array.isArray(serverPermissions[r])) {
-        merged[r] = serverPermissions[r].filter(p => r === 'agency' || !AGENCY_ONLY_ROUTES.includes(p));
-      } else if (DEFAULT_ROLE_PERMISSIONS[r]) {
-        merged[r] = [...DEFAULT_ROLE_PERMISSIONS[r]];
+        routes = serverPermissions[r].filter(p => r === 'agency' || !AGENCY_ONLY_ROUTES.includes(p));
+      } else if (DEFAULT_ROLE_PERMISSIONS[r as Role]) {
+        routes = [...DEFAULT_ROLE_PERMISSIONS[r as Role]];
       } else {
-        merged[r] = [];
+        routes = [];
       }
-    }
-    setPermissionsState(merged);
-  }, [serverPermissions]);
+      merged[r] = routes;
 
-  const handleTogglePageRoute = (role: Role, pagePath: string) => {
+      const roleModes: Record<string, PageAccessMode> = {};
+      const incomingModes = serverModes?.[r] || {};
+      for (const p of routes) {
+        roleModes[p] = r === 'super_admin' ? 'edit' : (incomingModes[p] === 'view' ? 'view' : 'edit');
+      }
+      mergedModes[r] = roleModes;
+    }
+
+    setPermissionsState(merged);
+    setAccessModesState(mergedModes);
+
+    if (rolesList.length > 0 && !rolesList.some(r => r.role === selectedRole)) {
+      setSelectedRole(rolesList.find(r => r.role !== 'super_admin')?.role || rolesList[0].role);
+    }
+  }, [roleSettings, rolesList, selectedRole]);
+
+  const handleTogglePageRoute = (role: string, pagePath: string) => {
     if (role === 'super_admin') return;
     if (role !== 'agency' && AGENCY_ONLY_ROUTES.includes(pagePath)) return;
-    setPermissionsState(prev => {
-      const current = prev[role] || DEFAULT_ROLE_PERMISSIONS[role] || [];
-      const exists = current.includes(pagePath);
-      const updated = exists ? current.filter(p => p !== pagePath) : [...current, pagePath];
-      return { ...prev, [role]: updated };
+    const current = permissionsState[role] ?? DEFAULT_ROLE_PERMISSIONS[role as Role] ?? [];
+    const exists = current.includes(pagePath);
+    const updated = exists ? current.filter(p => p !== pagePath) : [...current, pagePath];
+    setPermissionsState(prev => ({ ...prev, [role]: updated }));
+    setAccessModesState(prev => {
+      const roleModes = { ...(prev[role] || {}) };
+      if (exists) {
+        delete roleModes[pagePath];
+      } else {
+        roleModes[pagePath] = roleModes[pagePath] || 'edit';
+      }
+      return { ...prev, [role]: roleModes };
     });
   };
 
-  const handleSelectAllForRole = (role: Role) => {
+  const handleSetPageAccessMode = (role: string, pagePath: string, mode: PageAccessMode) => {
     if (role === 'super_admin') return;
-    setPermissionsState(prev => ({
+    if (role !== 'agency' && AGENCY_ONLY_ROUTES.includes(pagePath)) return;
+    setPermissionsState(prev => {
+      const current = prev[role] ?? DEFAULT_ROLE_PERMISSIONS[role as Role] ?? [];
+      if (current.includes(pagePath)) return prev;
+      return { ...prev, [role]: [...current, pagePath] };
+    });
+    setAccessModesState(prev => ({
       ...prev,
-      [role]: SYSTEM_PAGES
-        .filter(p => role === 'agency' || !AGENCY_ONLY_ROUTES.includes(p.path))
-        .map(p => p.path),
+      [role]: {
+        ...(prev[role] || {}),
+        [pagePath]: mode,
+      },
     }));
   };
 
-  const handleDeselectAllForRole = (role: Role) => {
+  const handleSelectAllForRole = (role: string, mode: PageAccessMode = 'edit') => {
+    if (role === 'super_admin') return;
+    const routes = SYSTEM_PAGES
+      .filter(p => role === 'agency' || !AGENCY_ONLY_ROUTES.includes(p.path))
+      .map(p => p.path);
+    const modes: Record<string, PageAccessMode> = {};
+    routes.forEach(r => { modes[r] = mode; });
+    setPermissionsState(prev => ({
+      ...prev,
+      [role]: routes,
+    }));
+    setAccessModesState(prev => ({
+      ...prev,
+      [role]: modes,
+    }));
+  };
+
+  const handleDeselectAllForRole = (role: string) => {
     if (role === 'super_admin') return;
     setPermissionsState(prev => ({
       ...prev,
       [role]: [],
+    }));
+    setAccessModesState(prev => ({
+      ...prev,
+      [role]: {},
     }));
   };
 
@@ -327,7 +408,7 @@ export default function SettingsPage() {
       const res = await api('/api/settings/role-permissions', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ permissions: permissionsState }),
+        body: JSON.stringify({ permissions: permissionsState, accessModes: accessModesState }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to update role permissions');
@@ -340,8 +421,66 @@ export default function SettingsPage() {
     }
   };
 
-  const handleResetRolePermissions = async (roleToReset?: Role) => {
-    const targetName = roleToReset ? (ROLE_CONFIG[roleToReset]?.label || roleToReset) : 'all roles';
+  const handleCreateRole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newRoleName.trim();
+    if (!clean) return;
+    setIsCreatingRole(true);
+    try {
+      const res = await api('/api/settings/roles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: clean,
+          label: clean,
+          copyFromRole: copyFromRole || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to create role');
+      invalidateQueries('rolePermissions');
+      setCreateRoleOpen(false);
+      setNewRoleName('');
+      setCopyFromRole('');
+      if (data?.role?.role) {
+        setSelectedRole(data.role.role);
+      }
+      showToast(`Role "${clean}" created successfully`);
+    } catch (err: any) {
+      showToast(err.message || 'Failed to create role', 'error');
+    } finally {
+      setIsCreatingRole(false);
+    }
+  };
+
+  const handleDeleteRole = async (roleKey: string) => {
+    if (roleKey === 'super_admin') return;
+    const roleLabel = getRoleConfig(roleKey, rolesList).label;
+    if (!confirm(`Delete role "${roleLabel}"? Any users currently assigned to this role will be moved to "User".`)) {
+      return;
+    }
+    setDeletingRoleKey(roleKey);
+    try {
+      const res = await api(`/api/settings/roles/${encodeURIComponent(roleKey)}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to delete role');
+      invalidateQueries('rolePermissions');
+      invalidateQueries('users');
+      if (selectedRole === roleKey) {
+        setSelectedRole('super_admin');
+      }
+      showToast(`Role "${roleLabel}" deleted`);
+    } catch (err: any) {
+      showToast(err.message || 'Failed to delete role', 'error');
+    } finally {
+      setDeletingRoleKey(null);
+    }
+  };
+
+  const handleResetRolePermissions = async (roleToReset?: string) => {
+    const targetName = roleToReset ? getRoleConfig(roleToReset, rolesList).label : 'all roles';
     if (!confirm(`Are you sure you want to reset page access for ${targetName} back to system defaults?`)) {
       return;
     }
@@ -356,12 +495,20 @@ export default function SettingsPage() {
       if (!res.ok) throw new Error(data.error || 'Failed to reset role permissions');
       invalidateQueries('rolePermissions');
       if (roleToReset) {
+        const defaultRoutes = [...(DEFAULT_ROLE_PERMISSIONS[roleToReset as Role] || [])];
+        const defaultModes: Record<string, PageAccessMode> = {};
+        defaultRoutes.forEach(p => { defaultModes[p] = 'edit'; });
         setPermissionsState(prev => ({
           ...prev,
-          [roleToReset]: [...(DEFAULT_ROLE_PERMISSIONS[roleToReset] || [])],
+          [roleToReset]: defaultRoutes,
+        }));
+        setAccessModesState(prev => ({
+          ...prev,
+          [roleToReset]: defaultModes,
         }));
       } else {
         setPermissionsState({ ...DEFAULT_ROLE_PERMISSIONS });
+        setAccessModesState({});
       }
       showToast(data.message || 'Role permissions reset to default');
     } catch (err: any) {
@@ -540,7 +687,21 @@ export default function SettingsPage() {
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      onClick={() => {
+                        setNewRoleName('');
+                        setCopyFromRole('');
+                        setCreateRoleOpen(true);
+                      }}
+                      icon={<Plus size={14} />}
+                      className="text-xs bg-white"
+                    >
+                      Create Role
+                    </Button>
                     <Button
                       variant="outline"
                       size="sm"
@@ -568,18 +729,19 @@ export default function SettingsPage() {
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold uppercase tracking-wider text-text-secondary">
-                    1. Select a Role to Configure ({ALL_ROLES.length} System Roles)
+                    1. Select a Role to Configure ({rolesList.length} Roles)
                   </label>
                   <span className="text-xs text-text-tertiary">
-                    Click a role to view and toggle its page permissions
+                    Click a role to configure View / Edit access
                   </span>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                  {ALL_ROLES.map((r) => {
+                  {rolesList.map((roleItem) => {
+                    const r = roleItem.role;
                     const isSelected = selectedRole === r;
-                    const rConfig = ROLE_CONFIG[r];
-                    const currentPages = (permissionsState[r] ?? DEFAULT_ROLE_PERMISSIONS[r] ?? [])
+                    const rConfig = getRoleConfig(r, rolesList);
+                    const currentPages = (permissionsState[r] ?? DEFAULT_ROLE_PERMISSIONS[r as Role] ?? [])
                       .filter(p => r === 'agency' || !AGENCY_ONLY_ROUTES.includes(p));
                     const totalPages = r === 'agency'
                       ? SYSTEM_PAGES.length
@@ -588,10 +750,12 @@ export default function SettingsPage() {
                     const percent = Math.round((pageCount / totalPages) * 100);
 
                     return (
-                      <button
+                      <div
                         key={r}
-                        type="button"
+                        role="button"
+                        tabIndex={0}
                         onClick={() => setSelectedRole(r)}
+                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedRole(r); } }}
                         className={cn(
                           "flex flex-col text-left p-3 rounded-xl border transition-all duration-200 cursor-pointer relative group",
                           isSelected 
@@ -599,29 +763,41 @@ export default function SettingsPage() {
                             : "bg-white hover:bg-gray-50/80 border-border hover:border-gray-300"
                         )}
                       >
-                        <div className="flex items-center justify-between w-full mb-1">
+                        <div className="flex items-center justify-between w-full mb-1 gap-1">
                           <span className={cn(
-                            "px-2 py-0.5 rounded-md text-xs font-bold border",
-                            rConfig?.badgeBg || "bg-gray-100",
-                            rConfig?.badgeText || "text-gray-700",
-                            rConfig?.badgeBorder || "border-gray-200"
+                            "px-2 py-0.5 rounded-md text-xs font-bold border truncate",
+                            rConfig.badgeBg,
+                            rConfig.badgeText,
+                            rConfig.badgeBorder
                           )}>
-                            {rConfig?.label || r}
+                            {roleItem.label || rConfig.label}
                           </span>
-                          {r === 'super_admin' ? (
-                            <span className="text-[10px] uppercase tracking-wider font-extrabold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
-                              Full
-                            </span>
-                          ) : (
-                            <span className="text-xs font-semibold text-text-secondary">
-                              {pageCount}/{totalPages}
-                            </span>
-                          )}
+                          <div className="flex items-center gap-1 shrink-0">
+                            {r === 'super_admin' ? (
+                              <span className="text-[10px] uppercase tracking-wider font-extrabold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
+                                Full
+                              </span>
+                            ) : (
+                              <>
+                                <span className="text-xs font-semibold text-text-secondary">
+                                  {pageCount}/{totalPages}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={deletingRoleKey === r}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleDeleteRole(r);
+                                  }}
+                                  className="p-1 rounded-md text-text-tertiary hover:text-rose-600 hover:bg-rose-50 transition-colors opacity-70 group-hover:opacity-100 cursor-pointer"
+                                  title={`Delete ${roleItem.label || rConfig.label}`}
+                                >
+                                  <Trash2 size={12} />
+                                </button>
+                              </>
+                            )}
+                          </div>
                         </div>
-
-                        <p className="text-[11px] text-text-tertiary line-clamp-1 mt-0.5">
-                          {ROLE_DESCRIPTIONS[r]}
-                        </p>
 
                         <div className="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden mt-2">
                           <div 
@@ -632,7 +808,7 @@ export default function SettingsPage() {
                             style={{ width: `${percent}%` }}
                           />
                         </div>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -649,15 +825,15 @@ export default function SettingsPage() {
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <h3 className="text-base font-bold text-text-primary">
-                          {ROLE_CONFIG[selectedRole]?.label || selectedRole} Page Permissions
+                          {getRoleConfig(selectedRole, rolesList).label} Page Permissions
                         </h3>
                         <span className={cn(
                           "px-2.5 py-0.5 rounded-full text-xs font-bold border",
-                          ROLE_CONFIG[selectedRole]?.badgeBg,
-                          ROLE_CONFIG[selectedRole]?.badgeText,
-                          ROLE_CONFIG[selectedRole]?.badgeBorder
+                          getRoleConfig(selectedRole, rolesList).badgeBg,
+                          getRoleConfig(selectedRole, rolesList).badgeText,
+                          getRoleConfig(selectedRole, rolesList).badgeBorder
                         )}>
-                          {ROLE_CONFIG[selectedRole]?.label || selectedRole}
+                          {getRoleConfig(selectedRole, rolesList).label}
                         </span>
                         <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-white border border-border text-text-secondary">
                           {(() => {
@@ -666,29 +842,41 @@ export default function SettingsPage() {
                               : SYSTEM_PAGES.filter(p => !AGENCY_ONLY_ROUTES.includes(p.path)).length;
                             const enabledCount = selectedRole === 'super_admin'
                               ? roleAssignableCount
-                              : (permissionsState[selectedRole] ?? DEFAULT_ROLE_PERMISSIONS[selectedRole] ?? [])
+                              : (permissionsState[selectedRole] ?? DEFAULT_ROLE_PERMISSIONS[selectedRole as Role] ?? [])
                                   .filter(p => selectedRole === 'agency' || !AGENCY_ONLY_ROUTES.includes(p)).length;
                             return `${enabledCount} of ${roleAssignableCount} pages allowed`;
                           })()}
                         </span>
                       </div>
-                      <p className="text-xs text-text-secondary mt-1 max-w-2xl">
-                        {ROLE_DESCRIPTIONS[selectedRole]}
-                      </p>
+                      {ROLE_DESCRIPTIONS[selectedRole as Role] && (
+                        <p className="text-xs text-text-secondary mt-1 max-w-2xl">
+                          {ROLE_DESCRIPTIONS[selectedRole as Role]}
+                        </p>
+                      )}
                     </div>
                   </div>
 
                   {selectedRole !== 'super_admin' && (
-                    <div className="flex items-center gap-2 self-start md:self-auto shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 self-start md:self-auto shrink-0">
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => handleSelectAllForRole(selectedRole)}
+                        onClick={() => handleSelectAllForRole(selectedRole, 'view')}
+                        icon={<Eye size={14} />}
+                        className="text-xs bg-white text-amber-700 hover:border-amber-300"
+                      >
+                        All View Only
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleSelectAllForRole(selectedRole, 'edit')}
                         icon={<CheckSquare size={14} />}
                         className="text-xs bg-white"
                       >
-                        Select All
+                        All Edit
                       </Button>
                       <Button
                         type="button"
@@ -699,6 +887,17 @@ export default function SettingsPage() {
                         className="text-xs bg-white text-rose-600 hover:text-rose-700 hover:border-rose-300"
                       >
                         Deselect All
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleDeleteRole(selectedRole)}
+                        disabled={deletingRoleKey === selectedRole}
+                        icon={<Trash2 size={14} />}
+                        className="text-xs bg-white text-rose-600 hover:bg-rose-50 hover:border-rose-300"
+                      >
+                        Delete Role
                       </Button>
                     </div>
                   )}
@@ -784,7 +983,8 @@ export default function SettingsPage() {
                       grouped[p.category].push(p);
                     });
 
-                    const currentRolePages = permissionsState[selectedRole] ?? DEFAULT_ROLE_PERMISSIONS[selectedRole] ?? [];
+                    const currentRolePages = permissionsState[selectedRole] ?? DEFAULT_ROLE_PERMISSIONS[selectedRole as Role] ?? [];
+                    const currentRoleModes = accessModesState[selectedRole] || {};
 
                     return Object.entries(grouped).map(([categoryName, pages]) => {
                       const CatIcon = CATEGORY_ICONS[categoryName] || SlidersHorizontal;
@@ -814,48 +1014,91 @@ export default function SettingsPage() {
                               const isAllowed = selectedRole === 'super_admin' 
                                 ? true 
                                 : currentRolePages.includes(page.path);
+                              const pageMode: PageAccessMode = selectedRole === 'super_admin'
+                                ? 'edit'
+                                : (currentRoleModes[page.path] === 'view' ? 'view' : 'edit');
 
                               return (
                                 <div
                                   key={page.path}
                                   className={cn(
-                                    "flex items-center justify-between p-3.5 rounded-xl border transition-all duration-200 bg-white shadow-xs",
+                                    "flex flex-col gap-3 p-3.5 rounded-xl border transition-all duration-200 bg-white shadow-xs",
                                     isAllowed 
-                                      ? "border-emerald-200/80 hover:border-emerald-300" 
+                                      ? pageMode === 'view'
+                                        ? "border-amber-200 hover:border-amber-300"
+                                        : "border-emerald-200/80 hover:border-emerald-300"
                                       : "border-gray-200 hover:border-gray-300 opacity-90"
                                   )}
                                 >
-                                  <div className="pr-3 min-w-0 flex-1">
-                                    <div className="flex items-center gap-2 flex-wrap">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="min-w-0 flex-1 flex items-center gap-2 flex-wrap">
                                       <span className="text-sm font-semibold text-text-primary">
                                         {page.name}
                                       </span>
-                                      <code className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 border border-gray-200">
-                                        {page.path}
-                                      </code>
-                                    </div>
-                                    <p className="text-xs text-text-secondary mt-1 line-clamp-1">
-                                      {page.description}
-                                    </p>
-                                    <div className="mt-2 flex items-center gap-1.5">
                                       {isAllowed ? (
-                                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-                                          <Check size={11} className="stroke-[3]" /> Access Granted
-                                        </span>
+                                        pageMode === 'view' ? (
+                                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                                            <Eye size={11} /> View Only
+                                          </span>
+                                        ) : (
+                                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                                            <Edit3 size={11} /> View &amp; Edit
+                                          </span>
+                                        )
                                       ) : (
                                         <span className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-500 bg-gray-100 px-2 py-0.5 rounded-md border border-gray-200">
-                                          <Lock size={11} /> Access Restricted
+                                          <Lock size={11} /> Restricted
                                         </span>
                                       )}
                                     </div>
+
+                                    <div className="shrink-0">
+                                      <Toggle
+                                        checked={isAllowed}
+                                        disabled={selectedRole === 'super_admin'}
+                                        onChange={() => handleTogglePageRoute(selectedRole, page.path)}
+                                      />
+                                    </div>
                                   </div>
 
-                                  <div className="shrink-0 pl-2">
-                                    <Toggle
-                                      checked={isAllowed}
-                                      disabled={selectedRole === 'super_admin'}
-                                      onChange={() => handleTogglePageRoute(selectedRole, page.path)}
-                                    />
+                                  {/* View Only vs Edit Radio Buttons */}
+                                  <div className="flex items-center gap-4 pt-2 border-t border-gray-100">
+                                    <label
+                                      className={cn(
+                                        "flex items-center gap-1.5 text-xs font-medium cursor-pointer select-none",
+                                        selectedRole === 'super_admin' && "opacity-60 cursor-not-allowed",
+                                        isAllowed && pageMode === 'view' ? "text-amber-700 font-bold" : "text-text-secondary"
+                                      )}
+                                    >
+                                      <input
+                                        type="radio"
+                                        name={`access-mode-${selectedRole}-${page.path}`}
+                                        checked={isAllowed && pageMode === 'view'}
+                                        disabled={selectedRole === 'super_admin'}
+                                        onChange={() => handleSetPageAccessMode(selectedRole, page.path, 'view')}
+                                        className="accent-amber-600 w-3.5 h-3.5 cursor-pointer"
+                                      />
+                                      <Eye size={12} />
+                                      View Only
+                                    </label>
+                                    <label
+                                      className={cn(
+                                        "flex items-center gap-1.5 text-xs font-medium cursor-pointer select-none",
+                                        selectedRole === 'super_admin' && "opacity-60 cursor-not-allowed",
+                                        isAllowed && pageMode === 'edit' ? "text-emerald-700 font-bold" : "text-text-secondary"
+                                      )}
+                                    >
+                                      <input
+                                        type="radio"
+                                        name={`access-mode-${selectedRole}-${page.path}`}
+                                        checked={isAllowed && pageMode === 'edit'}
+                                        disabled={selectedRole === 'super_admin'}
+                                        onChange={() => handleSetPageAccessMode(selectedRole, page.path, 'edit')}
+                                        className="accent-emerald-600 w-3.5 h-3.5 cursor-pointer"
+                                      />
+                                      <Edit3 size={12} />
+                                      View &amp; Edit
+                                    </label>
                                   </div>
                                 </div>
                               );
@@ -876,11 +1119,11 @@ export default function SettingsPage() {
                         : SYSTEM_PAGES.filter(p => !AGENCY_ONLY_ROUTES.includes(p.path)).length;
                       const enabledCount = selectedRole === 'super_admin'
                         ? roleAssignableCount
-                        : (permissionsState[selectedRole] ?? DEFAULT_ROLE_PERMISSIONS[selectedRole] ?? [])
+                        : (permissionsState[selectedRole] ?? DEFAULT_ROLE_PERMISSIONS[selectedRole as Role] ?? [])
                             .filter(p => selectedRole === 'agency' || !AGENCY_ONLY_ROUTES.includes(p)).length;
                       return (
                         <>
-                          Role &apos;<strong className="text-text-primary">{ROLE_CONFIG[selectedRole]?.label || selectedRole}</strong>&apos; currently has{' '}
+                          Role &apos;<strong className="text-text-primary">{getRoleConfig(selectedRole, rolesList).label}</strong>&apos; currently has{' '}
                           <strong className="text-primary font-bold">{enabledCount}</strong>{' '}
                           out of {roleAssignableCount} pages accessible.
                         </>
@@ -1152,6 +1395,84 @@ export default function SettingsPage() {
           )}
         </div>
       </div>
+
+      {/* Create Role Modal */}
+      {createRoleOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in"
+          onClick={() => !isCreatingRole && setCreateRoleOpen(false)}
+        >
+          <div
+            className="bg-white border border-border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-gray-50/70">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-primary/10 text-primary">
+                  <ShieldCheck size={18} />
+                </div>
+                <h3 className="font-bold text-text-primary text-base">Create New Role</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => !isCreatingRole && setCreateRoleOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-gray-200 text-text-tertiary hover:text-text-primary transition-colors cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateRole} className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-text-secondary mb-1.5">
+                  Role Name <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  value={newRoleName}
+                  onChange={(e) => setNewRoleName(e.target.value)}
+                  placeholder="e.g. Auditor, Receptionist, Manager..."
+                  className="w-full px-4 py-2.5 rounded-xl border border-border text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-text-secondary mb-1.5">
+                  Copy Permissions From (Optional)
+                </label>
+                <select
+                  value={copyFromRole}
+                  onChange={(e) => setCopyFromRole(e.target.value)}
+                  className="w-full px-4 py-2.5 rounded-xl border border-border text-sm bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary cursor-pointer"
+                >
+                  <option value="">Start Empty (Select pages manually)</option>
+                  {rolesList.filter(r => r.role !== 'super_admin').map((r) => (
+                    <option key={r.role} value={r.role}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-2 border-t border-border">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setCreateRoleOpen(false)}
+                  disabled={isCreatingRole}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={isCreatingRole || !newRoleName.trim()}>
+                  {isCreatingRole ? 'Creating...' : 'Create Role'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Toast notification */}
       {toast && (

@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
 const getPostLoginRoute = (role?: string): string => {
   if (role === 'agency') return '/agency/available-candidates';
   if (role === 'super_admin') return '/dashboard';
-  if (role && DASHBOARD_ROLES.includes(role as Role)) {
+  if (role && (DASHBOARD_ROLES.includes(role as Role) || role !== 'user')) {
     return getFirstAllowedRoute(role);
   }
   return '/';

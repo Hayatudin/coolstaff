@@ -5,8 +5,8 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import { useSession, signOut } from '@/lib/auth-client';
-import { ROUTE_ACCESS, ROLE_CONFIG, canRoleAccessRoute, type Role } from '@/lib/role-config';
-import { useRolePermissionsQuery } from '@/hooks/useQueryHooks';
+import { getRoleConfig, canRoleAccessRoute } from '@/lib/role-config';
+import { useRoleSettingsQuery } from '@/hooks/useQueryHooks';
 import {
   LayoutDashboard,
   UserPlus,
@@ -79,7 +79,9 @@ export default function Sidebar({ isCollapsed, setIsCollapsed, isMobile, onNavig
 
   const sessionRole = typeof (session?.user as any)?.role === 'string' ? (session?.user as any).role : undefined;
   const effectiveRole = sessionRole || 'super_admin';
-  const { data: customPermissions } = useRolePermissionsQuery();
+  const { data: roleSettings } = useRoleSettingsQuery();
+  const customPermissions = roleSettings?.permissions;
+  const dynamicRoles = roleSettings?.roles;
   const safePath = pathname || '/';
 
   // Filter nav items based on effective role and dynamic DB permissions
@@ -97,8 +99,8 @@ export default function Sidebar({ isCollapsed, setIsCollapsed, isMobile, onNavig
   };
 
   const role = sessionRole || 'super_admin';
-  const roleConfig = ROLE_CONFIG[role as Role];
-  const roleLabel = roleConfig?.label || role.replace('_', ' ');
+  const roleConfig = getRoleConfig(role, dynamicRoles);
+  const roleLabel = roleConfig.label;
   const isStaffRole = role !== 'user' && role !== 'agency';
 
   const mainMenuNav = navItems.filter(item => mainMenuHrefs.includes(item.href));

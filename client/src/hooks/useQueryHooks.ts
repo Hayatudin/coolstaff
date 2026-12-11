@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { CvCountriesResponse, DEFAULT_CV_COUNTRIES_DATA } from '@/lib/cvCountries';
+import { type PageAccessMode, type SystemRoleDefinition } from '@/lib/role-config';
 
 // --- Query Keys ---
 export const QUERY_KEYS = {
@@ -16,6 +17,7 @@ export const QUERY_KEYS = {
   users: ['users'],
   notifications: ['notifications'],
   rolePermissions: ['rolePermissions'],
+  roleSettings: ['roleSettings'],
   cvCountries: ['cvCountries'],
 };
 
@@ -176,16 +178,39 @@ export function useNotificationsQuery() {
   });
 }
 
-export async function fetchRolePermissionsApi(): Promise<Record<string, string[]>> {
+export interface RoleSettingsResponse {
+  permissions: Record<string, string[]>;
+  accessModes: Record<string, Record<string, PageAccessMode>>;
+  roles: SystemRoleDefinition[];
+}
+
+export async function fetchRoleSettingsApi(): Promise<RoleSettingsResponse> {
   try {
     const res = await api('/api/settings/role-permissions', { cache: 'no-store' });
-    if (!res.ok) return {};
+    if (!res.ok) return { permissions: {}, accessModes: {}, roles: [] };
     const data = await res.json();
-    return data?.permissions || {};
+    return {
+      permissions: data?.permissions || {},
+      accessModes: data?.accessModes || {},
+      roles: Array.isArray(data?.roles) ? data.roles : [],
+    };
   } catch (err) {
-    console.warn('Failed to fetch role permissions:', err);
-    return {};
+    console.warn('Failed to fetch role settings:', err);
+    return { permissions: {}, accessModes: {}, roles: [] };
   }
+}
+
+export function useRoleSettingsQuery() {
+  return useQuery({
+    queryKey: QUERY_KEYS.roleSettings,
+    queryFn: fetchRoleSettingsApi,
+    staleTime: 1000 * 60 * 5,
+  });
+}
+
+export async function fetchRolePermissionsApi(): Promise<Record<string, string[]>> {
+  const data = await fetchRoleSettingsApi();
+  return data.permissions || {};
 }
 
 export function useRolePermissionsQuery() {
@@ -251,6 +276,11 @@ export function useInvalidateQueries() {
     keys.forEach(k => {
       if (QUERY_KEYS[k]) {
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS[k] });
+        if (k === 'rolePermissions') {
+          queryClient.invalidateQueries({ queryKey: QUERY_KEYS.roleSettings });
+        } else if (k === 'roleSettings') {
+          queryClient.invalidateQueries({ queryKey: QUERY_KEYS.rolePermissions });
+        }
       }
     });
   };

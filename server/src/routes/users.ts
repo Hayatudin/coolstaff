@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { db, pool, user as userTable } from '../db';
 import { eq, desc } from 'drizzle-orm';
 import { auth } from '../lib/auth';
+import { getValidRoleSet } from '../lib/role-permissions';
 
 const router = Router();
 
@@ -100,8 +101,8 @@ router.post('/', requireSuperAdmin, async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'name, email and password are required' });
     }
 
-    const VALID_ROLES = ['user', 'super_admin', 'agency', 'registrar', 'processor', 'coordinator', 'accountant', 'video_uploader', 'genaral', 'calling'];
-    const assignedRole = VALID_ROLES.includes(role) ? role : 'user';
+    const validRoles = await getValidRoleSet();
+    const assignedRole = validRoles.has(role) ? role : 'user';
 
     const authRes: any = await auth.api.signUpEmail({
       body: { name, email, password },
@@ -138,8 +139,8 @@ router.patch('/:id', requireSuperAdmin, async (req: Request, res: Response) => {
     const { id } = req.params;
     const { role, agency } = req.body;
 
-    const VALID_ROLES = ['user', 'super_admin', 'agency', 'registrar', 'processor', 'coordinator', 'accountant', 'video_uploader', 'genaral', 'calling'];
-    if (role && !VALID_ROLES.includes(role)) {
+    const validRoles = await getValidRoleSet();
+    if (role && !validRoles.has(role)) {
       return res.status(400).json({ error: 'Invalid role' });
     }
 

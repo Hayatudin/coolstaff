@@ -4,6 +4,7 @@ const express_1 = require("express");
 const db_1 = require("../db");
 const auth_helper_1 = require("../lib/auth-helper");
 const cv_countries_1 = require("../lib/cv-countries");
+const role_permissions_1 = require("../lib/role-permissions");
 const router = (0, express_1.Router)();
 // Helper to verify super admin role
 async function checkSuperAdmin(req) {
@@ -55,48 +56,108 @@ router.post('/prices', async (req, res) => {
     }
 });
 // GET /api/settings/role-permissions
-// Returns stored role permissions from MySQL
-router.get('/role-permissions', async (req, res) => {
+// Returns stored role permissions, view/edit modes, and role definitions from MySQL
+router.get('/role-permissions', async (_req, res) => {
     try {
-        const [rawRows] = await db_1.pool.query('SELECT `role`, `allowedRoutes`, `updatedAt` FROM `RolePermission`');
-        const permissions = {};
-        if (Array.isArray(rawRows)) {
-            for (const row of rawRows) {
-                let routes = [];
-                if (typeof row.allowedRoutes === 'string') {
-                    try {
-                        routes = JSON.parse(row.allowedRoutes);
-                    }
-                    catch {
-                        routes = [];
-                    }
-                }
-                else if (Array.isArray(row.allowedRoutes)) {
-                    routes = row.allowedRoutes;
-                }
-                permissions[row.role] = routes;
-            }
-        }
-        res.json({ permissions });
+        const data = await (0, role_permissions_1.getRoleSettingsData)();
+        res.json(data);
     }
     catch (error) {
         console.error('Failed to get role permissions:', error);
-        res.json({ permissions: {} });
+        res.json({ permissions: {}, accessModes: {}, roles: [] });
+    }
+});
+// POST /api/settings/roles
+// Super admins only: create a new role
+router.post('/roles', async (req, res) => {
+    try {
+        const isSuperAdmin = await checkSuperAdmin(req);
+        if (!isSuperAdmin) {
+            return res.status(403).json({ error: 'Forbidden: Super admin privileges required' });
+        }
+        await (0, role_permissions_1.ensureRoleTablesInitialized)();
+        const rawName = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+        const rawLabel = typeof req.body?.label === 'string' ? req.body.label.trim() : rawName;
+        if (!rawLabel) {
+            return res.status(400).json({ error: 'Role name is required' });
+        }
+        const slugBase = (rawName || rawLabel)
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '_')
+            .replace(/^_+|_+$/g, '')
+            .slice(0, 56);
+        if (!slugBase || slugBase === 'super_admin' || slugBase === 'all') {
+            return res.status(400).json({ error: 'Invalid or reserved role name' });
+        }
+        const [existing] = await db_1.pool.query('SELECT `role`, `label` FROM `SystemRole` WHERE `role` = ? OR LOWER(TRIM(`label`)) = LOWER(?) LIMIT 1', [slugBase, rawLabel]);
+        if (existing && existing.length > 0) {
+            return res.status(400).json({ error: `Role "${existing[0].label}" already exists` });
+        }
+        const [maxRows] = await db_1.pool.query('SELECT COALESCE(MAX(`sortOrder`), 10) as maxOrder FROM `SystemRole`');
+        const nextOrder = Number(maxRows?.[0]?.maxOrder || 10) + 1;
+        await db_1.pool.query('INSERT INTO `SystemRole` (`role`, `label`, `isSystem`, `sortOrder`, `createdAt`, `updatedAt`) VALUES (?, ?, 0, ?, NOW(3), NOW(3))', [slugBase, rawLabel, nextOrder]);
+        const copyFromRole = typeof req.body?.copyFromRole === 'string' ? req.body.copyFromRole.trim() : '';
+        let initialRoutes = (0, role_permissions_1.sanitizeRoutesForRole)(slugBase, req.body?.allowedRoutes);
+        let initialModes = (0, role_permissions_1.sanitizeAccessModesForRole)(slugBase, initialRoutes, req.body?.accessModes);
+        if (copyFromRole && initialRoutes.length === 0) {
+            const current = await (0, role_permissions_1.getRoleSettingsData)();
+            if (Array.isArray(current.permissions[copyFromRole])) {
+                initialRoutes = (0, role_permissions_1.sanitizeRoutesForRole)(slugBase, current.permissions[copyFromRole]);
+                initialModes = (0, role_permissions_1.sanitizeAccessModesForRole)(slugBase, initialRoutes, current.accessModes[copyFromRole]);
+            }
+        }
+        await db_1.pool.query(`INSERT INTO \`RolePermission\` (\`role\`, \`allowedRoutes\`, \`accessModes\`, \`updatedAt\`)
+       VALUES (?, ?, ?, NOW(3))
+       ON DUPLICATE KEY UPDATE \`allowedRoutes\` = VALUES(\`allowedRoutes\`), \`accessModes\` = VALUES(\`accessModes\`), \`updatedAt\` = NOW(3)`, [slugBase, JSON.stringify(initialRoutes), JSON.stringify(initialModes)]);
+        const data = await (0, role_permissions_1.getRoleSettingsData)();
+        res.status(201).json({
+            success: true,
+            role: data.roles.find((r) => r.role === slugBase) || { role: slugBase, label: rawLabel, isSystem: false, sortOrder: nextOrder },
+            ...data,
+        });
+    }
+    catch (error) {
+        console.error('Failed to create role:', error);
+        res.status(500).json({ error: error.message || 'Failed to create role' });
+    }
+});
+// DELETE /api/settings/roles/:role
+// Super admins only: delete a role (except super_admin) and reassign affected users to 'user'
+router.delete('/roles/:role', async (req, res) => {
+    try {
+        const isSuperAdmin = await checkSuperAdmin(req);
+        if (!isSuperAdmin) {
+            return res.status(403).json({ error: 'Forbidden: Super admin privileges required' });
+        }
+        await (0, role_permissions_1.ensureRoleTablesInitialized)();
+        const targetRole = String(req.params.role || '').trim();
+        if (!targetRole || targetRole === 'super_admin') {
+            return res.status(400).json({ error: 'Super Admin role cannot be deleted' });
+        }
+        const fallbackRole = targetRole === 'user' ? '' : 'user';
+        if (fallbackRole) {
+            await db_1.pool.query('UPDATE `User` SET `role` = ?, `agency` = NULL WHERE `role` = ?', [fallbackRole, targetRole]);
+        }
+        await db_1.pool.query('DELETE FROM `RolePermission` WHERE `role` = ?', [targetRole]);
+        await db_1.pool.query('DELETE FROM `SystemRole` WHERE `role` = ?', [targetRole]);
+        const data = await (0, role_permissions_1.getRoleSettingsData)();
+        res.json({ success: true, ...data });
+    }
+    catch (error) {
+        console.error('Failed to delete role:', error);
+        res.status(500).json({ error: error.message || 'Failed to delete role' });
     }
 });
 // PUT /api/settings/role-permissions
-// Super admins only: updates allowed routes for roles
+// Super admins only: updates allowed routes and view/edit modes for roles
 router.put('/role-permissions', async (req, res) => {
     try {
         const isSuperAdmin = await checkSuperAdmin(req);
         if (!isSuperAdmin) {
             return res.status(403).json({ error: 'Forbidden: Super admin privileges required' });
         }
-        const { permissions, role, allowedRoutes } = req.body;
-        const AGENCY_ONLY_ROUTES = ['/agency/available-candidates'];
-        const sanitizeRoutes = (targetRole, routes) => targetRole === 'agency'
-            ? routes
-            : routes.filter(r => !AGENCY_ONLY_ROUTES.includes(r));
+        await (0, role_permissions_1.ensureRoleTablesInitialized)();
+        const { permissions, accessModes, role, allowedRoutes, roleAccessModes } = req.body;
         // Batch update multiple roles
         if (permissions && typeof permissions === 'object') {
             for (const [r, routes] of Object.entries(permissions)) {
@@ -105,23 +166,28 @@ router.put('/role-permissions', async (req, res) => {
                 // Super admin permissions cannot be restricted to avoid lockout
                 if (r === 'super_admin')
                     continue;
-                const jsonStr = JSON.stringify(sanitizeRoutes(r, routes));
-                await db_1.pool.query(`INSERT INTO \`RolePermission\` (\`role\`, \`allowedRoutes\`, \`updatedAt\`)
-           VALUES (?, ?, NOW())
-           ON DUPLICATE KEY UPDATE \`allowedRoutes\` = VALUES(\`allowedRoutes\`), \`updatedAt\` = NOW()`, [r, jsonStr]);
+                const cleanRoutes = (0, role_permissions_1.sanitizeRoutesForRole)(r, routes);
+                const rawModes = accessModes && typeof accessModes === 'object' ? accessModes[r] : undefined;
+                const cleanModes = (0, role_permissions_1.sanitizeAccessModesForRole)(r, cleanRoutes, rawModes);
+                await db_1.pool.query(`INSERT INTO \`RolePermission\` (\`role\`, \`allowedRoutes\`, \`accessModes\`, \`updatedAt\`)
+           VALUES (?, ?, ?, NOW(3))
+           ON DUPLICATE KEY UPDATE \`allowedRoutes\` = VALUES(\`allowedRoutes\`), \`accessModes\` = VALUES(\`accessModes\`), \`updatedAt\` = NOW(3)`, [r, JSON.stringify(cleanRoutes), JSON.stringify(cleanModes)]);
             }
-            return res.json({ success: true, message: 'Role permissions updated successfully' });
+            const data = await (0, role_permissions_1.getRoleSettingsData)();
+            return res.json({ success: true, message: 'Role permissions updated successfully', ...data });
         }
         // Single role update
         if (role && Array.isArray(allowedRoutes)) {
             if (role === 'super_admin') {
                 return res.status(400).json({ error: 'Super Admin permissions cannot be restricted' });
             }
-            const jsonStr = JSON.stringify(sanitizeRoutes(role, allowedRoutes));
-            await db_1.pool.query(`INSERT INTO \`RolePermission\` (\`role\`, \`allowedRoutes\`, \`updatedAt\`)
-         VALUES (?, ?, NOW())
-         ON DUPLICATE KEY UPDATE \`allowedRoutes\` = VALUES(\`allowedRoutes\`), \`updatedAt\` = NOW()`, [role, jsonStr]);
-            return res.json({ success: true, message: `Permissions for role '${role}' updated successfully` });
+            const cleanRoutes = (0, role_permissions_1.sanitizeRoutesForRole)(role, allowedRoutes);
+            const cleanModes = (0, role_permissions_1.sanitizeAccessModesForRole)(role, cleanRoutes, roleAccessModes);
+            await db_1.pool.query(`INSERT INTO \`RolePermission\` (\`role\`, \`allowedRoutes\`, \`accessModes\`, \`updatedAt\`)
+         VALUES (?, ?, ?, NOW(3))
+         ON DUPLICATE KEY UPDATE \`allowedRoutes\` = VALUES(\`allowedRoutes\`), \`accessModes\` = VALUES(\`accessModes\`), \`updatedAt\` = NOW(3)`, [role, JSON.stringify(cleanRoutes), JSON.stringify(cleanModes)]);
+            const data = await (0, role_permissions_1.getRoleSettingsData)();
+            return res.json({ success: true, message: `Permissions for role '${role}' updated successfully`, ...data });
         }
         return res.status(400).json({ error: 'Invalid payload: provide permissions object or role with allowedRoutes array' });
     }
@@ -141,11 +207,13 @@ router.post('/role-permissions/reset', async (req, res) => {
         const { role } = req.body;
         if (role) {
             await db_1.pool.query('DELETE FROM `RolePermission` WHERE `role` = ?', [role]);
-            return res.json({ success: true, message: `Role '${role}' permissions reset to system default` });
+            const data = await (0, role_permissions_1.getRoleSettingsData)();
+            return res.json({ success: true, message: `Role '${role}' permissions reset to system default`, ...data });
         }
         else {
             await db_1.pool.query('DELETE FROM `RolePermission`');
-            return res.json({ success: true, message: 'All role permissions reset to system defaults' });
+            const data = await (0, role_permissions_1.getRoleSettingsData)();
+            return res.json({ success: true, message: 'All role permissions reset to system defaults', ...data });
         }
     }
     catch (error) {

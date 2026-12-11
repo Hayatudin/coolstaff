@@ -2,7 +2,16 @@
 // Single source of truth for all role definitions and route access in the system.
 
 // All valid roles in the system
-export type Role = 'user' | 'agency' | 'super_admin' | 'registrar' | 'processor' | 'coordinator' | 'accountant' | 'video_uploader' | 'genaral' | 'calling';
+export type Role = 'user' | 'agency' | 'super_admin' | 'registrar' | 'processor' | 'coordinator' | 'accountant' | 'video_uploader' | 'genaral' | 'calling' | (string & {});
+
+export type PageAccessMode = 'view' | 'edit';
+
+export interface SystemRoleDefinition {
+  role: string;
+  label: string;
+  isSystem: boolean;
+  sortOrder: number;
+}
 
 // Roles that can access the internal dashboard (agency is treated like user for now)
 export const DASHBOARD_ROLES: Role[] = [
@@ -187,7 +196,7 @@ export function getFirstAllowedRoute(
 }
 
 // Role display configuration for UI
-export const ROLE_CONFIG: Record<Role, { label: string; color: string; badgeBg: string; badgeText: string; badgeBorder: string }> = {
+export const ROLE_CONFIG: Record<string, { label: string; color: string; badgeBg: string; badgeText: string; badgeBorder: string }> = {
   super_admin: { label: 'Super Admin', color: 'amber', badgeBg: 'bg-amber-100', badgeText: 'text-amber-700', badgeBorder: 'border-amber-200' },
   video_uploader: { label: 'Video Uploader', color: 'rose', badgeBg: 'bg-rose-100', badgeText: 'text-rose-700', badgeBorder: 'border-rose-200' },
   genaral: { label: 'General', color: 'indigo', badgeBg: 'bg-indigo-100', badgeText: 'text-indigo-700', badgeBorder: 'border-indigo-200' },
@@ -199,6 +208,62 @@ export const ROLE_CONFIG: Record<Role, { label: string; color: string; badgeBg: 
   user: { label: 'User', color: 'gray', badgeBg: 'bg-gray-100', badgeText: 'text-gray-500', badgeBorder: 'border-gray-200' },
   calling: { label: 'Calling', color: 'teal', badgeBg: 'bg-teal-100', badgeText: 'text-teal-700', badgeBorder: 'border-teal-200' },
 };
+
+export function getRoleConfig(role: string, dynamicRoles?: SystemRoleDefinition[]) {
+  if (ROLE_CONFIG[role]) return ROLE_CONFIG[role];
+  const matched = dynamicRoles?.find((r) => r.role === role);
+  const label =
+    matched?.label ||
+    role
+      .split(/[_-]+/)
+      .filter(Boolean)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(' ') ||
+    role;
+  return {
+    label,
+    color: 'slate',
+    badgeBg: 'bg-slate-100',
+    badgeText: 'text-slate-700',
+    badgeBorder: 'border-slate-200',
+  };
+}
+
+export function isDashboardRole(
+  role: string,
+  customPermissions?: Record<string, string[]> | null,
+  dynamicRoles?: SystemRoleDefinition[]
+): boolean {
+  if (!role) return false;
+  if (DASHBOARD_ROLES.includes(role)) return true;
+  if (Array.isArray(customPermissions?.[role]) && customPermissions![role].length > 0) return true;
+  if (dynamicRoles?.some((r) => r.role === role && r.role !== 'user')) return true;
+  return false;
+}
+
+export function getRouteAccessMode(
+  role: string,
+  route: string,
+  customAccessModes?: Record<string, Record<string, PageAccessMode>> | null,
+  customPermissions?: Record<string, string[]> | null
+): 'none' | PageAccessMode {
+  if (!canRoleAccessRoute(role, route, customPermissions)) return 'none';
+  if (role === 'super_admin') return 'edit';
+
+  const cleanRoute = (typeof route === 'string' ? route : '/').split('?')[0].split('#')[0] || '/';
+  const roleModes = customAccessModes?.[role];
+  if (roleModes && typeof roleModes === 'object') {
+    if (roleModes[cleanRoute] === 'view' || roleModes[cleanRoute] === 'edit') {
+      return roleModes[cleanRoute];
+    }
+    for (const [path, mode] of Object.entries(roleModes)) {
+      if (cleanRoute === path || (cleanRoute.startsWith(path) && cleanRoute.charAt(path.length) === '/')) {
+        if (mode === 'view' || mode === 'edit') return mode;
+      }
+    }
+  }
+  return 'edit';
+}
 
 // Sidebar badge colors (dark theme for sidebar)
 export const SIDEBAR_BADGE_COLORS: Record<string, string> = {

@@ -158,11 +158,40 @@ function attachSafeBodyMethods(response: Response): Response {
   return response;
 }
 
+// View-only route enforcement guard
+let activeRouteViewOnly = false;
+
+export function setCurrentRouteViewOnly(viewOnly: boolean) {
+  activeRouteViewOnly = viewOnly;
+}
+
+export function isCurrentRouteViewOnly(): boolean {
+  return activeRouteViewOnly;
+}
+
+const VIEW_ONLY_ALLOWED_MUTATION_PREFIXES = [
+  '/api/auth/',
+  '/api/cv/generate',
+  '/api/cv/download',
+];
+
 export async function api(path: string, options: RequestInit = {}) {
   // Ensure path starts with a slash
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
   const method = (options.method || 'GET').toUpperCase();
   const isMutation = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
+
+  if (
+    activeRouteViewOnly &&
+    isMutation &&
+    !VIEW_ONLY_ALLOWED_MUTATION_PREFIXES.some((prefix) => cleanPath.startsWith(prefix))
+  ) {
+    throw new ApiError(
+      'View-only access: your role can view this page, but editing is disabled.',
+      403,
+      { readOnly: true }
+    );
+  }
   const bodyLength = typeof options.body === 'string' ? options.body.length : 0;
   const useDirectBackend = isMutation && (bodyLength > 200 * 1024 || options.body instanceof FormData);
 

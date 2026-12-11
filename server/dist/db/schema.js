@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.cvTemplateCountry = exports.deploymentCountry = exports.rolePermission = exports.passport = exports.preRegisteredVideo = exports.invoiceRelations = exports.invoice = exports.quickRegistrationRelations = exports.quickRegistration = exports.verification = exports.accountRelations = exports.account = exports.sessionRelations = exports.session = exports.userRelations = exports.user = exports.notification = exports.generatedCvRelations = exports.generatedCv = exports.candidateRelations = exports.candidate = exports.leaderRelations = exports.leader = exports.brokerRelations = exports.broker = exports.generateId = void 0;
+exports.cvTemplateCountry = exports.deploymentCountry = exports.systemRole = exports.rolePermission = exports.passport = exports.preRegisteredVideo = exports.invoiceRelations = exports.invoice = exports.quickRegistrationRelations = exports.quickRegistration = exports.verification = exports.accountRelations = exports.account = exports.sessionRelations = exports.session = exports.userRelations = exports.user = exports.notification = exports.generatedCvRelations = exports.generatedCv = exports.candidateRelations = exports.candidate = exports.leaderRelations = exports.leader = exports.brokerRelations = exports.broker = exports.generateId = void 0;
 const mysql_core_1 = require("drizzle-orm/mysql-core");
 const drizzle_orm_1 = require("drizzle-orm");
 const crypto_1 = __importDefault(require("crypto"));
@@ -348,6 +348,16 @@ exports.passport = (0, mysql_core_1.mysqlTable)('Passport', {
 exports.rolePermission = (0, mysql_core_1.mysqlTable)('RolePermission', {
     role: (0, mysql_core_1.varchar)('role', { length: 64 }).primaryKey(),
     allowedRoutes: (0, mysql_core_1.json)('allowedRoutes').$type().notNull(),
+    accessModes: (0, mysql_core_1.json)('accessModes').$type(),
+    updatedAt: (0, mysql_core_1.datetime)('updatedAt').notNull().default((0, drizzle_orm_1.sql) `CURRENT_TIMESTAMP`),
+});
+// ── SystemRole ──────────────────────────────────────────────────────────────
+exports.systemRole = (0, mysql_core_1.mysqlTable)('SystemRole', {
+    role: (0, mysql_core_1.varchar)('role', { length: 64 }).primaryKey(),
+    label: (0, mysql_core_1.varchar)('label', { length: 128 }).notNull(),
+    isSystem: (0, mysql_core_1.boolean)('isSystem').notNull().default(false),
+    sortOrder: (0, mysql_core_1.int)('sortOrder').notNull().default(100),
+    createdAt: (0, mysql_core_1.datetime)('createdAt').notNull().default((0, drizzle_orm_1.sql) `CURRENT_TIMESTAMP`),
     updatedAt: (0, mysql_core_1.datetime)('updatedAt').notNull().default((0, drizzle_orm_1.sql) `CURRENT_TIMESTAMP`),
 });
 // ── DeploymentCountry ───────────────────────────────────────────────────────

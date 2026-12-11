@@ -376,6 +376,17 @@ export const passport = mysqlTable('Passport', {
 export const rolePermission = mysqlTable('RolePermission', {
   role: varchar('role', { length: 64 }).primaryKey(),
   allowedRoutes: json('allowedRoutes').$type<string[]>().notNull(),
+  accessModes: json('accessModes').$type<Record<string, 'view' | 'edit'>>(),
+  updatedAt: datetime('updatedAt').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+// ── SystemRole ──────────────────────────────────────────────────────────────
+export const systemRole = mysqlTable('SystemRole', {
+  role: varchar('role', { length: 64 }).primaryKey(),
+  label: varchar('label', { length: 128 }).notNull(),
+  isSystem: boolean('isSystem').notNull().default(false),
+  sortOrder: int('sortOrder').notNull().default(100),
+  createdAt: datetime('createdAt').notNull().default(sql`CURRENT_TIMESTAMP`),
   updatedAt: datetime('updatedAt').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 

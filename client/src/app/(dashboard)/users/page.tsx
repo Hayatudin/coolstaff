@@ -8,8 +8,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { api } from '@/lib/api';
-import { ROLE_CONFIG, type Role } from '@/lib/role-config';
-import { useUsersQuery, useInvalidateQueries } from '@/hooks/useQueryHooks';
+import { getRoleConfig, type Role } from '@/lib/role-config';
+import { useUsersQuery, useRoleSettingsQuery, useInvalidateQueries } from '@/hooks/useQueryHooks';
   
 interface UserRow {
   id: string;
@@ -36,7 +36,7 @@ const AGENCIES = [
   { id: 'vision', name: 'Vision Layout' },
 ];
 
-const ROLE_OPTIONS: { value: Role; label: string }[] = [
+const DEFAULT_ROLE_OPTIONS: { value: Role; label: string }[] = [
   { value: 'user', label: 'User' },
   { value: 'video_uploader', label: 'Video Uploader' },
   { value: 'genaral', label: 'General' },
@@ -50,13 +50,20 @@ const ROLE_OPTIONS: { value: Role; label: string }[] = [
 ];
 
 const roleBadge = (role: Role) => {
-  const config = ROLE_CONFIG[role];
-  if (!config) return 'bg-gray-100 text-gray-500 border-gray-200';
+  const config = getRoleConfig(role);
   return `${config.badgeBg} ${config.badgeText} ${config.badgeBorder}`;
 };
 
 // ── Create User Modal ─────────────────────────────────────────────────────────
-function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
+function CreateUserModal({
+  onClose,
+  onCreated,
+  roleOptions,
+}: {
+  onClose: () => void;
+  onCreated: () => void;
+  roleOptions: { value: string; label: string }[];
+}) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -158,7 +165,7 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
               onChange={(e) => setRole(e.target.value as Role)}
               className="w-full px-4 py-2.5 rounded-xl border border-border focus:border-primary focus:ring-2 focus:ring-primary/20 text-sm font-medium outline-hidden transition-all bg-white"
             >
-              {ROLE_OPTIONS.map((opt) => (
+              {roleOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>
@@ -262,7 +269,16 @@ function AgencySelectModal({
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function UsersPage() {
   const { data: queryUsers, isLoading, isError, refetch } = useUsersQuery();
+  const { data: roleSettings } = useRoleSettingsQuery();
   const invalidateQueries = useInvalidateQueries();
+
+  const roleOptions = React.useMemo(() => {
+    const serverRoles = roleSettings?.roles;
+    if (Array.isArray(serverRoles) && serverRoles.length > 0) {
+      return serverRoles.map((r) => ({ value: r.role, label: r.label || r.role }));
+    }
+    return DEFAULT_ROLE_OPTIONS;
+  }, [roleSettings?.roles]);
 
   const [search, setSearch] = useState('');
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
@@ -421,7 +437,7 @@ export default function UsersPage() {
                   {/* Role badge */}
                   <td className="px-6 py-4 whitespace-nowrap">
                     <span className={cn('inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border', roleBadge(user.role))}>
-                      {ROLE_OPTIONS.find(r => r.value === user.role)?.label ?? user.role}
+                      {roleOptions.find(r => r.value === user.role)?.label ?? getRoleConfig(user.role, roleSettings?.roles).label}
                       {user.role === 'agency' && user.agency && ` (${AGENCIES.find(a => a.id === user.agency)?.name ?? user.agency.toUpperCase()})`}
                     </span>
                   </td>
@@ -474,7 +490,7 @@ export default function UsersPage() {
                           data-menu
                         >
                           <p className="px-4 py-2 text-[10px] uppercase tracking-widest font-bold text-text-tertiary">Change Role</p>
-                          {ROLE_OPTIONS.map(opt => (
+                          {roleOptions.map(opt => (
                             <button
                               key={opt.value}
                               onClick={() => {
@@ -523,6 +539,7 @@ export default function UsersPage() {
       {/* Create User Modal */}
       {showCreate && (
         <CreateUserModal
+          roleOptions={roleOptions}
           onClose={() => setShowCreate(false)}
           onCreated={() => {
             invalidateQueries('users');
