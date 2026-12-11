@@ -519,7 +519,8 @@ router.post('/generate', async (req, res) => {
 });
 router.post('/bulk-generate', async (req, res) => {
     try {
-        const { candidateIds, format } = req.body;
+        const { candidateIds, format, includeVideo } = req.body;
+        const shouldIncludeVideo = includeVideo !== false;
         if (!Array.isArray(candidateIds) || candidateIds.length === 0 || !format) {
             return res.status(400).json({ error: 'Missing candidateIds or format' });
         }
@@ -795,9 +796,11 @@ router.post('/bulk-generate', async (req, res) => {
                                 const templateLabel = TEMPLATE_NAMES[templateKey] || templateKey.toUpperCase();
                                 const safeName = buildServerCvFilename(candidate, templateLabel, candidate.id.slice(-6));
                                 zip.file(`${safeName}.docx`, docxBuf);
-                                const videoAsset = await readServerCandidateVideoBuffer(candidate);
-                                if (videoAsset) {
-                                    zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.buffer, { compression: 'STORE' });
+                                if (shouldIncludeVideo) {
+                                    const videoAsset = await readServerCandidateVideoBuffer(candidate);
+                                    if (videoAsset) {
+                                        zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.buffer, { compression: 'STORE' });
+                                    }
                                 }
                             }
                             catch (err) {
@@ -845,9 +848,11 @@ router.post('/bulk-generate', async (req, res) => {
                                     const templateLabel = TEMPLATE_NAMES[clientTemplateRoute] || clientTemplateRoute.toUpperCase();
                                     const safeName = buildServerCvFilename(candidate, templateLabel, candidate.id.slice(-6));
                                     zip.file(`${safeName}.${extension}`, outputBuf);
-                                    const videoAsset = await readServerCandidateVideoBuffer(candidate);
-                                    if (videoAsset) {
-                                        zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.buffer, { compression: 'STORE' });
+                                    if (shouldIncludeVideo) {
+                                        const videoAsset = await readServerCandidateVideoBuffer(candidate);
+                                        if (videoAsset) {
+                                            zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.buffer, { compression: 'STORE' });
+                                        }
                                     }
                                 }
                                 catch (err) {

@@ -221,14 +221,24 @@ export async function downloadCvWithVideo({
   baseFileName,
   cvExtension,
   candidate,
+  includeVideo = true,
   isCancelled,
 }: {
   cvBlob: Blob;
   baseFileName: string;
   cvExtension: 'pdf' | 'jpg' | 'docx';
   candidate: any;
+  includeVideo?: boolean;
   isCancelled?: () => boolean;
 }): Promise<{ downloadedVideo: boolean }> {
+  if (!includeVideo) {
+    if (isCancelled?.()) {
+      throw new Error('Cancelled');
+    }
+    downloadBlob(cvBlob, `${baseFileName}.${cvExtension}`);
+    return { downloadedVideo: false };
+  }
+
   const videoAsset = await fetchCandidateVideoAsset(candidate);
   if (isCancelled?.()) {
     throw new Error('Cancelled');

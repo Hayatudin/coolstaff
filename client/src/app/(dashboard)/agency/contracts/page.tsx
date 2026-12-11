@@ -32,6 +32,7 @@ import { api } from '@/lib/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getFileUrl, getDownloadUrl } from '@/lib/utils';
 import { buildCvFileName, dataUrlToBlob, downloadCvWithVideo } from '@/lib/cvDownload';
+import CvDownloadOptionModal, { CvDownloadPromptState } from '@/components/modals/CvDownloadOptionModal';
 import { Candidate } from '@/types';
 import { useSession } from '@/lib/auth-client';
 
@@ -223,6 +224,7 @@ export default function AgencyContractsPage() {
 
   // CV Preview States
   const [previewCv, setPreviewCv] = useState<{ candidate: Candidate; templateId: string } | null>(null);
+  const [downloadOptionPrompt, setDownloadOptionPrompt] = useState<CvDownloadPromptState | null>(null);
   const [loadingCvId, setLoadingCvId] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
   const cvRenderRef = useRef<HTMLDivElement>(null);
@@ -245,9 +247,12 @@ export default function AgencyContractsPage() {
     }
   };
 
-  const handleDownloadCV = async (format: 'pdf' | 'jpg' | 'doc') => {
+  const handleDownloadCV = async (format: 'pdf' | 'jpg' | 'doc', includeVideoOverride?: boolean) => {
     if (!previewCv || !cvRenderRef.current) return;
+
+    const executeSingle = async (includeVideo: boolean) => {
     const el = cvRenderRef.current;
+    if (!el) return;
     setIsDownloading(true);
     try {
       const htmlToImage = await import('html-to-image');
@@ -279,6 +284,7 @@ export default function AgencyContractsPage() {
           baseFileName: safeName,
           cvExtension: 'docx',
           candidate: previewCv.candidate,
+          includeVideo,
         });
       } else if (format === 'jpg') {
         const origH = el.style.height;
@@ -301,6 +307,7 @@ export default function AgencyContractsPage() {
           baseFileName: safeName,
           cvExtension: 'jpg',
           candidate: previewCv.candidate,
+          includeVideo,
         });
       } else {
         const { jsPDF } = await import('jspdf');
@@ -333,6 +340,7 @@ export default function AgencyContractsPage() {
           baseFileName: safeName,
           cvExtension: 'pdf',
           candidate: previewCv.candidate,
+          includeVideo,
         });
       }
     } catch (err) {
@@ -341,6 +349,21 @@ export default function AgencyContractsPage() {
     } finally {
       setIsDownloading(false);
     }
+    };
+
+    if (typeof includeVideoOverride === 'boolean') {
+      await executeSingle(includeVideoOverride);
+      return;
+    }
+
+    const given = previewCv.candidate?.passportData?.givenNames || (previewCv.candidate as any)?.givenNames || '';
+    const sur = previewCv.candidate?.passportData?.surname || (previewCv.candidate as any)?.surname || '';
+    setDownloadOptionPrompt({
+      format,
+      candidateName: `${given} ${sur}`.trim() || undefined,
+      count: 1,
+      onConfirm: (includeVideo) => { void executeSingle(includeVideo); },
+    });
   };
 
 
@@ -1765,6 +1788,10 @@ export default function AgencyContractsPage() {
         );
       })()}
 
+      <CvDownloadOptionModal
+        prompt={downloadOptionPrompt}
+        onClose={() => setDownloadOptionPrompt(null)}
+      />
     </div>
   );
 }

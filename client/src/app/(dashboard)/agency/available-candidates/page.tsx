@@ -20,6 +20,7 @@ import { api } from '@/lib/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getFileUrl, convertImageToBase64 } from '@/lib/utils';
 import { buildCvFileName, dataUrlToBlob, downloadCvWithVideo, fetchCandidateVideoAsset } from '@/lib/cvDownload';
+import CvDownloadOptionModal, { CvDownloadPromptState } from '@/components/modals/CvDownloadOptionModal';
 import { Candidate } from '@/types';
 import { useSession } from '@/lib/auth-client';
 
@@ -233,11 +234,13 @@ export default function AvailableCandidatesPage() {
 
   // Bulk Download States
   const [downloadAllOpen, setDownloadAllOpen] = useState(false);
+  const [downloadOptionPrompt, setDownloadOptionPrompt] = useState<CvDownloadPromptState | null>(null);
   const [isDownloadingAll, setIsDownloadingAll] = useState(false);
   const [renderingCandidates, setRenderingCandidates] = useState<any[]>([]);
   const [downloadTask, setDownloadTask] = useState<{
     type: 'single' | 'bulk';
     format: 'pdf' | 'jpg' | 'doc';
+    includeVideo?: boolean;
     progress: number;
     total: number;
     status: 'pending' | 'processing' | 'generating_zip' | 'complete' | 'failed' | 'cancelled';
@@ -342,12 +345,14 @@ export default function AvailableCandidatesPage() {
     }
   };
 
-  const handleDownloadCV = async (format: 'pdf' | 'jpg' | 'doc') => {
+  const handleDownloadCV = async (format: 'pdf' | 'jpg' | 'doc', includeVideoOverride?: boolean) => {
     if (!previewCv) return;
     if (isDlPreloading) {
       alert("Preloading CV images... Please try again in a moment.");
       return;
     }
+
+    const executeSingle = async (includeVideo: boolean) => {
     const resolvedTemplateId = (previewCv.templateId || (previewCv.candidate as any).latestCVTemplate || 'alm').replace(/^tmpl-/i, '');
     const safeName = buildCvFileName({
       candidate: previewCv.candidate,
@@ -377,6 +382,7 @@ export default function AvailableCandidatesPage() {
           baseFileName: safeName,
           cvExtension: 'docx',
           candidate: previewCv.candidate,
+          includeVideo,
         });
       } else if (format === 'pdf' || format === 'jpg') {
         const el = cvRenderRef.current;
@@ -406,6 +412,7 @@ export default function AvailableCandidatesPage() {
             baseFileName: safeName,
             cvExtension: 'jpg',
             candidate: previewCv.candidate,
+            includeVideo,
           });
         } else {
           const pdf = new jsPDF('p', 'mm', 'a4');
@@ -422,6 +429,7 @@ export default function AvailableCandidatesPage() {
             baseFileName: safeName,
             cvExtension: 'pdf',
             candidate: previewCv.candidate,
+            includeVideo,
           });
         }
       }
@@ -431,12 +439,29 @@ export default function AvailableCandidatesPage() {
     } finally {
       setIsDownloading(false);
     }
+    };
+
+    if (typeof includeVideoOverride === 'boolean') {
+      await executeSingle(includeVideoOverride);
+      return;
+    }
+
+    const given = previewCv.candidate?.passportData?.givenNames || (previewCv.candidate as any)?.givenNames || '';
+    const sur = previewCv.candidate?.passportData?.surname || (previewCv.candidate as any)?.surname || '';
+    setDownloadOptionPrompt({
+      format,
+      candidateName: `${given} ${sur}`.trim() || undefined,
+      count: 1,
+      onConfirm: (includeVideo) => { void executeSingle(includeVideo); },
+    });
   };
 
   // Bulk ZIP CV download handler
-  const handleBulkDownload = async (format: 'pdf' | 'jpg' | 'doc') => {
+  const handleBulkDownload = async (format: 'pdf' | 'jpg' | 'doc', includeVideoOverride?: boolean) => {
     const selectedIds = Array.from(selectedCheckboxes);
     if (selectedIds.length === 0) return;
+
+    const executeBulk = async (includeVideo: boolean) => {
     setIsDownloadingAll(true);
     setDownloadAllOpen(false);
     isCancelledRef.current = false;
@@ -444,6 +469,7 @@ export default function AvailableCandidatesPage() {
     setDownloadTask({
       type: 'bulk',
       format,
+      includeVideo,
       progress: 0,
       total: selectedIds.length,
       status: 'pending',
@@ -475,7 +501,7 @@ export default function AvailableCandidatesPage() {
         const initRes = await api('/api/cv/bulk-generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ candidateIds: selectedIds, format })
+          body: JSON.stringify({ candidateIds: selectedIds, format, includeVideo })
         });
         
         if (isCancelledRef.current) throw new Error('Cancelled');
@@ -576,7 +602,7 @@ export default function AvailableCandidatesPage() {
             });
 
             if (isCancelledRef.current) return;
-            const videoAssetPromise = fetchCandidateVideoAsset(candidate);
+            const videoAssetPromise = includeVideo ? fetchCandidateVideoAsset(candidate) : Promise.resolve(null);
             const dataUrl = await htmlToImage.toJpeg(element, {
               quality: 0.90,
               backgroundColor: '#ffffff',
@@ -602,7 +628,7 @@ export default function AvailableCandidatesPage() {
             }
 
             const videoAsset = await videoAssetPromise;
-            if (!isCancelledRef.current && videoAsset) {
+            if (includeVideo && !isCancelledRef.current && videoAsset) {
               zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.blob, { compression: 'STORE' });
             }
 
@@ -658,6 +684,19 @@ export default function AvailableCandidatesPage() {
       setRenderingCandidates([]);
       timerWorker.terminate();
     }
+    };
+
+    if (typeof includeVideoOverride === 'boolean') {
+      await executeBulk(includeVideoOverride);
+      return;
+    }
+
+    setDownloadAllOpen(false);
+    setDownloadOptionPrompt({
+      format,
+      count: selectedIds.length,
+      onConfirm: (includeVideo) => { void executeBulk(includeVideo); },
+    });
   };
 
   // Fetch candidates from /api/agency/available-candidates
@@ -1713,7 +1752,7 @@ export default function AvailableCandidatesPage() {
               <button
                 onClick={() => {
                   if (downloadTask.type === 'bulk' && downloadTask.candidateIds) {
-                    handleBulkDownload(downloadTask.format);
+                    handleBulkDownload(downloadTask.format, downloadTask.includeVideo);
                   }
                 }}
                 className="flex-1 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 text-xs font-bold rounded-xl border border-indigo-100 transition-colors cursor-pointer"
@@ -1725,6 +1764,10 @@ export default function AvailableCandidatesPage() {
         </div>
       )}
 
+      <CvDownloadOptionModal
+        prompt={downloadOptionPrompt}
+        onClose={() => setDownloadOptionPrompt(null)}
+      />
     </div>
   );
 }

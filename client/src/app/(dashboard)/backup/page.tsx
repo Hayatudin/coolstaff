@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { cn, getFileUrl, convertImageToBase64 } from '@/lib/utils';
 import { buildCvFileName, dataUrlToBlob, downloadBlob, downloadCvWithVideo, fetchCandidateVideoAsset } from '@/lib/cvDownload';
+import CvDownloadOptionModal, { CvDownloadPromptState } from '@/components/modals/CvDownloadOptionModal';
 import { api } from '@/lib/api';
 import Button from '@/components/ui/Button';
 import { invalidateCandidateStateQueries } from '@/hooks/useQueryHooks';
@@ -335,6 +336,8 @@ export default function BackupPage() {
   // Download state
   const [downloadingCv, setDownloadingCv] = useState<any | null>(null);
   const [downloadFormat, setDownloadFormat] = useState<'pdf' | 'jpg' | 'doc' | null>(null);
+  const [downloadIncludeVideo, setDownloadIncludeVideo] = useState<boolean>(true);
+  const [downloadOptionPrompt, setDownloadOptionPrompt] = useState<CvDownloadPromptState | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
   const [renderingCandidates, setRenderingCandidates] = useState<any[]>([]);
   const cvRenderRef = useRef<HTMLDivElement>(null);
@@ -494,6 +497,7 @@ export default function BackupPage() {
             baseFileName: fileName,
             cvExtension: 'docx',
             candidate: downloadingCv.candidate,
+            includeVideo: downloadIncludeVideo,
             isCancelled: () => cancelled,
           });
           showToast(downloadedVideo ? 'Editable DOCX & Video Downloaded!' : 'Editable DOCX Downloaded!');
@@ -503,6 +507,7 @@ export default function BackupPage() {
             baseFileName: fileName,
             cvExtension: 'jpg',
             candidate: downloadingCv.candidate,
+            includeVideo: downloadIncludeVideo,
             isCancelled: () => cancelled,
           });
           showToast(downloadedVideo ? 'Downloaded as JPG + Video' : 'Downloaded as JPG');
@@ -521,6 +526,7 @@ export default function BackupPage() {
             baseFileName: fileName,
             cvExtension: 'pdf',
             candidate: downloadingCv.candidate,
+            includeVideo: downloadIncludeVideo,
             isCancelled: () => cancelled,
           });
           showToast(downloadedVideo ? 'Downloaded as PDF + Video' : 'Downloaded as PDF');
@@ -533,11 +539,21 @@ export default function BackupPage() {
     })();
 
     return () => { cancelled = true; };
-  }, [downloadingCv, downloadFormat, isDlPreloading]);
+  }, [downloadingCv, downloadFormat, isDlPreloading, downloadIncludeVideo]);
 
   const startDownload = (cv: any, format: 'pdf' | 'jpg' | 'doc') => {
-    setDownloadingCv(cv);
-    setDownloadFormat(format);
+    const given = cv?.candidate?.passportData?.givenNames || cv?.candidate?.givenNames || '';
+    const sur = cv?.candidate?.passportData?.surname || cv?.candidate?.surname || '';
+    setDownloadOptionPrompt({
+      format,
+      candidateName: `${given} ${sur}`.trim() || undefined,
+      count: 1,
+      onConfirm: (includeVideo) => {
+        setDownloadIncludeVideo(includeVideo);
+        setDownloadingCv(cv);
+        setDownloadFormat(format);
+      },
+    });
   };
 
   // ── Shared search + status filter helper ──────────────────────────────────
@@ -684,6 +700,11 @@ export default function BackupPage() {
   // ── Download All as ZIP ────────────────────────────────────────────────────
   const handleDownloadAll = async (format: 'pdf' | 'jpg' | 'doc') => {
     if (activeCVs.length === 0) return;
+
+    const candidateIds = activeCVs.map(c => c.candidateId).filter(Boolean);
+    if (candidateIds.length === 0) return;
+
+    const executeBulk = async (includeVideo: boolean) => {
     setIsDownloadingAll(true);
     setDownloadAllOpen(false);
 
@@ -704,16 +725,13 @@ export default function BackupPage() {
     });
 
     try {
-      const candidateIds = activeCVs.map(c => c.candidateId).filter(Boolean);
-      if (candidateIds.length === 0) return;
-
       if (format === 'doc') {
         // DOCX is fast and functional on the server
         showToast('Initializing bulk generation on server...', 'success', false);
         const initRes = await api('/api/cv/bulk-generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ candidateIds, format })
+          body: JSON.stringify({ candidateIds, format, includeVideo })
         });
         
         if (!initRes.ok) throw new Error('Failed to initialize bulk generation');
@@ -799,7 +817,7 @@ export default function BackupPage() {
               fallbackPassport: candidate.id.slice(-6),
             });
 
-            const videoAssetPromise = fetchCandidateVideoAsset(candidate);
+            const videoAssetPromise = includeVideo ? fetchCandidateVideoAsset(candidate) : Promise.resolve(null);
             const dataUrl = await htmlToImage.toJpeg(element, {
               quality: 0.90,
               backgroundColor: '#ffffff',
@@ -823,7 +841,7 @@ export default function BackupPage() {
             }
 
             const videoAsset = await videoAssetPromise;
-            if (videoAsset) {
+            if (includeVideo && videoAsset) {
               zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.blob, { compression: 'STORE' });
             }
           }));
@@ -865,6 +883,14 @@ export default function BackupPage() {
       setRenderingCandidates([]);
       timerWorker.terminate();
     }
+    };
+
+    setDownloadAllOpen(false);
+    setDownloadOptionPrompt({
+      format,
+      count: candidateIds.length,
+      onConfirm: (includeVideo) => { void executeBulk(includeVideo); },
+    });
   };
 
   return (
@@ -1181,6 +1207,10 @@ export default function BackupPage() {
       })()}
 
       {toast && <Toast msg={toast.msg} type={toast.type} />}
+      <CvDownloadOptionModal
+        prompt={downloadOptionPrompt}
+        onClose={() => setDownloadOptionPrompt(null)}
+      />
     </>
   );
 }

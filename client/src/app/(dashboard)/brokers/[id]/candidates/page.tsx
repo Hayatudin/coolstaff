@@ -18,6 +18,7 @@ import { Broker, Leader } from '@/types';
 import { api } from '@/lib/api';
 import { getFileUrl, cn, convertImageToBase64, getApiBaseUrl } from '@/lib/utils';
 import { buildCvFileName, dataUrlToBlob, downloadBlob, downloadCvWithVideo, fetchCandidateVideoAsset } from '@/lib/cvDownload';
+import CvDownloadOptionModal, { CvDownloadPromptState } from '@/components/modals/CvDownloadOptionModal';
 import { useSession } from '@/lib/auth-client';
 import { useLeadersQuery, useInvalidateQueries, invalidateCandidateStateQueries, useCvCountriesQuery } from '@/hooks/useQueryHooks';
 import { filterTemplatesForCountry } from '@/lib/cvCountries';
@@ -292,6 +293,8 @@ export default function BrokerCandidatesPage() {
   const [isDownloadingAll, setIsDownloadingAll] = useState(false);
   const [downloadingCv, setDownloadingCv] = useState<any | null>(null);
   const [downloadFormat, setDownloadFormat] = useState<'pdf' | 'jpg' | 'doc' | null>(null);
+  const [downloadIncludeVideo, setDownloadIncludeVideo] = useState<boolean>(true);
+  const [downloadOptionPrompt, setDownloadOptionPrompt] = useState<CvDownloadPromptState | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
   const [renderingCandidates, setRenderingCandidates] = useState<any[]>([]);
   const cvRenderRef = useRef<HTMLDivElement>(null);
@@ -305,6 +308,7 @@ export default function BrokerCandidatesPage() {
   const [downloadTask, setDownloadTask] = useState<{
     type: 'single' | 'bulk';
     format: 'pdf' | 'jpg' | 'doc';
+    includeVideo?: boolean;
     progress: number;
     total: number;
     status: 'pending' | 'processing' | 'generating_zip' | 'complete' | 'failed' | 'cancelled';
@@ -644,23 +648,41 @@ export default function BrokerCandidatesPage() {
   };
 
   // Single CV download handler
-  const startDownload = (cv: any, format: 'pdf' | 'jpg' | 'doc') => {
+  const startDownload = (cv: any, format: 'pdf' | 'jpg' | 'doc', includeVideoOverride?: boolean) => {
     if (cv.candidate?.personalInfo?.medicalStatus?.toLowerCase() === 'fit') {
       showToast('Fit candidates can only be downloaded from the Fit Candidates page', 'error');
       return;
     }
-    isCancelledRef.current = false;
-    setDownloadTask({
-      type: 'single',
+    const execute = (includeVideo: boolean) => {
+      isCancelledRef.current = false;
+      setDownloadIncludeVideo(includeVideo);
+      setDownloadTask({
+        type: 'single',
+        format,
+        includeVideo,
+        progress: 0,
+        total: 1,
+        status: 'processing',
+        message: 'Generating file...',
+        singleCv: cv
+      });
+      setDownloadingCv(cv);
+      setDownloadFormat(format);
+    };
+
+    if (typeof includeVideoOverride === 'boolean') {
+      execute(includeVideoOverride);
+      return;
+    }
+
+    const given = cv?.candidate?.passportData?.givenNames || cv?.candidate?.givenNames || '';
+    const sur = cv?.candidate?.passportData?.surname || cv?.candidate?.surname || '';
+    setDownloadOptionPrompt({
       format,
-      progress: 0,
-      total: 1,
-      status: 'processing',
-      message: 'Generating file...',
-      singleCv: cv
+      candidateName: `${given} ${sur}`.trim() || undefined,
+      count: 1,
+      onConfirm: execute,
     });
-    setDownloadingCv(cv);
-    setDownloadFormat(format);
   };
 
   // Pre-load images as Base64 for the single downloading CV
@@ -752,6 +774,7 @@ export default function BrokerCandidatesPage() {
             baseFileName: fileName,
             cvExtension: 'docx',
             candidate: downloadingCv.candidate,
+            includeVideo: downloadIncludeVideo,
             isCancelled: () => cancelled || isCancelledRef.current,
           });
           showToast(downloadedVideo ? 'Editable DOCX & Video Downloaded!' : 'Editable DOCX Downloaded!');
@@ -762,6 +785,7 @@ export default function BrokerCandidatesPage() {
             baseFileName: fileName,
             cvExtension: 'jpg',
             candidate: downloadingCv.candidate,
+            includeVideo: downloadIncludeVideo,
             isCancelled: () => cancelled || isCancelledRef.current,
           });
           showToast(downloadedVideo ? 'Downloaded as JPG + Video' : 'Downloaded as JPG');
@@ -782,6 +806,7 @@ export default function BrokerCandidatesPage() {
             baseFileName: fileName,
             cvExtension: 'pdf',
             candidate: downloadingCv.candidate,
+            includeVideo: downloadIncludeVideo,
             isCancelled: () => cancelled || isCancelledRef.current,
           });
           showToast(downloadedVideo ? 'Downloaded as PDF + Video' : 'Downloaded as PDF');
@@ -805,10 +830,10 @@ export default function BrokerCandidatesPage() {
     })();
 
     return () => { cancelled = true; };
-  }, [downloadingCv, downloadFormat, isDlPreloading]);
+  }, [downloadingCv, downloadFormat, isDlPreloading, downloadIncludeVideo]);
 
   // Bulk ZIP CVs download handler
-  const handleBulkDownload = async (format: 'pdf' | 'jpg' | 'doc') => {
+  const handleBulkDownload = async (format: 'pdf' | 'jpg' | 'doc', includeVideoOverride?: boolean) => {
     // Check if any selected candidates are locked
     const lockedSelected = selectedIds.some(id => candidates.find(cand => cand.id === id)?.isLocked);
     if (lockedSelected) {
@@ -832,6 +857,7 @@ export default function BrokerCandidatesPage() {
       return;
     }
 
+    const executeBulk = async (includeVideo: boolean) => {
     setIsDownloadingAll(true);
     setDownloadAllOpen(false);
     isCancelledRef.current = false;
@@ -839,6 +865,7 @@ export default function BrokerCandidatesPage() {
     setDownloadTask({
       type: 'bulk',
       format,
+      includeVideo,
       progress: 0,
       total: candidatesToDownload.length,
       status: 'pending',
@@ -870,7 +897,7 @@ export default function BrokerCandidatesPage() {
         const initRes = await api('/api/cv/bulk-generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ candidateIds: candidatesToDownload, format })
+          body: JSON.stringify({ candidateIds: candidatesToDownload, format, includeVideo })
         });
         
         if (isCancelledRef.current) throw new Error('Cancelled');
@@ -982,7 +1009,7 @@ export default function BrokerCandidatesPage() {
               });
 
               if (isCancelledRef.current) return;
-              const videoAssetPromise = fetchCandidateVideoAsset(candidate);
+              const videoAssetPromise = includeVideo ? fetchCandidateVideoAsset(candidate) : Promise.resolve(null);
               const dataUrl = await htmlToImage.toJpeg(element, {
                 quality: 0.90,
                 backgroundColor: '#ffffff',
@@ -1009,7 +1036,7 @@ export default function BrokerCandidatesPage() {
               }
 
               const videoAsset = await videoAssetPromise;
-              if (!isCancelledRef.current && videoAsset) {
+              if (includeVideo && !isCancelledRef.current && videoAsset) {
                 zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.blob, { compression: 'STORE' });
               }
             } catch (err: any) {
@@ -1081,6 +1108,19 @@ export default function BrokerCandidatesPage() {
       setRenderingCandidates([]);
       timerWorker.terminate();
     }
+    };
+
+    if (typeof includeVideoOverride === 'boolean') {
+      await executeBulk(includeVideoOverride);
+      return;
+    }
+
+    setDownloadAllOpen(false);
+    setDownloadOptionPrompt({
+      format,
+      count: candidatesToDownload.length,
+      onConfirm: (includeVideo) => { void executeBulk(includeVideo); },
+    });
   };
 
   const handleToggleCandidateLock = async (candidateId: string, currentlyLocked: boolean) => {
@@ -2370,9 +2410,9 @@ export default function BrokerCandidatesPage() {
               <button
                 onClick={() => {
                   if (downloadTask.type === 'bulk' && downloadTask.candidateIds) {
-                    handleBulkDownload(downloadTask.format);
+                    handleBulkDownload(downloadTask.format, downloadTask.includeVideo);
                   } else if (downloadTask.type === 'single' && downloadTask.singleCv) {
-                    startDownload(downloadTask.singleCv, downloadTask.format);
+                    startDownload(downloadTask.singleCv, downloadTask.format, downloadTask.includeVideo);
                   }
                 }}
                 className="flex-1 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 text-xs font-bold rounded-xl border border-indigo-100 transition-colors cursor-pointer"
@@ -2420,6 +2460,10 @@ export default function BrokerCandidatesPage() {
           </div>
         </div>
       )}
+      <CvDownloadOptionModal
+        prompt={downloadOptionPrompt}
+        onClose={() => setDownloadOptionPrompt(null)}
+      />
     </div>
   );
 }

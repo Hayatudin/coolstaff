@@ -552,7 +552,8 @@ router.post('/generate', async (req: Request, res: Response) => {
 
 router.post('/bulk-generate', async (req: Request, res: Response) => {
   try {
-    const { candidateIds, format } = req.body;
+    const { candidateIds, format, includeVideo } = req.body;
+    const shouldIncludeVideo = includeVideo !== false;
     if (!Array.isArray(candidateIds) || candidateIds.length === 0 || !format) {
       return res.status(400).json({ error: 'Missing candidateIds or format' });
     }
@@ -830,9 +831,11 @@ router.post('/bulk-generate', async (req: Request, res: Response) => {
                 const safeName = buildServerCvFilename(candidate, templateLabel, candidate.id.slice(-6));
 
                 zip.file(`${safeName}.docx`, docxBuf);
-                const videoAsset = await readServerCandidateVideoBuffer(candidate);
-                if (videoAsset) {
-                  zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.buffer, { compression: 'STORE' });
+                if (shouldIncludeVideo) {
+                  const videoAsset = await readServerCandidateVideoBuffer(candidate);
+                  if (videoAsset) {
+                    zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.buffer, { compression: 'STORE' });
+                  }
                 }
               } catch (err: any) {
                 console.error(`[Bulk CV] Error generating DOCX for candidate ${candidate.id}:`, err);
@@ -884,9 +887,11 @@ router.post('/bulk-generate', async (req: Request, res: Response) => {
                   const safeName = buildServerCvFilename(candidate, templateLabel, candidate.id.slice(-6));
 
                   zip.file(`${safeName}.${extension}`, outputBuf);
-                  const videoAsset = await readServerCandidateVideoBuffer(candidate);
-                  if (videoAsset) {
-                    zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.buffer, { compression: 'STORE' });
+                  if (shouldIncludeVideo) {
+                    const videoAsset = await readServerCandidateVideoBuffer(candidate);
+                    if (videoAsset) {
+                      zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.buffer, { compression: 'STORE' });
+                    }
                   }
                 } catch (err: any) {
                   console.error(`[Bulk CV] Error rendering page for candidate ${candidate.id}:`, err);
