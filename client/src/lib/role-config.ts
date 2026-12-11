@@ -13,7 +13,7 @@ export interface SystemRoleDefinition {
   sortOrder: number;
 }
 
-// Roles that can access the internal dashboard (agency is treated like user for now)
+// Roles that can access the internal dashboard
 export const DASHBOARD_ROLES: Role[] = [
   'super_admin',
   'registrar',
@@ -24,11 +24,12 @@ export const DASHBOARD_ROLES: Role[] = [
   'agency',
   'genaral',
   'calling',
+  'user',
 ];
 
 // Route → which roles can see/access it
 export const ROUTE_ACCESS: Record<string, Role[]> = {
-  '/dashboard': ['super_admin', 'registrar', 'processor', 'coordinator', 'accountant', 'genaral', 'calling'],
+  '/dashboard': ['super_admin', 'registrar', 'processor', 'coordinator', 'accountant', 'video_uploader', 'agency', 'genaral', 'calling', 'user'],
   '/candidates': ['super_admin', 'processor', 'coordinator', 'genaral', 'calling'],
   '/quick-registration': ['super_admin', 'registrar', 'genaral', 'calling'],
   '/quick-registered': ['super_admin', 'registrar', 'processor', 'genaral'],
@@ -143,6 +144,11 @@ export function canRoleAccessRoute(
   // Super admin always retains unrestricted access
   if (role === 'super_admin') return true;
 
+  // Dashboard view is available for all authenticated roles
+  if (cleanRoute === '/dashboard') {
+    return Boolean(role && role.trim());
+  }
+
   // If custom permissions are provided from the database
   if (customPermissions && Array.isArray(customPermissions[role])) {
     const allowed = customPermissions[role];
@@ -231,14 +237,10 @@ export function getRoleConfig(role: string, dynamicRoles?: SystemRoleDefinition[
 
 export function isDashboardRole(
   role: string,
-  customPermissions?: Record<string, string[]> | null,
-  dynamicRoles?: SystemRoleDefinition[]
+  _customPermissions?: Record<string, string[]> | null,
+  _dynamicRoles?: SystemRoleDefinition[]
 ): boolean {
-  if (!role) return false;
-  if (DASHBOARD_ROLES.includes(role)) return true;
-  if (Array.isArray(customPermissions?.[role]) && customPermissions![role].length > 0) return true;
-  if (dynamicRoles?.some((r) => r.role === role && r.role !== 'user')) return true;
-  return false;
+  return Boolean(role && role.trim());
 }
 
 export function getRouteAccessMode(
@@ -261,6 +263,18 @@ export function getRouteAccessMode(
         if (mode === 'view' || mode === 'edit') return mode;
       }
     }
+  }
+  if (cleanRoute === '/dashboard') {
+    const nativeDashboardEditRoles: string[] = [
+      'super_admin',
+      'registrar',
+      'processor',
+      'coordinator',
+      'accountant',
+      'genaral',
+      'calling',
+    ];
+    return nativeDashboardEditRoles.includes(role) ? 'edit' : 'view';
   }
   return 'edit';
 }

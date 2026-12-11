@@ -133,6 +133,9 @@ router.post('/roles', async (req: Request, res: Response) => {
         initialRoutes = sanitizeRoutesForRole(slugBase, current.permissions[copyFromRole]);
         initialModes = sanitizeAccessModesForRole(slugBase, initialRoutes, current.accessModes[copyFromRole]);
       }
+    } else if (initialRoutes.length === 0) {
+      initialRoutes = ['/dashboard'];
+      initialModes = { '/dashboard': 'view' };
     }
 
     await pool.query(

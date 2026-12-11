@@ -320,12 +320,27 @@ export default function SettingsPage() {
       } else {
         routes = [];
       }
+      const hadExplicitDashboard =
+        (serverPermissions && Array.isArray(serverPermissions[r]) && serverPermissions[r].includes('/dashboard')) ||
+        Boolean(DEFAULT_ROLE_PERMISSIONS[r as Role]?.includes('/dashboard'));
+      if (!routes.includes('/dashboard')) {
+        routes = ['/dashboard', ...routes];
+      }
       merged[r] = routes;
 
       const roleModes: Record<string, PageAccessMode> = {};
       const incomingModes = serverModes?.[r] || {};
+      const nativeDashboardEdit = ['super_admin', 'registrar', 'processor', 'coordinator', 'accountant', 'genaral', 'calling'].includes(r);
       for (const p of routes) {
-        roleModes[p] = r === 'super_admin' ? 'edit' : (incomingModes[p] === 'view' ? 'view' : 'edit');
+        if (r === 'super_admin') {
+          roleModes[p] = 'edit';
+        } else if (p === '/dashboard' && !hadExplicitDashboard && incomingModes[p] !== 'edit') {
+          roleModes[p] = 'view';
+        } else if (p === '/dashboard' && !incomingModes[p]) {
+          roleModes[p] = nativeDashboardEdit ? 'edit' : 'view';
+        } else {
+          roleModes[p] = incomingModes[p] === 'view' ? 'view' : 'edit';
+        }
       }
       mergedModes[r] = roleModes;
     }
@@ -340,6 +355,7 @@ export default function SettingsPage() {
 
   const handleTogglePageRoute = (role: string, pagePath: string) => {
     if (role === 'super_admin') return;
+    if (pagePath === '/dashboard') return;
     if (role !== 'agency' && AGENCY_ONLY_ROUTES.includes(pagePath)) return;
     const current = permissionsState[role] ?? DEFAULT_ROLE_PERMISSIONS[role as Role] ?? [];
     const exists = current.includes(pagePath);
@@ -394,11 +410,11 @@ export default function SettingsPage() {
     if (role === 'super_admin') return;
     setPermissionsState(prev => ({
       ...prev,
-      [role]: [],
+      [role]: ['/dashboard'],
     }));
     setAccessModesState(prev => ({
       ...prev,
-      [role]: {},
+      [role]: { '/dashboard': 'view' },
     }));
   };
 
@@ -1011,12 +1027,13 @@ export default function SettingsPage() {
 
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             {pages.map((page) => {
-                              const isAllowed = selectedRole === 'super_admin' 
+                              const isDashboardPage = page.path === '/dashboard';
+                              const isAllowed = selectedRole === 'super_admin' || isDashboardPage
                                 ? true 
                                 : currentRolePages.includes(page.path);
                               const pageMode: PageAccessMode = selectedRole === 'super_admin'
                                 ? 'edit'
-                                : (currentRoleModes[page.path] === 'view' ? 'view' : 'edit');
+                                : (currentRoleModes[page.path] === 'view' ? 'view' : (isDashboardPage && !currentRoleModes[page.path] ? 'view' : 'edit'));
 
                               return (
                                 <div
@@ -1050,12 +1067,17 @@ export default function SettingsPage() {
                                           <Lock size={11} /> Restricted
                                         </span>
                                       )}
+                                      {isDashboardPage && (
+                                        <span className="text-[10px] font-semibold uppercase tracking-wide text-primary bg-primary/5 px-1.5 py-0.5 rounded border border-primary/20">
+                                          All Roles
+                                        </span>
+                                      )}
                                     </div>
 
                                     <div className="shrink-0">
                                       <Toggle
                                         checked={isAllowed}
-                                        disabled={selectedRole === 'super_admin'}
+                                        disabled={selectedRole === 'super_admin' || isDashboardPage}
                                         onChange={() => handleTogglePageRoute(selectedRole, page.path)}
                                       />
                                     </div>

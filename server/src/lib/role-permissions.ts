@@ -77,14 +77,18 @@ export async function ensureRoleTablesInitialized(): Promise<void> {
     );
   }
 
-  // Ensure any custom role already saved in RolePermission is also present in SystemRole
+  // Ensure any custom or user role already saved in RolePermission or User is also present in SystemRole
   try {
     const [rpRows]: any = await pool.query('SELECT `role` FROM `RolePermission`');
+    const [userRoleRows]: any = await pool.query(
+      "SELECT DISTINCT `role` FROM `User` WHERE `role` IS NOT NULL AND TRIM(`role`) != ''"
+    );
     const [srRows]: any = await pool.query('SELECT `role` FROM `SystemRole`');
     const existingRoles = new Set((srRows || []).map((r: any) => String(r.role)));
-    for (const row of rpRows || []) {
+    for (const row of [...(rpRows || []), ...(userRoleRows || [])]) {
       const rKey = String(row.role || '').trim();
       if (rKey && !existingRoles.has(rKey)) {
+        existingRoles.add(rKey);
         const prettyLabel = rKey
           .split(/[_-]+/)
           .filter(Boolean)
@@ -102,13 +106,14 @@ export async function ensureRoleTablesInitialized(): Promise<void> {
 }
 
 export function sanitizeRoutesForRole(targetRole: string, routes: unknown): string[] {
-  if (!Array.isArray(routes)) return [];
+  const input = Array.isArray(routes) ? routes : [];
   const unique = Array.from(
-    new Set(
-      routes
+    new Set([
+      '/dashboard',
+      ...input
         .filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
-        .map((r) => r.trim())
-    )
+        .map((r) => r.trim()),
+    ])
   );
   return targetRole === 'agency'
     ? unique
@@ -160,6 +165,7 @@ export async function getRoleSettingsData() {
     } else if (Array.isArray(row.allowedRoutes)) {
       routes = row.allowedRoutes;
     }
+    const hadDashboardExplicit = Array.isArray(routes) && routes.includes('/dashboard');
     const cleanRoutes = sanitizeRoutesForRole(row.role, routes);
     permissions[row.role] = cleanRoutes;
 
@@ -172,6 +178,9 @@ export async function getRoleSettingsData() {
       }
     } else if (row.accessModes && typeof row.accessModes === 'object') {
       parsedModes = row.accessModes;
+    }
+    if (!hadDashboardExplicit && row.role !== 'super_admin' && parsedModes['/dashboard'] !== 'edit') {
+      parsedModes = { ...parsedModes, '/dashboard': 'view' };
     }
     accessModes[row.role] = sanitizeAccessModesForRole(row.role, cleanRoutes, parsedModes);
   }

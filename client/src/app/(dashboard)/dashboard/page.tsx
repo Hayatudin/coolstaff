@@ -16,7 +16,7 @@ import {
 import Input from '@/components/ui/Input';
 import { Candidate } from '@/types';
 import { useSession } from '@/lib/auth-client';
-import { ROUTE_ACCESS, type Role } from '@/lib/role-config';
+import { canRoleAccessRoute } from '@/lib/role-config';
 import { useCandidates } from '@/hooks/useCandidates';
 import { 
   useQuickRegistrationsQuery, 
@@ -84,18 +84,7 @@ export default function DashboardPage() {
   const userRole = ((session?.user as any)?.role ?? 'user') as string;
   const userName = session?.user?.name || 'Admin';
 
-  React.useEffect(() => {
-    if (userRole === 'agency') {
-      router.replace('/agency/contracts');
-    } else if (userRole === 'video_uploader') {
-      router.replace('/video-uploads');
-    }
-  }, [userRole, router]);
-
-  const canSee = (route: string) => {
-    const roles = ROUTE_ACCESS[route];
-    return roles ? roles.includes(userRole as Role) : false;
-  };
+  const canSee = (route: string) => canRoleAccessRoute(userRole, route);
 
   React.useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {

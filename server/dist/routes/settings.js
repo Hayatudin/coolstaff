@@ -106,6 +106,10 @@ router.post('/roles', async (req, res) => {
                 initialModes = (0, role_permissions_1.sanitizeAccessModesForRole)(slugBase, initialRoutes, current.accessModes[copyFromRole]);
             }
         }
+        else if (initialRoutes.length === 0) {
+            initialRoutes = ['/dashboard'];
+            initialModes = { '/dashboard': 'view' };
+        }
         await db_1.pool.query(`INSERT INTO \`RolePermission\` (\`role\`, \`allowedRoutes\`, \`accessModes\`, \`updatedAt\`)
        VALUES (?, ?, ?, NOW(3))
        ON DUPLICATE KEY UPDATE \`allowedRoutes\` = VALUES(\`allowedRoutes\`), \`accessModes\` = VALUES(\`accessModes\`), \`updatedAt\` = NOW(3)`, [slugBase, JSON.stringify(initialRoutes), JSON.stringify(initialModes)]);
