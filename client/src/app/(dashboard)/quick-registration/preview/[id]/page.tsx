@@ -334,7 +334,7 @@ export default function QuickRegistrationPreviewPage({ params }: { params: Promi
       const res = await api('/api/brokers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: cleanName, leaderName: 'DAERA OFFICE 2' }),
+        body: JSON.stringify({ name: cleanName }),
       });
       const newBroker = await res.json();
       if (res.ok && newBroker?.id) {

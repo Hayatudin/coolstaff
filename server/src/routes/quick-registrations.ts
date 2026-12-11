@@ -206,12 +206,6 @@ router.post('/', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Selected broker was not found. Please refresh and select a valid broker.' });
     }
 
-    try {
-      resolvedBrokerId = await ensureBrokerInDaera2(resolvedBrokerId);
-    } catch (ebErr) {
-      console.warn('Failed to ensure broker in DAERA OFFICE 2 on quick registration:', ebErr);
-    }
-
     const qrValues = {
       id: qrId,
       passportNumber: body.passportNumber || '',
@@ -323,12 +317,6 @@ router.put('/:id', async (req: Request, res: Response) => {
       const [brokerCheck]: any = await pool.query('SELECT id FROM Broker WHERE id = ? LIMIT 1', [resolvedBrokerId]);
       if (!brokerCheck || brokerCheck.length === 0) {
         return res.status(400).json({ error: 'Selected broker was not found. Please refresh and select a valid broker.' });
-      }
-
-      try {
-        resolvedBrokerId = await ensureBrokerInDaera2(resolvedBrokerId);
-      } catch (ebErr) {
-        console.warn('Failed to ensure broker in DAERA OFFICE 2 on quick registration update:', ebErr);
       }
       updateFields.brokerId = resolvedBrokerId;
     }

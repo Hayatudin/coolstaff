@@ -377,7 +377,7 @@ function RegistrationContent() {
       const res = await api('/api/brokers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name.trim(), leaderName: 'DAERA OFFICE 2' })
+        body: JSON.stringify({ name: name.trim() })
       });
       if (res.ok) {
         const newBroker = await res.json();

@@ -212,13 +212,14 @@ export async function buildGeneratedCvsList(): Promise<any[]> {
         }
       }
 
-      // Also ensure candidate in DAERA OFFICE 2 with photo/video is included in generatedCVs under their agency
+      // Also ensure candidates in active leaders (or independent) with photo/video are included in generatedCVs under their agency
       const [d2Candidates]: any = await pool.query(
         `SELECT c.*, b.leaderId, l.name as leaderName 
          FROM Candidate c 
-         JOIN Broker b ON c.brokerId = b.id 
-         JOIN Leader l ON b.leaderId = l.id 
-         WHERE UPPER(l.name) IN ('DAERA OFFICE 2', 'DAIRA OFFICE 2')`
+         LEFT JOIN Broker b ON c.brokerId = b.id 
+         LEFT JOIN Leader l ON b.leaderId = l.id 
+         WHERE l.id IS NULL
+            OR (UPPER(TRIM(l.name)) NOT IN ('DAERA OFFICE', 'DAIRA OFFICE') AND UPPER(TRIM(l.name)) NOT LIKE 'OLD%')`
       ).catch(() => [[]]);
 
       const validAgencyTemplates = ['ussus', 'al-shablan', 'alm', 'almala', 'arous', 'darbasel', 'kuwait-daera', 'ka7', 'ku2', 'ma', 'ra', 'vision'];

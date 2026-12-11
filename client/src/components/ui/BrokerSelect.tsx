@@ -29,9 +29,11 @@ const normalizeBrokerName = (name: string): string =>
 
 const getBrokerLeaderPriority = (broker: BrokerOption): number => {
   const leaderName = (broker.leader?.name || '').trim().toUpperCase();
-  if (leaderName === 'DAERA OFFICE 2' || leaderName === 'DAIRA OFFICE 2') return 3;
-  if (leaderName === 'DAERA OFFICE' || leaderName === 'DAIRA OFFICE') return 2;
-  return 1;
+  if (!leaderName) return 2;
+  if (leaderName === 'DAERA OFFICE' || leaderName === 'DAIRA OFFICE' || leaderName.startsWith('OLD ')) {
+    return 1;
+  }
+  return 3;
 };
 
 export default function BrokerSelect({

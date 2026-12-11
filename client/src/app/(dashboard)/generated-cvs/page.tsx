@@ -436,9 +436,19 @@ function GeneratedCVsContent() {
   const [officeCategory, setOfficeCategory] = useState<'new' | 'old'>('new');
   const [selectedLeaderFilter, setSelectedLeaderFilter] = useState<string>('all');
 
-  const isDaeraOffice2 = (cv: any): boolean => {
-    const leaderName = (cv.candidate?.broker?.leader?.name || '').toUpperCase().trim();
-    return leaderName === 'DAERA OFFICE 2' || leaderName === 'DAIRA OFFICE 2';
+  const isOldLeaderName = (name?: string | null): boolean => {
+    const upper = (name || '').toUpperCase().trim();
+    if (!upper) return false;
+    return (
+      upper === 'DAERA OFFICE' ||
+      upper === 'DAIRA OFFICE' ||
+      upper.startsWith('OLD') ||
+      /\bOLD\b/.test(upper)
+    );
+  };
+
+  const isNewActiveLeader = (cv: any): boolean => {
+    return !isOldLeaderName(cv.candidate?.broker?.leader?.name);
   };
 
   // Filter CVs based on selected Leader filter or New/Old toggle
@@ -450,9 +460,9 @@ function GeneratedCVsContent() {
       });
     }
     if (officeCategory === 'new') {
-      return cvs.filter(cv => isDaeraOffice2(cv));
+      return cvs.filter(cv => isNewActiveLeader(cv));
     } else {
-      return cvs.filter(cv => !isDaeraOffice2(cv));
+      return cvs.filter(cv => !isNewActiveLeader(cv));
     }
   }, [cvs, officeCategory, selectedLeaderFilter]);
 
@@ -1469,12 +1479,14 @@ const normalizeLanguageName = (lang: string): string => {
                 className="px-3.5 py-2 rounded-xl border border-border bg-surface text-text-primary text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary cursor-pointer"
                 title="Filter by Leader"
               >
-                <option value="all">Filter by Leader: {officeCategory === 'new' ? 'New (Default)' : 'Other Leaders'}</option>
-                {sortedLeaders.map((l: any) => (
-                  <option key={l.id} value={l.id}>
-                    Leader: {l.name}
-                  </option>
-                ))}
+                <option value="all">Filter by Leader: {officeCategory === 'new' ? 'All New Leaders' : 'All Old Leaders'}</option>
+                {sortedLeaders
+                  .filter((l: any) => (officeCategory === 'new' ? !isOldLeaderName(l?.name) : isOldLeaderName(l?.name)))
+                  .map((l: any) => (
+                    <option key={l.id} value={l.id}>
+                      Leader: {l.name}
+                    </option>
+                  ))}
               </select>
             )}
           </div>

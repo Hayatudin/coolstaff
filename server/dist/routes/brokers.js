@@ -4,7 +4,6 @@ const express_1 = require("express");
 const db_1 = require("../db");
 const drizzle_orm_1 = require("drizzle-orm");
 const auth_helper_1 = require("../lib/auth-helper");
-const leader_sync_1 = require("../lib/leader-sync");
 const router = (0, express_1.Router)();
 // Helper: fetch isLocked values for all brokers via raw SQL
 async function getBrokerLockMap() {
@@ -117,16 +116,40 @@ router.post('/', async (req, res) => {
         const cleanName = typeof name === 'string' ? name.trim() : '';
         if (!cleanName)
             return res.status(400).json({ error: 'Broker name is required' });
-        const normalizedLeaderName = typeof leaderName === 'string' ? leaderName.trim().toUpperCase() : '';
-        if (!leaderId && (normalizedLeaderName === 'DAERA OFFICE 2' || normalizedLeaderName === 'DAIRA OFFICE 2')) {
-            const brokerObj = await (0, leader_sync_1.findOrCreateBrokerInDaera2ByName)(cleanName);
-            return res.json({
-                ...brokerObj,
-                _count: { candidates: 0 },
-            });
+        let resolvedLeaderId = typeof leaderId === 'string' && leaderId.trim() ? leaderId.trim() : null;
+        if (!resolvedLeaderId && typeof leaderName === 'string' && leaderName.trim()) {
+            const [existingLeaderRows] = await db_1.pool.query('SELECT id FROM Leader WHERE UPPER(TRIM(name)) = UPPER(TRIM(?)) LIMIT 1', [leaderName.trim()]);
+            resolvedLeaderId = existingLeaderRows?.[0]?.id || null;
+        }
+        // If no leader specified, reuse an existing broker with the same name if one exists
+        if (!resolvedLeaderId) {
+            const [existingByName] = await db_1.pool.query(`SELECT b.id, b.name, b.leaderId, b.createdAt, b.isLocked, l.name as leaderName
+         FROM Broker b
+         LEFT JOIN Leader l ON b.leaderId = l.id
+         WHERE UPPER(TRIM(b.name)) = UPPER(TRIM(?))
+         ORDER BY
+           CASE
+             WHEN l.id IS NOT NULL AND UPPER(TRIM(l.name)) NOT IN ('DAERA OFFICE', 'DAIRA OFFICE') AND UPPER(TRIM(l.name)) NOT LIKE 'OLD %' THEN 3
+             WHEN l.id IS NULL THEN 2
+             ELSE 1
+           END DESC,
+           b.createdAt ASC
+         LIMIT 1`, [cleanName]);
+            if (existingByName && existingByName.length > 0) {
+                const row = existingByName[0];
+                return res.json({
+                    id: row.id,
+                    name: row.name,
+                    leaderId: row.leaderId || null,
+                    createdAt: row.createdAt,
+                    isLocked: row.isLocked === 1 || row.isLocked === true,
+                    leader: row.leaderId ? { id: row.leaderId, name: row.leaderName || '' } : null,
+                    _count: { candidates: 0 },
+                });
+            }
         }
         const brokerId = 'cb' + (0, db_1.generateId)().slice(0, 23);
-        await db_1.pool.query('INSERT INTO Broker (id, name, leaderId, createdAt, isLocked) VALUES (?, ?, ?, NOW(3), 0)', [brokerId, cleanName, leaderId || null]);
+        await db_1.pool.query('INSERT INTO Broker (id, name, leaderId, createdAt, isLocked) VALUES (?, ?, ?, NOW(3), 0)', [brokerId, cleanName, resolvedLeaderId]);
         const [brokerRows] = await db_1.pool.query('SELECT id, name, leaderId, createdAt, isLocked FROM Broker WHERE id = ?', [brokerId]);
         if (!brokerRows || brokerRows.length === 0) {
             throw new Error('Failed to retrieve newly created broker.');
@@ -136,19 +159,6 @@ router.post('/', async (req, res) => {
             isLocked: Boolean(brokerRows[0].isLocked),
             _count: { candidates: 0 }
         };
-        if (!leaderId) {
-            try {
-                const [leaderRows] = await db_1.pool.query("SELECT id FROM Leader WHERE UPPER(TRIM(name)) IN ('DAERA OFFICE', 'DAIRA OFFICE') LIMIT 1");
-                const daeraLeaderId = leaderRows?.[0]?.id || null;
-                if (daeraLeaderId) {
-                    await db_1.pool.query('UPDATE Broker SET leaderId = ? WHERE id = ?', [daeraLeaderId, brokerObj.id]);
-                    brokerObj.leaderId = daeraLeaderId;
-                }
-            }
-            catch (e) {
-                console.warn('[BROKER-CREATE] Failed to assign existing DAERA OFFICE leader:', e);
-            }
-        }
         res.json(brokerObj);
     }
     catch (error) {
@@ -328,8 +338,8 @@ router.delete('/:id', async (req, res) => {
          WHERE b.id != ? AND UPPER(TRIM(b.name)) = UPPER(TRIM(?))
          ORDER BY
            CASE
-             WHEN UPPER(TRIM(l.name)) IN ('DAERA OFFICE 2', 'DAIRA OFFICE 2') THEN 3
-             WHEN UPPER(TRIM(l.name)) IN ('DAERA OFFICE', 'DAIRA OFFICE') THEN 2
+             WHEN l.id IS NOT NULL AND UPPER(TRIM(l.name)) NOT IN ('DAERA OFFICE', 'DAIRA OFFICE') AND UPPER(TRIM(l.name)) NOT LIKE 'OLD %' THEN 3
+             WHEN l.id IS NULL THEN 2
              ELSE 1
            END DESC,
            b.createdAt ASC

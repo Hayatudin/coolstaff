@@ -281,9 +281,13 @@ router.get('/available-candidates', async (req, res) => {
                 continue;
             if (cand.isFlagged)
                 continue;
-            // "New" category = broker belongs to DAERA OFFICE 2
+            // Exclude legacy/Old leader folders; active leaders (SAUDI, DUBAI, KUWAIT, etc.) and independent brokers are New/Available
             const leaderName = String(cand.broker?.leader?.name || '').toUpperCase().trim();
-            if (leaderName !== 'DAERA OFFICE 2' && leaderName !== 'DAIRA OFFICE 2')
+            const isOldLeader = leaderName === 'DAERA OFFICE' ||
+                leaderName === 'DAIRA OFFICE' ||
+                leaderName.startsWith('OLD') ||
+                /\bOLD\b/.test(leaderName);
+            if (isOldLeader)
                 continue;
             // Folder for this agency's CV template
             const normalizedTemplateId = String(cv.templateId || '').replace(/^tmpl-/i, '').toLowerCase().trim();

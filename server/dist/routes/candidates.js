@@ -455,14 +455,7 @@ router.post('/', async (req, res) => {
                 console.error('Failed to resolve or create Calling broker:', brokerErr);
             }
         }
-        if (finalBrokerId) {
-            try {
-                finalBrokerId = await (0, leader_sync_1.ensureBrokerInDaera2)(finalBrokerId);
-            }
-            catch (ebErr) {
-                console.warn('Failed to ensure broker in DAERA OFFICE 2:', ebErr);
-            }
-        }
+        // Preserve the candidate's selected broker and its assigned leader (never auto-create/move to 'DAERA OFFICE 2')
         // Resolve CV template (`office` / `templateId` / `agency`) and `Candidate.agency`.
         // For Calling candidates, `body.office` holds the chosen CV agency/template while
         // `body.agency` holds the selected company agency ('daera' | 'coolstaff' | 'boss').

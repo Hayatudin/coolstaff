@@ -760,15 +760,6 @@ export async function ensureDatabaseSchema() {
     console.warn('⚠️ Could not verify AppSetting table:', settingErr.message || settingErr);
   }
 
-  // Ensure default DAERA leaders exist only when not explicitly deleted by an admin
-  try {
-    const { ensureDefaultDaeraLeadersIfNotDeleted } = await import('./leader-sync');
-    await ensureDefaultDaeraLeadersIfNotDeleted();
-    console.log('✅ Checked default DAERA leaders.');
-  } catch (leaderErr: any) {
-    console.warn('⚠️ Could not verify DAERA leaders:', leaderErr.message || leaderErr);
-  }
-
   try {
     await executeRaw(`ALTER TABLE \`Broker\` DROP INDEX \`Broker_name_key\``);
     console.log('✅ Dropped single-column unique index Broker_name_key to allow same broker under different leaders.');
