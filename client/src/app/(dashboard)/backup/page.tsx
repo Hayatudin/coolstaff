@@ -26,12 +26,14 @@ import KU2Template from '@/components/cv/templates/KU2Template';
 import MATemplate from '@/components/cv/templates/MATemplate';
 import RATemplate from '@/components/cv/templates/RATemplate';
 import AlShablanTemplate from '@/components/cv/templates/AlShablanTemplate';
+import AlShablan2Template from '@/components/cv/templates/AlShablan2Template';
 import UssusTemplate from '@/components/cv/templates/UssusTemplate';
 import VisionTemplate from '@/components/cv/templates/VisionTemplate';
 
 const TEMPLATES = [
   { id: 'ussus', name: 'USSUS', category: 'Minimal', color: 'bg-cyan-500', textColor: 'text-cyan-600', bgLight: 'bg-cyan-50', component: UssusTemplate },
   { id: 'al-shablan', name: 'AL-Shablan', category: 'Classic', color: 'bg-yellow-500', textColor: 'text-yellow-600', bgLight: 'bg-yellow-50', component: AlShablanTemplate },
+  { id: 'al-shablan-2', name: 'AL-Shablan 2', category: 'Classic', color: 'bg-violet-500', textColor: 'text-violet-700', bgLight: 'bg-violet-50', component: AlShablan2Template },
   { id: 'alm', name: 'ALMERSAH', category: 'Classic', color: 'bg-blue-500', textColor: 'text-blue-600', bgLight: 'bg-blue-50', component: ALMTemplate },
   { id: 'almala', name: 'ALMALA', category: 'Classic', color: 'bg-teal-500', textColor: 'text-teal-600', bgLight: 'bg-teal-50', component: AlmalaTemplate },
   { id: 'arous', name: 'AROUS', category: 'Classic', color: 'bg-amber-600', textColor: 'text-amber-700', bgLight: 'bg-amber-50', component: ArousTemplate },

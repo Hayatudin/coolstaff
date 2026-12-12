@@ -9,6 +9,7 @@ export const DEFAULT_DEPLOYMENT_COUNTRIES = [
 export const DEFAULT_TEMPLATE_COUNTRIES: Record<string, string> = {
   'ussus': 'saudi-arabia',
   'al-shablan': 'saudi-arabia',
+  'al-shablan-2': 'saudi-arabia',
   'alm': 'saudi-arabia',
   'almala': 'saudi-arabia',
   'arous': 'saudi-arabia',

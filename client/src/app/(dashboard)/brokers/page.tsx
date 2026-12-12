@@ -1803,6 +1803,7 @@ export default function BrokersPage() {
 const TEMPLATES = [
   { id: 'ussus', name: 'USSUS' },
   { id: 'al-shablan', name: 'AL-Shablan' },
+  { id: 'al-shablan-2', name: 'AL-Shablan 2' },
   { id: 'alm', name: 'ALMERSAH' },
   { id: 'almala', name: 'ALMALA' },
   { id: 'arous', name: 'AROUS' },

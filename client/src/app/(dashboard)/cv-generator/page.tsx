@@ -18,6 +18,7 @@ import KU2Template from '@/components/cv/templates/KU2Template';
 import MATemplate from '@/components/cv/templates/MATemplate';
 import RATemplate from '@/components/cv/templates/RATemplate';
 import AlShablanTemplate from '@/components/cv/templates/AlShablanTemplate';
+import AlShablan2Template from '@/components/cv/templates/AlShablan2Template';
 import UssusTemplate from '@/components/cv/templates/UssusTemplate';
 import VisionTemplate from '@/components/cv/templates/VisionTemplate';
 import { generateAlShablanNativeDocx, generateUssusNativeDocx } from '@/lib/docxGenerators';
@@ -26,6 +27,7 @@ import Button from '@/components/ui/Button';
 const TEMPLATES: any[] = [
   { id: 'ussus', name: 'USSUS', category: 'minimal', description: 'USSUS template layout', thumbnail: '/Ussus.png' },
   { id: 'al-shablan', name: 'AL-Shablan', category: 'elegant', description: 'AL-Shablan template layout', thumbnail: '/Al-shablan.png' },
+  { id: 'al-shablan-2', name: 'AL-Shablan 2', category: 'classic', description: 'AL-Shablan second CV layout', thumbnail: '/Alshablan-2.jpeg' },
   { id: 'alm', name: 'ALMERSAH', category: 'classic', description: 'Standard ALMERSAH CV layout', thumbnail: '/Almersah-header.png' },
   { id: 'almala', name: 'ALMALA', category: 'classic', description: 'Standard ALMALA CV layout', thumbnail: '/almala-header.png' },
   { id: 'arous', name: 'AROUS', category: 'classic', description: 'Standard AROUS CV layout', thumbnail: '/AROUS-Header.jpg' },
@@ -862,6 +864,7 @@ function CVGeneratorContent() {
                         <>
                           {selectedTemplateId === 'ussus' && <UssusTemplate candidate={candidateWithFullUrls as any} facePhoto={facePhotoB64} fullBodyPhoto={fullBodyPhotoB64} />}
                           {selectedTemplateId === 'al-shablan' && <AlShablanTemplate candidate={candidateWithFullUrls as any} facePhoto={facePhotoB64} fullBodyPhoto={fullBodyPhotoB64} />}
+                          {selectedTemplateId === 'al-shablan-2' && <AlShablan2Template candidate={candidateWithFullUrls as any} facePhoto={facePhotoB64} fullBodyPhoto={fullBodyPhotoB64} />}
                           {selectedTemplateId === 'alm' && <ALMTemplate candidate={candidateWithFullUrls as any} facePhoto={facePhotoB64} fullBodyPhoto={fullBodyPhotoB64} />}
                           {selectedTemplateId === 'almala' && <AlmalaTemplate candidate={candidateWithFullUrls as any} facePhoto={facePhotoB64} fullBodyPhoto={fullBodyPhotoB64} />}
                           {selectedTemplateId === 'arous' && <ArousTemplate candidate={candidateWithFullUrls as any} facePhoto={facePhotoB64} fullBodyPhoto={fullBodyPhotoB64} />}

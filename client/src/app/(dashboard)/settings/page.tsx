@@ -164,6 +164,7 @@ export default function SettingsPage() {
     { id: 'darbasel', name: 'Darbasel Template' },
     { id: 'kuwait-daera', name: 'Kuwait Daera Template' },
     { id: 'alshablan', name: 'Al Shablan Template' },
+    { id: 'alshablan2', name: 'Al Shablan 2 Template' },
     { id: 'ka7', name: 'KA-7 Template' },
     { id: 'ku2', name: 'KU-2 Template' },
     { id: 'ma', name: 'MA Template' },

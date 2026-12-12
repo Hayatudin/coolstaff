@@ -197,12 +197,14 @@ const TEMPLATE_MAP: Record<string, string> = {
   'tmpl-ma': 'CV MA.docx',
   'tmpl-ra': 'CV RA.docx',
   'tmpl-al-shablan': 'CV Al-shablan.docx',
+  'tmpl-al-shablan-2': 'CV Almala.docx',
   'tmpl-ussus': 'CV Ussus.docx',
 };
 
 const TEMPLATE_NAMES: Record<string, string> = {
   'ussus': 'USSUS',
   'al-shablan': 'ALShablan',
+  'al-shablan-2': 'ALShablan_2',
   'alm': 'ALMERSAH',
   'almala': 'ALMALA',
   'arous': 'AROUS',

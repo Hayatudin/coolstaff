@@ -8,6 +8,7 @@ import ArousTemplate from '@/components/cv/templates/ArousTemplate';
 import DarbaselTemplate from '@/components/cv/templates/DarbaselTemplate';
 import KuwaitDaeraTemplate from '@/components/cv/templates/KuwaitDaeraTemplate';
 import AlShablanTemplate from '@/components/cv/templates/AlShablanTemplate';
+import AlShablan2Template from '@/components/cv/templates/AlShablan2Template';
 import KA7Template from '@/components/cv/templates/KA7Template';
 import KU2Template from '@/components/cv/templates/KU2Template';
 import MATemplate from '@/components/cv/templates/MATemplate';
@@ -22,6 +23,7 @@ const TEMPLATE_COMPONENTS: Record<string, any> = {
   'darbasel': DarbaselTemplate,
   'kuwait-daera': KuwaitDaeraTemplate,
   'al-shablan': AlShablanTemplate,
+  'al-shablan-2': AlShablan2Template,
   'ka7': KA7Template,
   'ku2': KU2Template,
   'ma': MATemplate,

@@ -56,6 +56,8 @@ function inferAgencyFromEmail(email) {
         return 'alm';
     if (e.includes('rayaat') || e.includes('ra'))
         return 'ra';
+    if (e.includes('shablan-2') || e.includes('shablan2'))
+        return 'al-shablan-2';
     if (e.includes('shablan'))
         return 'al-shablan';
     if (e.includes('vision'))

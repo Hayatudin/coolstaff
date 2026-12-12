@@ -180,7 +180,7 @@ export async function buildGeneratedCvsList(): Promise<any[]> {
       const candidatesWithAgency = await db
         .select()
         .from(candidateTable)
-        .where(inArray(candidateTable.agency, ['ussus', 'al-shablan', 'alm', 'almala', 'arous', 'darbasel', 'kuwait-daera', 'ka7', 'ku2', 'ma', 'ra', 'vision']));
+        .where(inArray(candidateTable.agency, ['ussus', 'al-shablan', 'al-shablan-2', 'alm', 'almala', 'arous', 'darbasel', 'kuwait-daera', 'ka7', 'ku2', 'ma', 'ra', 'vision']));
 
       const existingCandidateIds = new Set(generatedCVs.map(cv => cv.candidateId));
       for (const cand of candidatesWithAgency) {
@@ -222,7 +222,7 @@ export async function buildGeneratedCvsList(): Promise<any[]> {
             OR (UPPER(TRIM(l.name)) NOT IN ('DAERA OFFICE', 'DAIRA OFFICE') AND UPPER(TRIM(l.name)) NOT LIKE 'OLD%')`
       ).catch(() => [[]]);
 
-      const validAgencyTemplates = ['ussus', 'al-shablan', 'alm', 'almala', 'arous', 'darbasel', 'kuwait-daera', 'ka7', 'ku2', 'ma', 'ra', 'vision'];
+      const validAgencyTemplates = ['ussus', 'al-shablan', 'al-shablan-2', 'alm', 'almala', 'arous', 'darbasel', 'kuwait-daera', 'ka7', 'ku2', 'ma', 'ra', 'vision'];
       for (const cand of d2Candidates || []) {
         const pNum = (cand.passportNumber || '').trim().toUpperCase();
         const profile = videoProfileMap.get(pNum);

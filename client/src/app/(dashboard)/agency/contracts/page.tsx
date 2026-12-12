@@ -46,12 +46,14 @@ import KU2Template from '@/components/cv/templates/KU2Template';
 import MATemplate from '@/components/cv/templates/MATemplate';
 import RATemplate from '@/components/cv/templates/RATemplate';
 import AlShablanTemplate from '@/components/cv/templates/AlShablanTemplate';
+import AlShablan2Template from '@/components/cv/templates/AlShablan2Template';
 import UssusTemplate from '@/components/cv/templates/UssusTemplate';
 import VisionTemplate from '@/components/cv/templates/VisionTemplate';
 
 const TEMPLATES = [
   { id: 'ussus', name: 'USSUS', component: UssusTemplate },
   { id: 'al-shablan', name: 'AL-Shablan', component: AlShablanTemplate },
+  { id: 'al-shablan-2', name: 'AL-Shablan 2', component: AlShablan2Template },
   { id: 'alm', name: 'ALMERSAH', component: ALMTemplate },
   { id: 'almala', name: 'ALMALA', component: AlmalaTemplate },
   { id: 'arous', name: 'AROUS', component: ArousTemplate },
@@ -69,6 +71,7 @@ const AGENCIES = [
   { id: 'all', name: 'All Agencies' },
   { id: 'ussus', name: 'USSUS' },
   { id: 'al-shablan', name: 'AL-Shablan' },
+  { id: 'al-shablan-2', name: 'AL-Shablan 2' },
   { id: 'alm', name: 'ALMERSAH' },
   { id: 'almala', name: 'ALMALA' },
   { id: 'arous', name: 'AROUS' },
@@ -84,6 +87,7 @@ const AGENCIES = [
 const AGENCY_MAP: Record<string, string> = {
   'ussus': 'USSUS',
   'al-shablan': 'AL-Shablan',
+  'al-shablan-2': 'AL-Shablan 2',
   'alm': 'ALMERSAH',
   'almala': 'ALMALA',
   'arous': 'AROUS',
