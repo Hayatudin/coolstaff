@@ -64,6 +64,8 @@ function inferAgencyFromEmail(email) {
         return 'vision';
     if (e.includes('ma'))
         return 'ma';
+    if (/(^|[^a-z])rs([^a-z]|$)/i.test(e) || e.includes('rsagency') || e.includes('rsmega'))
+        return 'rs';
     return null;
 }
 // Check and auto-heal agency value in database

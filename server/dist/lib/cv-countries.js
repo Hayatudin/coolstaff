@@ -21,6 +21,7 @@ exports.DEFAULT_TEMPLATE_COUNTRIES = {
     'ku2': 'saudi-arabia',
     'ma': 'saudi-arabia',
     'ra': 'saudi-arabia',
+    'rs': 'saudi-arabia',
     'vision': 'saudi-arabia',
     'darbasel': 'kuwait',
     'kuwait-daera': 'kuwait',

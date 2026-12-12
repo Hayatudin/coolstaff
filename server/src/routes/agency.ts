@@ -63,6 +63,7 @@ function inferAgencyFromEmail(email: string): string | null {
   if (e.includes('shablan')) return 'al-shablan';
   if (e.includes('vision')) return 'vision';
   if (e.includes('ma')) return 'ma';
+  if (/(^|[^a-z])rs([^a-z]|$)/i.test(e) || e.includes('rsagency') || e.includes('rsmega')) return 'rs';
   return null;
 }
 

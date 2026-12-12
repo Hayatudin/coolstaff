@@ -1355,6 +1355,7 @@ const TEMPLATES = [
   { id: 'ku2', name: 'KHUZAM' },
   { id: 'ma', name: 'MA Standard' },
   { id: 'ra', name: 'RAYAAT' },
+  { id: 'rs', name: 'RS' },
   { id: 'vision', name: 'Vision Layout' },
 ];
 

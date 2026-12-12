@@ -16,7 +16,7 @@ export const DEFAULT_CV_COUNTRIES_DATA: CvCountriesResponse = {
       id: 'saudi-arabia',
       name: 'Saudi Arabia',
       sortOrder: 1,
-      templateIds: ['ussus', 'al-shablan', 'al-shablan-2', 'alm', 'almala', 'arous', 'ka7', 'ku2', 'ma', 'ra', 'vision'],
+      templateIds: ['ussus', 'al-shablan', 'al-shablan-2', 'alm', 'almala', 'arous', 'ka7', 'ku2', 'ma', 'ra', 'rs', 'vision'],
     },
     {
       id: 'kuwait',
@@ -42,6 +42,7 @@ export const DEFAULT_CV_COUNTRIES_DATA: CvCountriesResponse = {
     'ku2': { countryId: 'saudi-arabia', countryName: 'Saudi Arabia' },
     'ma': { countryId: 'saudi-arabia', countryName: 'Saudi Arabia' },
     'ra': { countryId: 'saudi-arabia', countryName: 'Saudi Arabia' },
+    'rs': { countryId: 'saudi-arabia', countryName: 'Saudi Arabia' },
     'vision': { countryId: 'saudi-arabia', countryName: 'Saudi Arabia' },
     'darbasel': { countryId: 'kuwait', countryName: 'Kuwait' },
     'kuwait-daera': { countryId: 'kuwait', countryName: 'Kuwait' },

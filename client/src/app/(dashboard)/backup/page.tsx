@@ -25,6 +25,7 @@ import KA7Template from '@/components/cv/templates/KA7Template';
 import KU2Template from '@/components/cv/templates/KU2Template';
 import MATemplate from '@/components/cv/templates/MATemplate';
 import RATemplate from '@/components/cv/templates/RATemplate';
+import RSTemplate from '@/components/cv/templates/RSTemplate';
 import AlShablanTemplate from '@/components/cv/templates/AlShablanTemplate';
 import AlShablan2Template from '@/components/cv/templates/AlShablan2Template';
 import UssusTemplate from '@/components/cv/templates/UssusTemplate';
@@ -43,6 +44,7 @@ const TEMPLATES = [
   { id: 'ku2', name: 'KHUZAM', category: 'Minimal', color: 'bg-indigo-500', textColor: 'text-indigo-600', bgLight: 'bg-indigo-50', component: KU2Template },
   { id: 'ma', name: 'MA Standard', category: 'Modern', color: 'bg-orange-500', textColor: 'text-orange-600', bgLight: 'bg-orange-50', component: MATemplate },
   { id: 'ra', name: 'RAYAAT', category: 'Elegant', color: 'bg-purple-500', textColor: 'text-purple-600', bgLight: 'bg-purple-50', component: RATemplate },
+  { id: 'rs', name: 'RS', category: 'Classic', color: 'bg-sky-700', textColor: 'text-sky-800', bgLight: 'bg-sky-50', component: RSTemplate },
   { id: 'vision', name: 'Vision Layout', category: 'Premium', color: 'bg-[#0a5c4e]', textColor: 'text-[#0a5c4e]', bgLight: 'bg-[#e8f5e9]', component: VisionTemplate },
 ];
 

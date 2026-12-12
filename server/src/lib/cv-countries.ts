@@ -17,6 +17,7 @@ export const DEFAULT_TEMPLATE_COUNTRIES: Record<string, string> = {
   'ku2': 'saudi-arabia',
   'ma': 'saudi-arabia',
   'ra': 'saudi-arabia',
+  'rs': 'saudi-arabia',
   'vision': 'saudi-arabia',
   'darbasel': 'kuwait',
   'kuwait-daera': 'kuwait',

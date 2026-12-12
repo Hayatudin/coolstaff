@@ -275,6 +275,7 @@ export default function DashboardPage() {
       { id: 'ku2', name: 'KHUZAM', color: '#6366f1' },
       { id: 'ma', name: 'MA Standard', color: '#f97316' },
       { id: 'ra', name: 'RAYAAT', color: '#a855f7' },
+      { id: 'rs', name: 'RS', color: '#0369a1' },
       { id: 'vision', name: 'Vision Layout', color: '#0a5c4e' },
     ];
 

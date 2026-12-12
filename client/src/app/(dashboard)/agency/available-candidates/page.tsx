@@ -33,6 +33,7 @@ import KA7Template from '@/components/cv/templates/KA7Template';
 import KU2Template from '@/components/cv/templates/KU2Template';
 import MATemplate from '@/components/cv/templates/MATemplate';
 import RATemplate from '@/components/cv/templates/RATemplate';
+import RSTemplate from '@/components/cv/templates/RSTemplate';
 import AlShablanTemplate from '@/components/cv/templates/AlShablanTemplate';
 import AlShablan2Template from '@/components/cv/templates/AlShablan2Template';
 import UssusTemplate from '@/components/cv/templates/UssusTemplate';
@@ -51,6 +52,7 @@ const TEMPLATES = [
   { id: 'ku2', name: 'KHUZAM', component: KU2Template },
   { id: 'ma', name: 'MA Standard', component: MATemplate },
   { id: 'ra', name: 'RAYAAT', component: RATemplate },
+  { id: 'rs', name: 'RS', component: RSTemplate },
   { id: 'vision', name: 'Vision Layout', component: VisionTemplate },
 ];
 
@@ -67,6 +69,7 @@ const AGENCY_MAP: Record<string, string> = {
   'ku2': 'KHUZAM',
   'ma': 'MA Standard',
   'ra': 'RAYAAT',
+  'rs': 'RS',
   'vision': 'Vision Layout',
 };
 

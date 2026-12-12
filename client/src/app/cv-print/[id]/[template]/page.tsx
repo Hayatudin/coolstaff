@@ -13,6 +13,7 @@ import KA7Template from '@/components/cv/templates/KA7Template';
 import KU2Template from '@/components/cv/templates/KU2Template';
 import MATemplate from '@/components/cv/templates/MATemplate';
 import RATemplate from '@/components/cv/templates/RATemplate';
+import RSTemplate from '@/components/cv/templates/RSTemplate';
 import UssusTemplate from '@/components/cv/templates/UssusTemplate';
 import VisionTemplate from '@/components/cv/templates/VisionTemplate';
 
@@ -28,6 +29,7 @@ const TEMPLATE_COMPONENTS: Record<string, any> = {
   'ku2': KU2Template,
   'ma': MATemplate,
   'ra': RATemplate,
+  'rs': RSTemplate,
   'ussus': UssusTemplate,
   'vision': VisionTemplate,
 };

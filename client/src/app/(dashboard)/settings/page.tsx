@@ -169,6 +169,7 @@ export default function SettingsPage() {
     { id: 'ku2', name: 'KU-2 Template' },
     { id: 'ma', name: 'MA Template' },
     { id: 'ra', name: 'RA Template' },
+    { id: 'rs', name: 'RS Template' },
     { id: 'ussus', name: 'Ussus Template' },
     { id: 'vision', name: 'Vision Template' }
   ];

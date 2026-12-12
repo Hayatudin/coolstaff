@@ -179,6 +179,7 @@ const TEMPLATE_MAP = {
     'tmpl-ku2': 'CV KU2.docx',
     'tmpl-ma': 'CV MA.docx',
     'tmpl-ra': 'CV RA.docx',
+    'tmpl-rs': 'CV Almala.docx',
     'tmpl-al-shablan': 'CV Al-shablan.docx',
     'tmpl-al-shablan-2': 'CV Almala.docx',
     'tmpl-ussus': 'CV Ussus.docx',
@@ -196,6 +197,7 @@ const TEMPLATE_NAMES = {
     'ku2': 'KHUZAM',
     'ma': 'MA_Standard',
     'ra': 'RAYAAT',
+    'rs': 'RS',
     'vision': 'Vision_Layout',
 };
 const buildServerCvFilename = (candidate, templateLabel, fallbackPassport = '') => {
