@@ -162,7 +162,6 @@ export async function generateAlShablanNativeDocx(candidate: Candidate, facePhot
   const bgBuffer = await fetchImageBuffer('/Al-shablan.png');
   const faceBuffer = facePhoto ? await fetchImageBuffer(facePhoto) : null;
   const fullBodyBuffer = fullBodyPhoto ? await fetchImageBuffer(fullBodyPhoto) : null;
-  const qrBuffer = candidate.videoUrl ? await generateQRBuffer(candidate.videoUrl) : null;
 
   const fullName = `${candidate.passportData?.givenNames || ''} ${candidate.passportData?.surname || ''}`.trim().toUpperCase();
   const age = calculateAge(candidate.passportData?.dateOfBirth);
@@ -423,25 +422,7 @@ export async function generateAlShablanNativeDocx(candidate: Candidate, facePhot
                             transformation: { width: 230, height: 350 }
                           })
                         ] : [new TextRun("Full Body Photo")]
-                      }),
-                      // QR Code for YouTube Video
-                      ...(qrBuffer ? [
-                        new Paragraph({ text: "" }),
-                        new Paragraph({
-                          alignment: AlignmentType.CENTER,
-                          children: [
-                            new ImageRun({
-                              data: qrBuffer,
-                              type: "png",
-                              transformation: { width: 80, height: 80 }
-                            })
-                          ]
-                        }),
-                        new Paragraph({
-                          alignment: AlignmentType.CENTER,
-                          children: [new TextRun({ text: "Scan for Video", size: 14, font: "Times New Roman", color: "666666" })]
-                        })
-                      ] : [])
+                      })
                     ]
                   })
                 ]

@@ -13,7 +13,6 @@ const pizzip_1 = __importDefault(require("pizzip"));
 const docxtemplater_1 = __importDefault(require("docxtemplater"));
 const ImageModule = require('docxtemplater-image-module-free');
 const playwright_1 = require("playwright");
-const qrcode_1 = __importDefault(require("qrcode"));
 const jszip_1 = __importDefault(require("jszip"));
 const crypto_1 = __importDefault(require("crypto"));
 const crypto_2 = require("../lib/crypto");
@@ -415,8 +414,7 @@ router.post('/generate', async (req, res) => {
                 fetchImageAsBase64(resolvedBodyUrl),
                 fetchImageAsBase64(candidate.passportImageUrl || '')
             ]);
-            const finalVideoUrl = candidate.Youtube_URL || candidate.videoUrl || null;
-            const qrCodeData = finalVideoUrl ? await qrcode_1.default.toDataURL(finalVideoUrl) : '';
+            const qrCodeData = '';
             const formatValue = (val) => (val && val !== 'undefined' && val !== 'null' && String(val).trim() !== '' ? val : '-');
             const expCountryVal = resolvedExps.length > 0 ? resolvedExps.map(e => e.country).join(', ') : '-';
             const expPeriodVal = resolvedExps.length > 0 ? resolvedExps.map(e => `${e.yearsOfExperience} YEARS`).join(', ') : '-';
@@ -610,8 +608,7 @@ router.post('/bulk-generate', async (req, res) => {
                                     fetchImageAsBase64(resolvedBodyUrl),
                                     fetchImageAsBase64(candidate.passportImageUrl || '')
                                 ]);
-                                const finalVideoUrl = candidate.videoUrl || null;
-                                const qrCodeData = finalVideoUrl ? await qrcode_1.default.toDataURL(finalVideoUrl) : '';
+                                const qrCodeData = '';
                                 const parseJson = (val) => {
                                     if (!val)
                                         return [];

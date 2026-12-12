@@ -432,8 +432,7 @@ router.post('/generate', async (req: Request, res: Response) => {
         fetchImageAsBase64(candidate.passportImageUrl || '')
       ]);
 
-      const finalVideoUrl = candidate.Youtube_URL || candidate.videoUrl || null;
-      const qrCodeData = finalVideoUrl ? await QRCode.toDataURL(finalVideoUrl) : '';
+      const qrCodeData = '';
 
       const formatValue = (val: any) => (val && val !== 'undefined' && val !== 'null' && String(val).trim() !== '' ? val : '-');
 
@@ -663,8 +662,7 @@ router.post('/bulk-generate', async (req: Request, res: Response) => {
                   fetchImageAsBase64(candidate.passportImageUrl || '')
                 ]);
 
-                const finalVideoUrl = candidate.videoUrl || null;
-                const qrCodeData = finalVideoUrl ? await QRCode.toDataURL(finalVideoUrl) : '';
+                const qrCodeData = '';
 
                 const parseJson = (val: any) => {
                   if (!val) return [];

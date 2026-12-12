@@ -175,24 +175,12 @@ export default function UssusTemplate({ candidate, facePhoto, fullBodyPhoto }: C
             </div>
           </div>
 
-          {/* Footer: QR Code & Branding */}
+          {/* Footer: Branding */}
           <div className="absolute bottom-[20px] left-[75px] right-[75px] h-[60px] flex items-center justify-between z-20">
             {/* Daera branding */}
             <div className="text-[16px] font-bold text-[#1c2a39] tracking-wide uppercase">
              Coolstaff Foreign Employment Agency
             </div>
-            
-            {/* QR code */}
-            {candidate.videoUrl && (
-              <div className="flex items-center gap-2 bg-white/90 p-1 rounded shadow-sm border border-gray-100">
-                <span className="text-[9px] font-bold text-[#1c2a39] tracking-wider uppercase">INTRO VIDEO</span>
-                <img 
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=${encodeURIComponent(candidate.videoUrl)}`} 
-                  alt="Video QR" 
-                  className="w-10 h-10"
-                />
-              </div>
-            )}
           </div>
 
         </div>

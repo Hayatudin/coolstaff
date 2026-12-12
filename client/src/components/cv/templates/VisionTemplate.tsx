@@ -328,26 +328,6 @@ export default function VisionTemplate({ candidate, facePhoto, fullBodyPhoto }: 
           </div>
         </div>
 
-        {/* Under-table QR and watch video button aligned to the left bottom */}
-        {candidate.videoUrl && (
-          <div className="mt-2 shrink-0 flex items-center gap-4 justify-start pl-4 pb-2">
-            <div className="bg-white p-1 border border-slate-200 shadow-sm flex items-center justify-center rounded-sm">
-              <QRCode url={candidate.videoUrl} size={65} />
-            </div>
-            <a
-              href={candidate.videoUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 bg-[#0a5c4e] hover:bg-[#084a3e] text-white px-3.5 py-2 rounded text-[11px] font-extrabold uppercase transition-all shadow-sm"
-            >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="mr-0.5">
-                <polygon points="5 3 19 12 5 21 5 3" fill="currentColor" stroke="none" />
-              </svg>
-              Watch Video
-            </a>
-          </div>
-        )}
-
       </div>
     </div>
   );
