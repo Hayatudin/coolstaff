@@ -43,6 +43,7 @@ const path_1 = __importDefault(require("path"));
 const fs_1 = __importDefault(require("fs"));
 // Preserve Passenger's injected port before loading dotenv
 const PASSENGER_PORT = process.env.PORT;
+dotenv_1.default.config({ path: path_1.default.resolve(__dirname, '../.env') });
 dotenv_1.default.config();
 const PORT = PASSENGER_PORT || process.env.PORT || 4000;
 // Process-level error sinks to prevent cPanel crashes on socket drop
@@ -231,13 +232,28 @@ app.all('/api/auth/*', async (req, res) => {
         res.setHeader('Alt-Svc', 'clear');
         if (response.body) {
             const buffer = Buffer.from(await response.arrayBuffer());
+            if (response.status >= 500 && buffer.length === 0) {
+                return res.status(response.status).json({
+                    code: 'AUTH_SERVER_ERROR',
+                    message: 'Authentication service is temporarily unavailable. Please try again shortly.',
+                });
+            }
             return res.send(buffer);
+        }
+        if (response.status >= 500) {
+            return res.status(response.status).json({
+                code: 'AUTH_SERVER_ERROR',
+                message: 'Authentication service is temporarily unavailable. Please try again shortly.',
+            });
         }
         return res.end();
     }
     catch (err) {
         console.error('🔥 Better Auth Error:', err);
-        return res.status(500).json({ error: err?.message || 'Authentication error', details: String(err) });
+        return res.status(500).json({
+            code: 'AUTH_SERVER_ERROR',
+            message: 'Authentication service is temporarily unavailable. Please try again shortly.',
+        });
     }
 });
 // Body parsers — AFTER auth handler
@@ -335,6 +351,21 @@ app.get('/api', (req, res) => {
 });
 app.get('/health', (req, res) => {
     res.json({ status: 'ok', message: 'API is running' });
+});
+app.get('/api/health', async (_req, res) => {
+    try {
+        const { pool } = await Promise.resolve().then(() => __importStar(require('./db')));
+        await pool.query('SELECT 1');
+        return res.json({ status: 'ok', database: 'connected' });
+    }
+    catch (err) {
+        console.error('❌ Database health check failed:', err?.code || err?.message || err);
+        return res.status(503).json({
+            status: 'degraded',
+            database: 'disconnected',
+            code: err?.code || 'DB_ERROR',
+        });
+    }
 });
 // --- GLOBAL ERROR HANDLER ---
 app.use((err, req, res, next) => {

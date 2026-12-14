@@ -151,7 +151,10 @@ const mapAuthErrorMessage = (err: any, mode: 'signin' | 'signup'): string => {
   if (status === 408 || msg.includes('timed out')) {
     return 'Connection timed out. Your network may be slow—please try again.';
   }
-  if (status === 0 || status >= 500 || msg.includes('reach') || msg.includes('internet') || msg.includes('connection')) {
+  if (status === 500 || code === 'AUTH_SERVER_ERROR') {
+    return 'The authentication service is temporarily unavailable. Please try again in a moment.';
+  }
+  if (status === 0 || status > 500 || msg.includes('reach') || msg.includes('internet') || msg.includes('connection')) {
     return 'Unable to reach the authentication server cleanly. Please check your internet connection and try again.';
   }
   if (status >= 400 && status < 500 && err?.message && !String(err.message).includes('<')) {

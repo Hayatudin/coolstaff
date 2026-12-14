@@ -6,8 +6,11 @@ const authFetchWithFallback = async (
   input: RequestInfo | URL,
   init?: RequestInit
 ): Promise<Response> => {
+  const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+  const isCredentialAuthRoute =
+    urlStr.includes('/sign-in/') || urlStr.includes('/sign-up/');
   const headers = new Headers(init?.headers || undefined);
-  if (typeof window !== 'undefined' && !headers.has('Authorization')) {
+  if (typeof window !== 'undefined' && !isCredentialAuthRoute && !headers.has('Authorization')) {
     try {
       const cachedToken = localStorage.getItem('coolstaff_token');
       if (cachedToken) {

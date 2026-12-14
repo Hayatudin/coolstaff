@@ -7,6 +7,7 @@ import fs from 'fs';
 
 // Preserve Passenger's injected port before loading dotenv
 const PASSENGER_PORT = process.env.PORT;
+dotenv.config({ path: path.resolve(__dirname, '../.env') });
 dotenv.config();
 const PORT = PASSENGER_PORT || process.env.PORT || 4000;
 
@@ -218,12 +219,27 @@ app.all('/api/auth/*', async (req: Request, res: Response) => {
 
     if (response.body) {
       const buffer = Buffer.from(await response.arrayBuffer());
+      if (response.status >= 500 && buffer.length === 0) {
+        return res.status(response.status).json({
+          code: 'AUTH_SERVER_ERROR',
+          message: 'Authentication service is temporarily unavailable. Please try again shortly.',
+        });
+      }
       return res.send(buffer);
+    }
+    if (response.status >= 500) {
+      return res.status(response.status).json({
+        code: 'AUTH_SERVER_ERROR',
+        message: 'Authentication service is temporarily unavailable. Please try again shortly.',
+      });
     }
     return res.end();
   } catch (err: any) {
     console.error('🔥 Better Auth Error:', err);
-    return res.status(500).json({ error: err?.message || 'Authentication error', details: String(err) });
+    return res.status(500).json({
+      code: 'AUTH_SERVER_ERROR',
+      message: 'Authentication service is temporarily unavailable. Please try again shortly.',
+    });
   }
 });
 
@@ -340,6 +356,21 @@ app.get('/api', (req: Request, res: Response) => {
 
 app.get('/health', (req: Request, res: Response) => {
   res.json({ status: 'ok', message: 'API is running' });
+});
+
+app.get('/api/health', async (_req: Request, res: Response) => {
+  try {
+    const { pool } = await import('./db');
+    await pool.query('SELECT 1');
+    return res.json({ status: 'ok', database: 'connected' });
+  } catch (err: any) {
+    console.error('❌ Database health check failed:', err?.code || err?.message || err);
+    return res.status(503).json({
+      status: 'degraded',
+      database: 'disconnected',
+      code: err?.code || 'DB_ERROR',
+    });
+  }
 });
 
 // --- GLOBAL ERROR HANDLER ---

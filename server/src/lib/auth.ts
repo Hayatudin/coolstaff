@@ -26,11 +26,12 @@ const envOrigins = (process.env.TRUSTED_ORIGINS || '')
 
 const trustedOrigins = Array.from(new Set([...defaultOrigins, ...envOrigins]));
 
-const useDomainCookie = Boolean(process.env.BETTER_AUTH_URL?.includes('coolstaffagency.com'));
+const resolvedBaseURL = process.env.BETTER_AUTH_URL || 'https://api.coolstaffagency.com';
+const useDomainCookie = Boolean(isProduction && resolvedBaseURL.includes('coolstaffagency.com'));
 
 export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET || '74RzhyeAPZVictmFaCAA/1TPEkfdE+469xOQtWgrPbI=',
-  baseURL: process.env.BETTER_AUTH_URL || 'https://api.coolstaffagency.com',
+  baseURL: resolvedBaseURL,
   database: drizzleAdapter(db, {
     provider: 'mysql',
     schema,
