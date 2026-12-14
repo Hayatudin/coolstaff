@@ -82,13 +82,14 @@ router.get('/', async (req, res) => {
             }
         }
         const quickLaborMap = new Map();
+        const quickRegistrarMap = new Map();
         if (passportNumbers.length > 0 || candidateIds.length > 0) {
             const CHUNK_SIZE = 800;
             for (let i = 0; i < Math.max(passportNumbers.length, candidateIds.length); i += CHUNK_SIZE) {
                 const pChunk = passportNumbers.slice(i, i + CHUNK_SIZE);
                 const idChunk = candidateIds.slice(i, i + CHUNK_SIZE);
                 const [qrs] = await db_1.pool
-                    .query('SELECT UPPER(TRIM(`passportNumber`)) as pNum, `promotedCandidateId`, `laborID`, `labourIdUrl` FROM `QuickRegistration` WHERE (`laborID` IS NOT NULL AND `laborID` != \'\') AND (UPPER(TRIM(`passportNumber`)) IN (?) OR `promotedCandidateId` IN (?))', [pChunk.length > 0 ? pChunk : ['__none__'], idChunk.length > 0 ? idChunk : ['__none__']])
+                    .query('SELECT UPPER(TRIM(`passportNumber`)) as pNum, `promotedCandidateId`, `laborID`, `labourIdUrl`, `registeredById` FROM `QuickRegistration` WHERE (UPPER(TRIM(`passportNumber`)) IN (?) OR `promotedCandidateId` IN (?))', [pChunk.length > 0 ? pChunk : ['__none__'], idChunk.length > 0 ? idChunk : ['__none__']])
                     .catch(() => [[]]);
                 for (const qr of qrs || []) {
                     if (qr.pNum && qr.laborID) {
@@ -96,6 +97,14 @@ router.get('/', async (req, res) => {
                     }
                     if (qr.promotedCandidateId && qr.laborID) {
                         quickLaborMap.set(qr.promotedCandidateId, { laborID: qr.laborID, labourIdUrl: qr.labourIdUrl });
+                    }
+                    if (qr.registeredById) {
+                        if (qr.promotedCandidateId) {
+                            quickRegistrarMap.set(qr.promotedCandidateId, qr.registeredById);
+                        }
+                        if (qr.pNum && !quickRegistrarMap.has(qr.pNum)) {
+                            quickRegistrarMap.set(qr.pNum, qr.registeredById);
+                        }
                     }
                 }
             }
@@ -232,7 +241,9 @@ router.get('/', async (req, res) => {
                 price: isSuperAdmin ? (c.price || null) : null,
                 generatedCVs: cvMap.get(c.id) || [],
                 latestCVTemplate: (cvMap.get(c.id)?.[0]?.templateId) || null,
-                registeredBy: userMap.get(c.registeredById) || 'Admin',
+                registeredBy: userMap.get(quickRegistrarMap.get(c.id) || quickRegistrarMap.get(pNum) || c.registeredById) ||
+                    userMap.get(c.registeredById) ||
+                    'Admin',
                 hasInvoice: (invoiceMap.get(c.id)?.length ?? 0) > 0,
                 isInvoiceDelivered: invoiceMap.get(c.id)?.some((i) => i.isDelivered) || false,
                 agency: c.agency || 'daera',
@@ -464,37 +475,32 @@ router.post('/', async (req, res) => {
                 normalizeTemplateId(body.agency);
             const rawAgency = typeof body.agency === 'string' ? body.agency.trim().toLowerCase() : '';
             let qrAgency = null;
-            if (!resolvedAgency || !rawAgency || !candidateDeploymentCountry) {
-                try {
-                    if (body.quickRegistrationId) {
-                        const [qr] = await db_1.pool.query('SELECT agency, deploymentCountry FROM QuickRegistration WHERE id = ? LIMIT 1', [body.quickRegistrationId]);
-                        if (qr && qr.length > 0) {
-                            if (typeof qr[0].agency === 'string') {
-                                qrAgency = qr[0].agency.trim().toLowerCase() || null;
-                                if (!resolvedAgency)
-                                    resolvedAgency = normalizeTemplateId(qr[0].agency);
-                            }
-                            if (!candidateDeploymentCountry && typeof qr[0].deploymentCountry === 'string' && qr[0].deploymentCountry.trim()) {
-                                candidateDeploymentCountry = qr[0].deploymentCountry.trim();
-                            }
-                        }
+            try {
+                let qrRows = [];
+                if (body.quickRegistrationId) {
+                    const [qr] = await db_1.pool.query('SELECT agency, deploymentCountry, registeredById FROM QuickRegistration WHERE id = ? LIMIT 1', [body.quickRegistrationId]);
+                    qrRows = qr || [];
+                }
+                else if (body.passportData?.passportNumber) {
+                    const [qr] = await db_1.pool.query('SELECT agency, deploymentCountry, registeredById FROM QuickRegistration WHERE UPPER(TRIM(passportNumber)) = UPPER(TRIM(?)) LIMIT 1', [body.passportData.passportNumber]);
+                    qrRows = qr || [];
+                }
+                if (qrRows.length > 0) {
+                    if (typeof qrRows[0].agency === 'string') {
+                        qrAgency = qrRows[0].agency.trim().toLowerCase() || null;
+                        if (!resolvedAgency)
+                            resolvedAgency = normalizeTemplateId(qrRows[0].agency);
                     }
-                    else if (body.passportData?.passportNumber) {
-                        const [qr] = await db_1.pool.query('SELECT agency, deploymentCountry FROM QuickRegistration WHERE UPPER(TRIM(passportNumber)) = UPPER(TRIM(?)) LIMIT 1', [body.passportData.passportNumber]);
-                        if (qr && qr.length > 0) {
-                            if (typeof qr[0].agency === 'string') {
-                                qrAgency = qr[0].agency.trim().toLowerCase() || null;
-                                if (!resolvedAgency)
-                                    resolvedAgency = normalizeTemplateId(qr[0].agency);
-                            }
-                            if (!candidateDeploymentCountry && typeof qr[0].deploymentCountry === 'string' && qr[0].deploymentCountry.trim()) {
-                                candidateDeploymentCountry = qr[0].deploymentCountry.trim();
-                            }
-                        }
+                    if (!candidateDeploymentCountry && typeof qrRows[0].deploymentCountry === 'string' && qrRows[0].deploymentCountry.trim()) {
+                        candidateDeploymentCountry = qrRows[0].deploymentCountry.trim();
+                    }
+                    // Preserve the original employee who registered the candidate in Entry (QuickRegistration)
+                    if (qrRows[0].registeredById) {
+                        registeredById = qrRows[0].registeredById;
                     }
                 }
-                catch (_) { }
             }
+            catch (_) { }
             // Only create an initial GeneratedCV when a valid CV template was explicitly chosen;
             // never auto-assign 'alm' (ALMERSAH) by default before a CV agency is selected.
             finalTemplateId = resolvedAgency;
@@ -722,11 +728,19 @@ router.get('/:id', async (req, res) => {
         }
         const [generatedCVs] = await db_1.pool.query('SELECT `id`, `templateId` FROM `GeneratedCV` WHERE `candidateId` = ? ORDER BY `createdAt` DESC LIMIT 1', [id]);
         let registeredByName = 'Admin';
-        if (c.registeredById) {
+        let effectiveRegisteredById = c.registeredById || null;
+        try {
+            const [qrRegRows] = await db_1.pool.query('SELECT `registeredById` FROM `QuickRegistration` WHERE (`promotedCandidateId` = ? OR UPPER(TRIM(`passportNumber`)) = UPPER(TRIM(?))) AND `registeredById` IS NOT NULL LIMIT 1', [c.id, c.passportNumber || '']);
+            if (qrRegRows && qrRegRows.length > 0 && qrRegRows[0].registeredById) {
+                effectiveRegisteredById = qrRegRows[0].registeredById;
+            }
+        }
+        catch (_) { }
+        if (effectiveRegisteredById) {
             try {
-                const [userRows] = await db_1.pool.query('SELECT `name` FROM `User` WHERE `id` = ? LIMIT 1', [c.registeredById]);
-                if (userRows && userRows.length > 0) {
-                    registeredByName = userRows[0].name || 'Admin';
+                const [userRows] = await db_1.pool.query('SELECT `name` FROM `User` WHERE `id` = ? LIMIT 1', [effectiveRegisteredById]);
+                if (userRows && userRows.length > 0 && userRows[0].name) {
+                    registeredByName = userRows[0].name;
                 }
             }
             catch (_) { }
@@ -902,15 +916,11 @@ router.put('/:id', async (req, res) => {
             delete body.personalInfo.price;
         const laborIdVal = body.laborID !== undefined ? body.laborID : body.personalInfo?.laborID;
         delete body.laborID;
-        if (body.personalInfo)
+        delete body.registeredById;
+        if (body.personalInfo) {
             delete body.personalInfo.laborID;
-        let registeredById = body.registeredById || null;
-        try {
-            const session = await (0, auth_helper_1.getSession)(req);
-            if (session?.user?.id)
-                registeredById = session.user.id;
+            delete body.personalInfo.registeredById;
         }
-        catch (_) { }
         const [passportImageUrl, facePhotoUrl, fullBodyPhotoUrl, cocDocumentUrl, medicalDocumentUrl, candidateIdImageUrl, relativeIdImageUrl, labourIdUrl, videoUrl] = await Promise.all([
             (0, upload_1.uploadToLocal)(body.passportImageUrl, 'passports'),
             (0, upload_1.uploadToLocal)(body.facePhotoUrl, 'faces'),
@@ -1043,8 +1053,7 @@ router.put('/:id', async (req, res) => {
             updateFields.price = priceVal;
         if (laborIdVal !== undefined)
             updateFields.laborID = laborIdVal || null;
-        if (!existingCandidate?.registeredById && registeredById)
-            updateFields.registeredById = registeredById;
+        // Never overwrite or stamp registeredById on profile/template updates; preserve the original registrar.
         let replacedCandidateVideoUrl = undefined;
         if (videoUrl) {
             const isUnchangedEntryVideo = !existingCandidate?.Youtube_URL &&
@@ -1240,9 +1249,11 @@ router.patch('/:id', async (req, res) => {
         delete body.quickVideoUrl;
         delete body.Youtube_URL;
         delete body.visaDate;
+        delete body.registeredById;
         if (body.personalInfo) {
             delete body.personalInfo.price;
             delete body.personalInfo.laborID;
+            delete body.personalInfo.registeredById;
         }
         const updateFields = { ...body };
         if (isFlaggedVal !== undefined) {

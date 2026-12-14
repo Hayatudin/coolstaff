@@ -688,23 +688,24 @@ export async function ensureDatabaseSchema() {
     console.warn('⚠️ Auto-migration of existing candidate videos failed:', migErr.message || migErr);
   }
 
-  // Backfill registeredById
+  // Backfill Candidate.registeredById from the original QuickRegistration registrar (never overwrite existing values)
   try {
-    console.log('🔄 Running auto-backfill of registeredById for QuickRegistration records...');
+    console.log('🔄 Running auto-backfill of registeredById from QuickRegistration to Candidate...');
     const [result]: any = await pool.query(`
-      UPDATE \`QuickRegistration\` q 
-      INNER JOIN \`Candidate\` c ON q.passportNumber = c.passportNumber 
-      SET q.registeredById = c.registeredById 
-      WHERE q.registeredById IS NULL AND c.registeredById IS NOT NULL
+      UPDATE \`Candidate\` c
+      INNER JOIN \`QuickRegistration\` q
+        ON (q.promotedCandidateId = c.id OR UPPER(TRIM(q.passportNumber)) = UPPER(TRIM(c.passportNumber)))
+      SET c.registeredById = q.registeredById
+      WHERE c.registeredById IS NULL AND q.registeredById IS NOT NULL
     `);
     const backfilledCount = result?.affectedRows || 0;
     if (backfilledCount > 0) {
-      console.log(`✅ Successfully backfilled registeredById for ${backfilledCount} QuickRegistration records!`);
+      console.log(`✅ Successfully backfilled registeredById for ${backfilledCount} Candidate records from QuickRegistration!`);
     } else {
-      console.log('ℹ️ No QuickRegistration records needed registeredById backfilling.');
+      console.log('ℹ️ No Candidate records needed registeredById backfilling.');
     }
   } catch (backfillErr: any) {
-    console.warn('⚠️ Auto-backfill of QuickRegistration registeredById failed:', backfillErr.message || backfillErr);
+    console.warn('⚠️ Auto-backfill of Candidate registeredById failed:', backfillErr.message || backfillErr);
   }
 
   // Backfill candidate laborID & labourIdUrl from QuickRegistration

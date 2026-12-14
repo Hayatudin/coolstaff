@@ -792,8 +792,8 @@ function RegistrationContent() {
                 status: 'pending',
                 isRequested: false,
                 visaSelected: false,
+                registeredById: session?.user?.id || null,
               }),
-          registeredById: session?.user?.id || null,
           quickRegistrationId: quickRegistrationId || null,
           deploymentCountry:
             personalInfo.deploymentCountry ||
