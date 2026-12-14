@@ -377,7 +377,10 @@ function RegistrationContent() {
       const res = await api('/api/brokers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name.trim() })
+        body: JSON.stringify({
+          name: name.trim(),
+          ...(personalInfo.deploymentCountry ? { deploymentCountry: personalInfo.deploymentCountry } : {}),
+        })
       });
       if (res.ok) {
         const newBroker = await res.json();

@@ -11,6 +11,7 @@ import {
 } from '../db';
 import { eq, inArray, count } from 'drizzle-orm';
 import { getSession } from '../lib/auth-helper';
+import { resolveBrokerForDeploymentCountry } from '../lib/leader-sync';
 
 const router = Router();
 
@@ -132,7 +133,7 @@ router.get('/', async (req: Request, res: Response) => {
 // POST /api/brokers
 router.post('/', async (req: Request, res: Response) => {
   try {
-    const { name, leaderId, leaderName } = req.body;
+    const { name, leaderId, leaderName, deploymentCountry } = req.body;
     const cleanName = typeof name === 'string' ? name.trim() : '';
     if (!cleanName) return res.status(400).json({ error: 'Broker name is required' });
 
@@ -147,7 +148,23 @@ router.post('/', async (req: Request, res: Response) => {
       resolvedLeaderId = existingLeaderRows?.[0]?.id || null;
     }
 
-    // If no leader specified, reuse an existing broker with the same name if one exists
+    // If a deploymentCountry is provided (e.g. from Entry / Registration), create or reuse
+    // the broker directly inside that country's active Leader folder.
+    if (!resolvedLeaderId && typeof deploymentCountry === 'string' && deploymentCountry.trim()) {
+      const aligned = await resolveBrokerForDeploymentCountry({
+        brokerName: cleanName,
+        deploymentCountry: deploymentCountry.trim(),
+      });
+      if (aligned) {
+        return res.json({
+          ...aligned,
+          _count: { candidates: 0 },
+        });
+      }
+    }
+
+    // If no leader or country specified, reuse an existing broker with the same name if one exists
+    // (preferring active country leaders and deprioritizing OLD / DAERA OFFICE / DAERA OFFICE 2)
     if (!resolvedLeaderId) {
       const [existingByName]: any = await pool.query(
         `SELECT b.id, b.name, b.leaderId, b.createdAt, b.isLocked, l.name as leaderName
@@ -156,7 +173,9 @@ router.post('/', async (req: Request, res: Response) => {
          WHERE UPPER(TRIM(b.name)) = UPPER(TRIM(?))
          ORDER BY
            CASE
-             WHEN l.id IS NOT NULL AND UPPER(TRIM(l.name)) NOT IN ('DAERA OFFICE', 'DAIRA OFFICE') AND UPPER(TRIM(l.name)) NOT LIKE 'OLD %' THEN 3
+             WHEN l.id IS NOT NULL
+               AND UPPER(TRIM(l.name)) NOT IN ('DAERA OFFICE', 'DAIRA OFFICE', 'DAERA OFFICE 2', 'DAIRA OFFICE 2')
+               AND UPPER(TRIM(l.name)) NOT LIKE 'OLD %' THEN 3
              WHEN l.id IS NULL THEN 2
              ELSE 1
            END DESC,
@@ -396,7 +415,9 @@ router.delete('/:id', async (req: Request, res: Response) => {
          WHERE b.id != ? AND UPPER(TRIM(b.name)) = UPPER(TRIM(?))
          ORDER BY
            CASE
-             WHEN l.id IS NOT NULL AND UPPER(TRIM(l.name)) NOT IN ('DAERA OFFICE', 'DAIRA OFFICE') AND UPPER(TRIM(l.name)) NOT LIKE 'OLD %' THEN 3
+             WHEN l.id IS NOT NULL
+               AND UPPER(TRIM(l.name)) NOT IN ('DAERA OFFICE', 'DAIRA OFFICE', 'DAERA OFFICE 2', 'DAIRA OFFICE 2')
+               AND UPPER(TRIM(l.name)) NOT LIKE 'OLD %' THEN 3
              WHEN l.id IS NULL THEN 2
              ELSE 1
            END DESC,

@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { pool, generateId } from '../db';
 import { getSession } from '../lib/auth-helper';
 import { ensureCvCountriesInitialized, getCvCountriesData } from '../lib/cv-countries';
+import { resolveOrCreateLeaderForCountry } from '../lib/leader-sync';
 import {
   ensureRoleTablesInitialized,
   getRoleSettingsData,
@@ -331,6 +332,11 @@ router.post('/cv-countries', async (req: Request, res: Response) => {
       'INSERT INTO `DeploymentCountry` (`id`, `name`, `sortOrder`, `createdAt`, `updatedAt`) VALUES (?, ?, ?, NOW(3), NOW(3))',
       [countryId, rawName, nextOrder]
     );
+
+    // Automatically ensure a matching active Leader folder exists for the new country on the Brokers page
+    await resolveOrCreateLeaderForCountry(rawName, true).catch((err) => {
+      console.warn(`[SETTINGS] Failed to auto-create leader folder for country "${rawName}":`, err);
+    });
 
     const templateIds: string[] = Array.isArray(req.body?.templateIds) ? req.body.templateIds : [];
     for (const rawTid of templateIds) {

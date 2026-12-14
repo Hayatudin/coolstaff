@@ -78,20 +78,294 @@ export async function getOrCreateDaeraLeaders(): Promise<{ daeraLeaderId: string
 }
 
 /**
- * Finds an existing broker by name (trimmed, case-insensitive, preferring active non-"OLD" leaders)
- * or creates one as an independent broker (leaderId = NULL) without creating any 'DAERA OFFICE 2' leader.
+ * Returns true for legacy/archived leader folders that new country registrations
+ * should never be routed into.
  */
-export async function findOrCreateBrokerInDaera2ByName(
-  name: string,
-  isLocked = false
-): Promise<{
+export function isLegacyOrOldLeaderName(name: string | null | undefined): boolean {
+  const upper = (name || '').trim().toUpperCase();
+  if (!upper) return false;
+  return (
+    upper === 'DAERA OFFICE' ||
+    upper === 'DAIRA OFFICE' ||
+    upper === 'DAERA OFFICE 2' ||
+    upper === 'DAIRA OFFICE 2' ||
+    upper === 'OLD' ||
+    upper.startsWith('OLD ')
+  );
+}
+
+function normalizeCountryLeaderToken(val: string | null | undefined): string {
+  return (val || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * Matches a deploymentCountry value (e.g. "Saudi Arabia", "saudi-arabia", "Kuwait", "Dubai", "Qatar")
+ * to its active Leader folder (e.g. "SAUDI", "KUWAIT", "DUBAI", "QATAR"), ignoring legacy/OLD folders.
+ * If no matching active leader exists and autoCreate is true, creates one using the country's name.
+ */
+export async function resolveOrCreateLeaderForCountry(
+  deploymentCountry: string | null | undefined,
+  autoCreate = true
+): Promise<{ id: string; name: string } | null> {
+  const rawCountry = typeof deploymentCountry === 'string' ? deploymentCountry.trim() : '';
+  if (!rawCountry) return null;
+
+  let canonicalName = rawCountry;
+  let canonicalId = rawCountry;
+
+  try {
+    const [countryRows]: any = await pool.query(
+      'SELECT `id`, `name` FROM `DeploymentCountry` WHERE LOWER(`id`) = LOWER(?) OR LOWER(TRIM(`name`)) = LOWER(TRIM(?)) LIMIT 1',
+      [rawCountry, rawCountry]
+    );
+    if (countryRows && countryRows.length > 0) {
+      canonicalId = countryRows[0].id || rawCountry;
+      canonicalName = countryRows[0].name || rawCountry;
+    }
+  } catch {
+    // DeploymentCountry table may not exist yet; proceed with rawCountry
+  }
+
+  const fullToken = normalizeCountryLeaderToken(canonicalName);
+  const idToken = normalizeCountryLeaderToken(canonicalId);
+  const firstWord = fullToken.split(' ')[0] || '';
+  if (!fullToken) return null;
+
+  const [leaderRows]: any = await pool.query('SELECT id, name FROM Leader ORDER BY createdAt ASC');
+  const activeLeaders: { id: string; name: string; norm: string }[] = (leaderRows || [])
+    .filter((l: any) => l?.id && l?.name && !isLegacyOrOldLeaderName(l.name))
+    .map((l: any) => ({
+      id: l.id,
+      name: l.name,
+      norm: normalizeCountryLeaderToken(l.name),
+    }));
+
+  // 1. Exact normalized match (e.g. "Kuwait" -> "KUWAIT", "Dubai" -> "DUBAI")
+  let matched = activeLeaders.find((l) => l.norm === fullToken || l.norm === idToken);
+
+  // 2. Country starts with active leader name (e.g. "SAUDI ARABIA" -> "SAUDI")
+  if (!matched) {
+    matched = activeLeaders.find(
+      (l) =>
+        l.norm.length >= 4 &&
+        (fullToken.startsWith(`${l.norm} `) || idToken.startsWith(`${l.norm} `))
+    );
+  }
+
+  // 3. Active leader name starts with full country name (e.g. "SAUDI ARABIA OFFICE")
+  if (!matched) {
+    matched = activeLeaders.find(
+      (l) => l.norm.startsWith(`${fullToken} `) || l.norm.startsWith(`${idToken} `)
+    );
+  }
+
+  // 4. First word exact match (e.g. "SAUDI" for "Saudi Arabia")
+  if (!matched && firstWord.length >= 4) {
+    matched = activeLeaders.find((l) => l.norm === firstWord);
+  }
+
+  if (matched) {
+    return { id: matched.id, name: matched.name };
+  }
+
+  if (!autoCreate) return null;
+
+  const newLeaderName = canonicalName.trim().toUpperCase();
+  const newLeaderId = 'cl' + generateId().slice(0, 23);
+  try {
+    await pool.query('INSERT INTO Leader (id, name, createdAt) VALUES (?, ?, NOW(3))', [
+      newLeaderId,
+      newLeaderName,
+    ]);
+    console.log(`[LEADER-SYNC] Created country leader "${newLeaderName}" (${newLeaderId}) for "${canonicalName}"`);
+    return { id: newLeaderId, name: newLeaderName };
+  } catch (err: any) {
+    // Handle concurrent creation or case-insensitive duplicate name
+    const [retryRows]: any = await pool.query(
+      'SELECT id, name FROM Leader WHERE UPPER(TRIM(name)) = UPPER(TRIM(?)) LIMIT 1',
+      [newLeaderName]
+    );
+    if (retryRows && retryRows.length > 0) {
+      return { id: retryRows[0].id, name: retryRows[0].name };
+    }
+    throw err;
+  }
+}
+
+export interface ResolvedBrokerRecord {
   id: string;
   name: string;
   leaderId: string | null;
   createdAt: Date;
   isLocked: boolean;
   leader: { id: string; name: string } | null;
-}> {
+}
+
+/**
+ * Resolves a broker (by brokerId or brokerName) into the matching active Leader folder
+ * for the given deploymentCountry. If the broker does not yet exist under that country's
+ * leader, it creates the broker inside that leader (or adopts an unused independent broker).
+ */
+export async function resolveBrokerForDeploymentCountry(params: {
+  brokerId?: string | null;
+  brokerName?: string | null;
+  deploymentCountry?: string | null;
+  isLocked?: boolean;
+  autoCreateLeader?: boolean;
+}): Promise<ResolvedBrokerRecord | null> {
+  const rawBrokerId = typeof params.brokerId === 'string' && params.brokerId.trim() ? params.brokerId.trim() : null;
+  const rawBrokerName = typeof params.brokerName === 'string' && params.brokerName.trim() ? params.brokerName.trim() : null;
+
+  let sourceRow: any = null;
+  if (rawBrokerId) {
+    const [rows]: any = await pool.query(
+      `SELECT b.id, b.name, b.leaderId, b.createdAt, b.isLocked, l.name as leaderName
+       FROM Broker b
+       LEFT JOIN Leader l ON b.leaderId = l.id
+       WHERE b.id = ? LIMIT 1`,
+      [rawBrokerId]
+    );
+    if (rows && rows.length > 0) {
+      sourceRow = rows[0];
+    }
+  }
+
+  const cleanName = (sourceRow?.name || rawBrokerName || '').trim();
+  if (!cleanName) return null;
+
+  const brokerIsLocked = sourceRow
+    ? sourceRow.isLocked === 1 || sourceRow.isLocked === true
+    : Boolean(params.isLocked);
+
+  const targetLeader = await resolveOrCreateLeaderForCountry(
+    params.deploymentCountry,
+    params.autoCreateLeader ?? true
+  );
+
+  if (!targetLeader) {
+    if (sourceRow) {
+      return {
+        id: sourceRow.id,
+        name: sourceRow.name,
+        leaderId: sourceRow.leaderId || null,
+        createdAt: sourceRow.createdAt,
+        isLocked: brokerIsLocked,
+        leader: sourceRow.leaderId ? { id: sourceRow.leaderId, name: sourceRow.leaderName || '' } : null,
+      };
+    }
+    return await findOrCreateBrokerInDaera2ByName(cleanName, brokerIsLocked);
+  }
+
+  // Already under the right country leader
+  if (sourceRow && sourceRow.leaderId === targetLeader.id) {
+    return {
+      id: sourceRow.id,
+      name: sourceRow.name,
+      leaderId: targetLeader.id,
+      createdAt: sourceRow.createdAt,
+      isLocked: brokerIsLocked,
+      leader: targetLeader,
+    };
+  }
+
+  // Reuse an existing broker with the same name under the target country leader
+  const [existingInLeader]: any = await pool.query(
+    `SELECT id, name, leaderId, createdAt, isLocked
+     FROM Broker
+     WHERE UPPER(TRIM(name)) = UPPER(TRIM(?)) AND leaderId = ?
+     LIMIT 1`,
+    [cleanName, targetLeader.id]
+  );
+
+  if (existingInLeader && existingInLeader.length > 0) {
+    const row = existingInLeader[0];
+    return {
+      id: row.id,
+      name: row.name,
+      leaderId: targetLeader.id,
+      createdAt: row.createdAt,
+      isLocked: row.isLocked === 1 || row.isLocked === true,
+      leader: targetLeader,
+    };
+  }
+
+  // If the selected broker is a brand-new unused Independent broker (leaderId IS NULL),
+  // attach it directly to the country leader instead of leaving an empty Independent duplicate.
+  if (sourceRow && !sourceRow.leaderId) {
+    try {
+      const [candCntRows]: any = await pool.query('SELECT COUNT(id) as cnt FROM Candidate WHERE brokerId = ?', [sourceRow.id]);
+      const [qrCntRows]: any = await pool.query('SELECT COUNT(id) as cnt FROM QuickRegistration WHERE brokerId = ?', [sourceRow.id]);
+      const candCnt = Number(candCntRows?.[0]?.cnt || 0);
+      const qrCnt = Number(qrCntRows?.[0]?.cnt || 0);
+      if (candCnt === 0 && qrCnt === 0) {
+        await pool.query('UPDATE Broker SET leaderId = ? WHERE id = ?', [targetLeader.id, sourceRow.id]);
+        console.log(`[LEADER-SYNC] Assigned independent broker "${cleanName}" (${sourceRow.id}) to country leader "${targetLeader.name}"`);
+        return {
+          id: sourceRow.id,
+          name: sourceRow.name,
+          leaderId: targetLeader.id,
+          createdAt: sourceRow.createdAt,
+          isLocked: brokerIsLocked,
+          leader: targetLeader,
+        };
+      }
+    } catch (_) {
+      // Fall through to creating a broker in the target leader
+    }
+  }
+
+  // Create the broker inside the target country leader
+  const newBrokerId = 'cb' + generateId().slice(0, 23);
+  try {
+    await pool.query(
+      'INSERT INTO Broker (id, name, leaderId, createdAt, isLocked) VALUES (?, ?, ?, NOW(3), ?)',
+      [newBrokerId, cleanName, targetLeader.id, brokerIsLocked ? 1 : 0]
+    );
+    console.log(`[LEADER-SYNC] Created broker "${cleanName}" (${newBrokerId}) under country leader "${targetLeader.name}"`);
+  } catch (insertErr: any) {
+    const [retryRows]: any = await pool.query(
+      `SELECT id, name, leaderId, createdAt, isLocked
+       FROM Broker
+       WHERE UPPER(TRIM(name)) = UPPER(TRIM(?)) AND leaderId = ?
+       LIMIT 1`,
+      [cleanName, targetLeader.id]
+    );
+    if (retryRows && retryRows.length > 0) {
+      const row = retryRows[0];
+      return {
+        id: row.id,
+        name: row.name,
+        leaderId: targetLeader.id,
+        createdAt: row.createdAt,
+        isLocked: row.isLocked === 1 || row.isLocked === true,
+        leader: targetLeader,
+      };
+    }
+    throw insertErr;
+  }
+
+  return {
+    id: newBrokerId,
+    name: cleanName,
+    leaderId: targetLeader.id,
+    createdAt: new Date(),
+    isLocked: brokerIsLocked,
+    leader: targetLeader,
+  };
+}
+
+/**
+ * Finds an existing broker by name (trimmed, case-insensitive, preferring active country leaders
+ * and excluding OLD / DAERA OFFICE / DAERA OFFICE 2) or creates an independent broker (leaderId = NULL).
+ */
+export async function findOrCreateBrokerInDaera2ByName(
+  name: string,
+  isLocked = false
+): Promise<ResolvedBrokerRecord> {
   const cleanName = (name || '').trim();
 
   const [existingRows]: any = await pool.query(
@@ -101,7 +375,9 @@ export async function findOrCreateBrokerInDaera2ByName(
      WHERE UPPER(TRIM(b.name)) = UPPER(TRIM(?))
      ORDER BY
        CASE
-         WHEN l.id IS NOT NULL AND UPPER(TRIM(l.name)) NOT IN ('DAERA OFFICE', 'DAIRA OFFICE') AND UPPER(TRIM(l.name)) NOT LIKE 'OLD %' THEN 3
+         WHEN l.id IS NOT NULL
+           AND UPPER(TRIM(l.name)) NOT IN ('DAERA OFFICE', 'DAIRA OFFICE', 'DAERA OFFICE 2', 'DAIRA OFFICE 2')
+           AND UPPER(TRIM(l.name)) NOT LIKE 'OLD %' THEN 3
          WHEN l.id IS NULL THEN 2
          ELSE 1
        END DESC,

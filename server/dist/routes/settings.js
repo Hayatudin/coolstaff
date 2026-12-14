@@ -4,6 +4,7 @@ const express_1 = require("express");
 const db_1 = require("../db");
 const auth_helper_1 = require("../lib/auth-helper");
 const cv_countries_1 = require("../lib/cv-countries");
+const leader_sync_1 = require("../lib/leader-sync");
 const role_permissions_1 = require("../lib/role-permissions");
 const router = (0, express_1.Router)();
 // Helper to verify super admin role
@@ -266,6 +267,10 @@ router.post('/cv-countries', async (req, res) => {
         const [maxRows] = await db_1.pool.query('SELECT COALESCE(MAX(`sortOrder`), 0) as maxOrder FROM `DeploymentCountry`');
         const nextOrder = Number(maxRows?.[0]?.maxOrder || 0) + 1;
         await db_1.pool.query('INSERT INTO `DeploymentCountry` (`id`, `name`, `sortOrder`, `createdAt`, `updatedAt`) VALUES (?, ?, ?, NOW(3), NOW(3))', [countryId, rawName, nextOrder]);
+        // Automatically ensure a matching active Leader folder exists for the new country on the Brokers page
+        await (0, leader_sync_1.resolveOrCreateLeaderForCountry)(rawName, true).catch((err) => {
+            console.warn(`[SETTINGS] Failed to auto-create leader folder for country "${rawName}":`, err);
+        });
         const templateIds = Array.isArray(req.body?.templateIds) ? req.body.templateIds : [];
         for (const rawTid of templateIds) {
             if (typeof rawTid !== 'string' || !rawTid.trim())

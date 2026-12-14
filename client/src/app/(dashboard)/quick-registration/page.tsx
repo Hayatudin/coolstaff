@@ -191,7 +191,10 @@ export default function QuickRegistrationPage() {
       const res = await api('/api/brokers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: cleanName })
+        body: JSON.stringify({
+          name: cleanName,
+          ...(deploymentCountry ? { deploymentCountry } : {}),
+        })
       });
       const newBroker = await res.json();
       if (res.ok && newBroker?.id) {
@@ -201,6 +204,7 @@ export default function QuickRegistrationPage() {
         });
         setSelectedBrokerId(newBroker.id);
         queryClient.invalidateQueries({ queryKey: ['brokers'] });
+        queryClient.invalidateQueries({ queryKey: ['leaders'] });
       } else {
         alert(newBroker?.error || 'Failed to create broker');
       }
@@ -478,6 +482,8 @@ export default function QuickRegistrationPage() {
       }
 
       const data = await response.json();
+      queryClient.invalidateQueries({ queryKey: ['brokers'] });
+      queryClient.invalidateQueries({ queryKey: ['leaders'] });
       if (isCalling) {
         queryClient.invalidateQueries({ queryKey: ['candidates'] });
         window.dispatchEvent(new Event('app-refresh'));
@@ -607,6 +613,7 @@ export default function QuickRegistrationPage() {
                   disabled={brokersLoading}
                   placeholder="Select or add broker..."
                   onCreate={handleCreateBroker}
+                  preferredCountry={deploymentCountry}
                   required
                 />
               )}

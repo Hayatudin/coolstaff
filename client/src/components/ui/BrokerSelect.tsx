@@ -22,16 +22,42 @@ interface BrokerSelectProps {
   disabled?: boolean;
   onCreate?: (name: string) => void;
   required?: boolean;
+  preferredCountry?: string | null;
 }
 
 const normalizeBrokerName = (name: string): string =>
   name.trim().replace(/\s+/g, ' ').toLowerCase();
 
-const getBrokerLeaderPriority = (broker: BrokerOption): number => {
+const normalizeCountryLeaderName = (val?: string | null): string =>
+  (val || '').trim().toUpperCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ');
+
+const matchesCountryLeader = (leaderName: string, preferredCountry?: string | null): boolean => {
+  const countryNorm = normalizeCountryLeaderName(preferredCountry);
+  const leaderNorm = normalizeCountryLeaderName(leaderName);
+  if (!countryNorm || !leaderNorm) return false;
+  if (leaderNorm === countryNorm) return true;
+  if (leaderNorm.length >= 4 && countryNorm.startsWith(`${leaderNorm} `)) return true;
+  if (leaderNorm.startsWith(`${countryNorm} `)) return true;
+  const firstWord = countryNorm.split(' ')[0] || '';
+  if (firstWord.length >= 4 && leaderNorm === firstWord) return true;
+  return false;
+};
+
+const getBrokerLeaderPriority = (broker: BrokerOption, preferredCountry?: string | null): number => {
   const leaderName = (broker.leader?.name || '').trim().toUpperCase();
   if (!leaderName) return 2;
-  if (leaderName === 'DAERA OFFICE' || leaderName === 'DAIRA OFFICE' || leaderName.startsWith('OLD ')) {
+  if (
+    leaderName === 'DAERA OFFICE' ||
+    leaderName === 'DAIRA OFFICE' ||
+    leaderName === 'DAERA OFFICE 2' ||
+    leaderName === 'DAIRA OFFICE 2' ||
+    leaderName === 'OLD' ||
+    leaderName.startsWith('OLD ')
+  ) {
     return 1;
+  }
+  if (preferredCountry && matchesCountryLeader(leaderName, preferredCountry)) {
+    return 4;
   }
   return 3;
 };
@@ -46,6 +72,7 @@ export default function BrokerSelect({
   disabled = false,
   onCreate,
   required = false,
+  preferredCountry,
 }: BrokerSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -69,7 +96,7 @@ export default function BrokerSelect({
     maxHeight: number;
   } | null>(null);
 
-  // Deduplicate brokers by name (preferring DAERA OFFICE 2) and sort alphabetically A-Z
+  // Deduplicate brokers by name (preferring the matching country's active leader, never DAERA OFFICE 2 or OLD)
   const uniqueSortedBrokers = useMemo(() => {
     const byName = new Map<string, BrokerOption>();
     for (const b of brokers) {
@@ -77,14 +104,17 @@ export default function BrokerSelect({
       if (!trimmedName) continue;
       const key = normalizeBrokerName(trimmedName);
       const existing = byName.get(key);
-      if (!existing || getBrokerLeaderPriority(b) > getBrokerLeaderPriority(existing)) {
+      if (
+        !existing ||
+        getBrokerLeaderPriority(b, preferredCountry) > getBrokerLeaderPriority(existing, preferredCountry)
+      ) {
         byName.set(key, { ...b, name: trimmedName });
       }
     }
     return Array.from(byName.values()).sort((a, b) =>
       a.name.localeCompare(b.name, 'en', { sensitivity: 'base', numeric: true })
     );
-  }, [brokers]);
+  }, [brokers, preferredCountry]);
 
   // Find currently selected broker (even if its ID belongs to another leader)
   const selectedBroker = useMemo(() => {

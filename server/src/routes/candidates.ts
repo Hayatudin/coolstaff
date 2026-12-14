@@ -17,7 +17,12 @@ import { uploadToLocal } from '../lib/upload';
 import { getSession } from '../lib/auth-helper';
 import { encryptPath, sanitizeIncomingPath } from '../lib/crypto';
 import crypto from 'crypto';
-import { checkAndMoveCandidateToDaera2, ensureBrokerInDaera1, ensureBrokerInDaera2 } from '../lib/leader-sync';
+import {
+  checkAndMoveCandidateToDaera2,
+  ensureBrokerInDaera1,
+  ensureBrokerInDaera2,
+  resolveBrokerForDeploymentCountry,
+} from '../lib/leader-sync';
 
 const router = Router();
 
@@ -516,30 +521,8 @@ router.post('/', async (req: Request, res: Response) => {
       body.isCalling
     );
 
-    let finalBrokerId = body.personalInfo?.brokerId;
-    if (isCallingCandidate) {
-      try {
-        const [callingBrokers]: any = await pool.query("SELECT id FROM Broker WHERE name = 'Calling' LIMIT 1");
-        if (callingBrokers && callingBrokers.length > 0) {
-          finalBrokerId = callingBrokers[0].id;
-        } else {
-          const brokerId = 'cb' + generateId().slice(0, 23);
-          await pool.query(
-            'INSERT INTO Broker (id, name, leaderId, createdAt, isLocked) VALUES (?, ?, NULL, NOW(3), 0)',
-            [brokerId, 'Calling']
-          );
-          finalBrokerId = brokerId;
-        }
-      } catch (brokerErr) {
-        console.error('Failed to resolve or create Calling broker:', brokerErr);
-      }
-    }
-
-    // Preserve the candidate's selected broker and its assigned leader (never auto-create/move to 'DAERA OFFICE 2')
-
-    // Resolve CV template (`office` / `templateId` / `agency`) and `Candidate.agency`.
-    // For Calling candidates, `body.office` holds the chosen CV agency/template while
-    // `body.agency` holds the selected company agency ('daera' | 'coolstaff' | 'boss').
+    // Resolve CV template (`office` / `templateId` / `agency`) and `Candidate.agency`
+    // plus `deploymentCountry` BEFORE aligning brokerId to the country's leader folder.
     let finalTemplateId: string | null = null;
     let candidateAgency = 'daera';
     let candidateDeploymentCountry: string | null =
@@ -567,7 +550,7 @@ router.post('/', async (req: Request, res: Response) => {
 
       const rawAgency = typeof body.agency === 'string' ? body.agency.trim().toLowerCase() : '';
       let qrAgency: string | null = null;
-      if (!resolvedAgency || !rawAgency) {
+      if (!resolvedAgency || !rawAgency || !candidateDeploymentCountry) {
         try {
           if (body.quickRegistrationId) {
             const [qr]: any = await pool.query(
@@ -605,6 +588,35 @@ router.post('/', async (req: Request, res: Response) => {
       // never auto-assign 'alm' (ALMERSAH) by default before a CV agency is selected.
       finalTemplateId = resolvedAgency;
       candidateAgency = resolvedAgency || rawAgency || qrAgency || 'daera';
+    }
+
+    // Align broker (including 'Calling' broker) into the active Leader folder matching deploymentCountry
+    let finalBrokerId: string | null = body.personalInfo?.brokerId || null;
+    if (isCallingCandidate) {
+      try {
+        const alignedCalling = await resolveBrokerForDeploymentCountry({
+          brokerName: 'Calling',
+          deploymentCountry: candidateDeploymentCountry,
+        });
+        if (alignedCalling?.id) {
+          finalBrokerId = alignedCalling.id;
+        }
+      } catch (brokerErr) {
+        console.error('Failed to resolve or create Calling broker for country:', brokerErr);
+      }
+    } else if (finalBrokerId || body.personalInfo?.brokerName) {
+      try {
+        const alignedBroker = await resolveBrokerForDeploymentCountry({
+          brokerId: finalBrokerId,
+          brokerName: body.personalInfo?.brokerName || null,
+          deploymentCountry: candidateDeploymentCountry,
+        });
+        if (alignedBroker?.id) {
+          finalBrokerId = alignedBroker.id;
+        }
+      } catch (brokerErr) {
+        console.warn('Failed to align candidate broker to deployment country leader:', brokerErr);
+      }
     }
 
     const candidateId = generateId();
@@ -720,8 +732,14 @@ router.post('/', async (req: Request, res: Response) => {
         }
 
         await pool.query(
-          `UPDATE \`QuickRegistration\` SET \`promotedAt\` = NOW(), \`promotedCandidateId\` = ?, \`verificationStatus\` = 'promoted' WHERE \`id\` = ?`,
-          [candidateId, body.quickRegistrationId]
+          `UPDATE \`QuickRegistration\`
+           SET \`promotedAt\` = NOW(),
+               \`promotedCandidateId\` = ?,
+               \`verificationStatus\` = 'promoted',
+               \`brokerId\` = COALESCE(?, \`brokerId\`),
+               \`deploymentCountry\` = COALESCE(?, \`deploymentCountry\`)
+           WHERE \`id\` = ?`,
+          [candidateId, finalBrokerId || null, candidateDeploymentCountry || null, body.quickRegistrationId]
         );
       } catch (promotionError) {
         console.error(`Failed to update QuickRegistration promotion:`, promotionError);
@@ -729,8 +747,14 @@ router.post('/', async (req: Request, res: Response) => {
     } else if (body.passportData?.passportNumber) {
       try {
         await pool.query(
-          `UPDATE \`QuickRegistration\` SET \`promotedAt\` = NOW(), \`promotedCandidateId\` = ?, \`verificationStatus\` = 'promoted' WHERE UPPER(TRIM(\`passportNumber\`)) = UPPER(TRIM(?)) AND \`promotedCandidateId\` IS NULL`,
-          [candidateId, body.passportData.passportNumber]
+          `UPDATE \`QuickRegistration\`
+           SET \`promotedAt\` = NOW(),
+               \`promotedCandidateId\` = ?,
+               \`verificationStatus\` = 'promoted',
+               \`brokerId\` = COALESCE(?, \`brokerId\`),
+               \`deploymentCountry\` = COALESCE(?, \`deploymentCountry\`)
+           WHERE UPPER(TRIM(\`passportNumber\`)) = UPPER(TRIM(?)) AND \`promotedCandidateId\` IS NULL`,
+          [candidateId, finalBrokerId || null, candidateDeploymentCountry || null, body.passportData.passportNumber]
         );
       } catch (_) {}
     }
@@ -1024,7 +1048,13 @@ router.put('/:id', async (req: Request, res: Response) => {
     ]);
 
     const [existingRows]: any = await pool.query(
-      'SELECT passportNumber, visaDate, visaSelected, isRequested, status, visaOrContractNumber, registeredById, Youtube_URL, quickVideoUrl, facePhotoUrl, fullBodyPhotoUrl, agency FROM Candidate WHERE id = ? LIMIT 1',
+      `SELECT c.passportNumber, c.visaDate, c.visaSelected, c.isRequested, c.status, c.visaOrContractNumber,
+              c.registeredById, c.Youtube_URL, c.quickVideoUrl, c.facePhotoUrl, c.fullBodyPhotoUrl, c.agency,
+              c.brokerId, c.deploymentCountry, l.name as currentLeaderName
+       FROM Candidate c
+       LEFT JOIN Broker b ON c.brokerId = b.id
+       LEFT JOIN Leader l ON b.leaderId = l.id
+       WHERE c.id = ? LIMIT 1`,
       [id]
     );
     const existingCandidate = existingRows?.[0];
@@ -1156,6 +1186,43 @@ router.put('/:id', async (req: Request, res: Response) => {
     if (body.isFlagged !== undefined) {
       updateFields.isFlagged = Boolean(body.isFlagged);
       updateFields.flaggedAt = body.isFlagged ? new Date() : null;
+    }
+
+    // Align broker to the matching country's active leader when deploymentCountry or broker changes
+    // (preserving archived OLD / DAERA OFFICE candidates unless their deploymentCountry is explicitly changed)
+    {
+      const hasCountryInput = body.deploymentCountry !== undefined || body.personalInfo?.deploymentCountry !== undefined;
+      const nextCountry = hasCountryInput
+        ? updateFields.deploymentCountry
+        : existingCandidate?.deploymentCountry || null;
+      const prevCountryNorm = String(existingCandidate?.deploymentCountry || '').trim().toLowerCase();
+      const nextCountryNorm = String(nextCountry || '').trim().toLowerCase();
+      const countryChanged = hasCountryInput && nextCountryNorm !== '' && nextCountryNorm !== prevCountryNorm;
+      const requestedBrokerId = updateFields.brokerId || existingCandidate?.brokerId || null;
+      const brokerChanged = Boolean(requestedBrokerId && requestedBrokerId !== existingCandidate?.brokerId);
+      const currentLeaderUpper = String(existingCandidate?.currentLeaderName || '').trim().toUpperCase();
+      const isArchivedOldLeader =
+        currentLeaderUpper === 'DAERA OFFICE' ||
+        currentLeaderUpper === 'DAIRA OFFICE' ||
+        currentLeaderUpper.startsWith('OLD ');
+      const isDaera2OrUnassigned =
+        !currentLeaderUpper ||
+        currentLeaderUpper === 'DAERA OFFICE 2' ||
+        currentLeaderUpper === 'DAIRA OFFICE 2';
+
+      if (nextCountry && requestedBrokerId && (countryChanged || (!isArchivedOldLeader && (brokerChanged || isDaera2OrUnassigned)))) {
+        try {
+          const aligned = await resolveBrokerForDeploymentCountry({
+            brokerId: requestedBrokerId,
+            deploymentCountry: nextCountry,
+          });
+          if (aligned?.id) {
+            updateFields.brokerId = aligned.id;
+          }
+        } catch (alignErr) {
+          console.warn('[CANDIDATE PUT] Failed to align broker to country leader:', alignErr);
+        }
+      }
     }
 
     await db.update(candidateTable).set(updateFields).where(eq(candidateTable.id, id));
@@ -1336,7 +1403,13 @@ router.patch('/:id', async (req: Request, res: Response) => {
     if (deployedDateVal !== undefined) updateFields.deployedDate = deployedDateVal ? new Date(deployedDateVal) : null;
 
     const [existingPatchRows]: any = await pool.query(
-      'SELECT passportNumber, facePhotoUrl, fullBodyPhotoUrl, Youtube_URL, quickVideoUrl, visaSelected, isRequested, visaDate, visaOrContractNumber, status FROM `Candidate` WHERE `id` = ? LIMIT 1',
+      `SELECT c.passportNumber, c.facePhotoUrl, c.fullBodyPhotoUrl, c.Youtube_URL, c.quickVideoUrl,
+              c.visaSelected, c.isRequested, c.visaDate, c.visaOrContractNumber, c.status,
+              c.brokerId, c.deploymentCountry, l.name as currentLeaderName
+       FROM \`Candidate\` c
+       LEFT JOIN \`Broker\` b ON c.brokerId = b.id
+       LEFT JOIN \`Leader\` l ON b.leaderId = l.id
+       WHERE c.\`id\` = ? LIMIT 1`,
       [id]
     );
     const existingBeforePatch = existingPatchRows?.[0];
@@ -1401,6 +1474,47 @@ router.patch('/:id', async (req: Request, res: Response) => {
     }
     if (body.passportImageUrl && typeof body.passportImageUrl === 'string' && body.passportImageUrl.startsWith('data:')) {
       updateFields.passportImageUrl = await uploadToLocal(body.passportImageUrl, 'passports');
+    }
+
+    if (updateFields.deploymentCountry !== undefined || updateFields.brokerId !== undefined) {
+      const nextCountry =
+        updateFields.deploymentCountry !== undefined
+          ? (typeof updateFields.deploymentCountry === 'string' && updateFields.deploymentCountry.trim()
+              ? updateFields.deploymentCountry.trim()
+              : null)
+          : existingBeforePatch?.deploymentCountry || null;
+      if (updateFields.deploymentCountry !== undefined) {
+        updateFields.deploymentCountry = nextCountry;
+      }
+      const prevCountryNorm = String(existingBeforePatch?.deploymentCountry || '').trim().toLowerCase();
+      const nextCountryNorm = String(nextCountry || '').trim().toLowerCase();
+      const countryChanged =
+        updateFields.deploymentCountry !== undefined && nextCountryNorm !== '' && nextCountryNorm !== prevCountryNorm;
+      const requestedBrokerId = updateFields.brokerId || existingBeforePatch?.brokerId || null;
+      const brokerChanged = Boolean(updateFields.brokerId && updateFields.brokerId !== existingBeforePatch?.brokerId);
+      const currentLeaderUpper = String(existingBeforePatch?.currentLeaderName || '').trim().toUpperCase();
+      const isArchivedOldLeader =
+        currentLeaderUpper === 'DAERA OFFICE' ||
+        currentLeaderUpper === 'DAIRA OFFICE' ||
+        currentLeaderUpper.startsWith('OLD ');
+      const isDaera2OrUnassigned =
+        !currentLeaderUpper ||
+        currentLeaderUpper === 'DAERA OFFICE 2' ||
+        currentLeaderUpper === 'DAIRA OFFICE 2';
+
+      if (nextCountry && requestedBrokerId && (countryChanged || (!isArchivedOldLeader && (brokerChanged || isDaera2OrUnassigned)))) {
+        try {
+          const aligned = await resolveBrokerForDeploymentCountry({
+            brokerId: requestedBrokerId,
+            deploymentCountry: nextCountry,
+          });
+          if (aligned?.id) {
+            updateFields.brokerId = aligned.id;
+          }
+        } catch (alignErr) {
+          console.warn('[CANDIDATE PATCH] Failed to align broker to country leader:', alignErr);
+        }
+      }
     }
 
     if (Object.keys(updateFields).length > 0) {

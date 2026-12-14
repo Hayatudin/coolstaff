@@ -4,6 +4,7 @@ const express_1 = require("express");
 const db_1 = require("../db");
 const drizzle_orm_1 = require("drizzle-orm");
 const auth_helper_1 = require("../lib/auth-helper");
+const leader_sync_1 = require("../lib/leader-sync");
 const router = (0, express_1.Router)();
 // Helper: fetch isLocked values for all brokers via raw SQL
 async function getBrokerLockMap() {
@@ -112,7 +113,7 @@ router.get('/', async (req, res) => {
 // POST /api/brokers
 router.post('/', async (req, res) => {
     try {
-        const { name, leaderId, leaderName } = req.body;
+        const { name, leaderId, leaderName, deploymentCountry } = req.body;
         const cleanName = typeof name === 'string' ? name.trim() : '';
         if (!cleanName)
             return res.status(400).json({ error: 'Broker name is required' });
@@ -121,7 +122,22 @@ router.post('/', async (req, res) => {
             const [existingLeaderRows] = await db_1.pool.query('SELECT id FROM Leader WHERE UPPER(TRIM(name)) = UPPER(TRIM(?)) LIMIT 1', [leaderName.trim()]);
             resolvedLeaderId = existingLeaderRows?.[0]?.id || null;
         }
-        // If no leader specified, reuse an existing broker with the same name if one exists
+        // If a deploymentCountry is provided (e.g. from Entry / Registration), create or reuse
+        // the broker directly inside that country's active Leader folder.
+        if (!resolvedLeaderId && typeof deploymentCountry === 'string' && deploymentCountry.trim()) {
+            const aligned = await (0, leader_sync_1.resolveBrokerForDeploymentCountry)({
+                brokerName: cleanName,
+                deploymentCountry: deploymentCountry.trim(),
+            });
+            if (aligned) {
+                return res.json({
+                    ...aligned,
+                    _count: { candidates: 0 },
+                });
+            }
+        }
+        // If no leader or country specified, reuse an existing broker with the same name if one exists
+        // (preferring active country leaders and deprioritizing OLD / DAERA OFFICE / DAERA OFFICE 2)
         if (!resolvedLeaderId) {
             const [existingByName] = await db_1.pool.query(`SELECT b.id, b.name, b.leaderId, b.createdAt, b.isLocked, l.name as leaderName
          FROM Broker b
@@ -129,7 +145,9 @@ router.post('/', async (req, res) => {
          WHERE UPPER(TRIM(b.name)) = UPPER(TRIM(?))
          ORDER BY
            CASE
-             WHEN l.id IS NOT NULL AND UPPER(TRIM(l.name)) NOT IN ('DAERA OFFICE', 'DAIRA OFFICE') AND UPPER(TRIM(l.name)) NOT LIKE 'OLD %' THEN 3
+             WHEN l.id IS NOT NULL
+               AND UPPER(TRIM(l.name)) NOT IN ('DAERA OFFICE', 'DAIRA OFFICE', 'DAERA OFFICE 2', 'DAIRA OFFICE 2')
+               AND UPPER(TRIM(l.name)) NOT LIKE 'OLD %' THEN 3
              WHEN l.id IS NULL THEN 2
              ELSE 1
            END DESC,
@@ -338,7 +356,9 @@ router.delete('/:id', async (req, res) => {
          WHERE b.id != ? AND UPPER(TRIM(b.name)) = UPPER(TRIM(?))
          ORDER BY
            CASE
-             WHEN l.id IS NOT NULL AND UPPER(TRIM(l.name)) NOT IN ('DAERA OFFICE', 'DAIRA OFFICE') AND UPPER(TRIM(l.name)) NOT LIKE 'OLD %' THEN 3
+             WHEN l.id IS NOT NULL
+               AND UPPER(TRIM(l.name)) NOT IN ('DAERA OFFICE', 'DAIRA OFFICE', 'DAERA OFFICE 2', 'DAIRA OFFICE 2')
+               AND UPPER(TRIM(l.name)) NOT LIKE 'OLD %' THEN 3
              WHEN l.id IS NULL THEN 2
              ELSE 1
            END DESC,

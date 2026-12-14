@@ -13,7 +13,7 @@ import { uploadToLocal } from '../lib/upload';
 import { exec } from 'child_process';
 import path from 'path';
 import { getSession } from '../lib/auth-helper';
-import { ensureBrokerInDaera2, findOrCreateBrokerInDaera2ByName } from '../lib/leader-sync';
+import { ensureBrokerInDaera2, findOrCreateBrokerInDaera2ByName, resolveBrokerForDeploymentCountry } from '../lib/leader-sync';
 
 function formatDbError(error: any): string {
   if (!error) return 'Unknown error';
@@ -189,21 +189,36 @@ router.post('/', async (req: Request, res: Response) => {
 
     const qrId = generateId();
 
-    let resolvedBrokerId: string | null =
+    const normalizedDeploymentCountry =
+      typeof body.deploymentCountry === 'string' && body.deploymentCountry.trim()
+        ? body.deploymentCountry.trim()
+        : null;
+
+    let rawBrokerId: string | null =
       typeof body.brokerId === 'string' && body.brokerId.trim() ? body.brokerId.trim() : null;
+    const rawBrokerName: string | null =
+      typeof body.brokerName === 'string' && body.brokerName.trim() ? body.brokerName.trim() : null;
 
-    if (!resolvedBrokerId && typeof body.brokerName === 'string' && body.brokerName.trim()) {
-      const createdOrExisting = await findOrCreateBrokerInDaera2ByName(body.brokerName.trim());
-      resolvedBrokerId = createdOrExisting.id;
-    }
-
-    if (!resolvedBrokerId) {
+    if (!rawBrokerId && !rawBrokerName) {
       return res.status(400).json({ error: 'Broker selection is required.' });
     }
 
-    const [brokerCheck]: any = await pool.query('SELECT id FROM Broker WHERE id = ? LIMIT 1', [resolvedBrokerId]);
-    if (!brokerCheck || brokerCheck.length === 0) {
-      return res.status(400).json({ error: 'Selected broker was not found. Please refresh and select a valid broker.' });
+    if (rawBrokerId) {
+      const [brokerCheck]: any = await pool.query('SELECT id FROM Broker WHERE id = ? LIMIT 1', [rawBrokerId]);
+      if (!brokerCheck || brokerCheck.length === 0) {
+        return res.status(400).json({ error: 'Selected broker was not found. Please refresh and select a valid broker.' });
+      }
+    }
+
+    const alignedBroker = await resolveBrokerForDeploymentCountry({
+      brokerId: rawBrokerId,
+      brokerName: rawBrokerName,
+      deploymentCountry: normalizedDeploymentCountry,
+    });
+
+    const resolvedBrokerId = alignedBroker?.id || rawBrokerId;
+    if (!resolvedBrokerId) {
+      return res.status(400).json({ error: 'Broker selection is required.' });
     }
 
     const qrValues = {
@@ -232,7 +247,7 @@ router.post('/', async (req: Request, res: Response) => {
       relativePhones: body.relativePhones ? JSON.stringify(body.relativePhones) : null,
       videoUrl: videoUrl || null,
       agency: body.agency || 'daera',
-      deploymentCountry: typeof body.deploymentCountry === 'string' && body.deploymentCountry.trim() ? body.deploymentCountry.trim() : null,
+      deploymentCountry: normalizedDeploymentCountry,
       passportType: body.passportType || 'original',
       languages: body.languages ? JSON.stringify(body.languages) : null,
       allowVideo: body.allowVideo ?? false,
@@ -269,10 +284,14 @@ router.put('/:id', async (req: Request, res: Response) => {
     const { id } = req.params;
     const body = req.body;
 
-    const [existingRows]: any = await pool.query('SELECT id, brokerId FROM QuickRegistration WHERE id = ? LIMIT 1', [id]);
+    const [existingRows]: any = await pool.query(
+      'SELECT id, brokerId, deploymentCountry FROM QuickRegistration WHERE id = ? LIMIT 1',
+      [id]
+    );
     if (!existingRows || existingRows.length === 0) {
       return res.status(404).json({ error: 'Quick registration not found' });
     }
+    const existingQr = existingRows[0];
 
     const [
       passportImageUrl,
@@ -327,7 +346,32 @@ router.put('/:id', async (req: Request, res: Response) => {
     if (body.relativePhones !== undefined) updateFields.relativePhones = body.relativePhones ? JSON.stringify(body.relativePhones) : null;
     if (videoUrl !== undefined) updateFields.videoUrl = videoUrl;
     if (body.agency !== undefined) updateFields.agency = body.agency || 'daera';
-    if (body.deploymentCountry !== undefined) updateFields.deploymentCountry = typeof body.deploymentCountry === 'string' && body.deploymentCountry.trim() ? body.deploymentCountry.trim() : null;
+    if (body.deploymentCountry !== undefined) {
+      updateFields.deploymentCountry =
+        typeof body.deploymentCountry === 'string' && body.deploymentCountry.trim()
+          ? body.deploymentCountry.trim()
+          : null;
+    }
+
+    // Align broker to the matching deployment country's active leader whenever broker or country is updated
+    const effectiveCountry =
+      body.deploymentCountry !== undefined ? updateFields.deploymentCountry : existingQr.deploymentCountry;
+    const effectiveBrokerId =
+      updateFields.brokerId !== undefined ? updateFields.brokerId : existingQr.brokerId;
+
+    if (effectiveCountry && effectiveBrokerId && (body.brokerId !== undefined || body.deploymentCountry !== undefined)) {
+      try {
+        const aligned = await resolveBrokerForDeploymentCountry({
+          brokerId: effectiveBrokerId,
+          deploymentCountry: effectiveCountry,
+        });
+        if (aligned?.id) {
+          updateFields.brokerId = aligned.id;
+        }
+      } catch (alignErr) {
+        console.warn('[QUICK-REG] Failed to align broker to deployment country leader on update:', alignErr);
+      }
+    }
     if (body.passportType !== undefined) updateFields.passportType = body.passportType || 'original';
     if (body.languages !== undefined) updateFields.languages = body.languages ? JSON.stringify(body.languages) : null;
     if (body.allowVideo !== undefined) updateFields.allowVideo = Boolean(body.allowVideo);

@@ -243,7 +243,10 @@ export default function QuickRegisteredPage() {
       const res = await api('/api/brokers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: cleanName }),
+        body: JSON.stringify({
+          name: cleanName,
+          ...(editForm.deploymentCountry ? { deploymentCountry: editForm.deploymentCountry } : {}),
+        }),
       });
       const newBroker = await res.json();
       if (res.ok && newBroker?.id) {
@@ -255,6 +258,7 @@ export default function QuickRegisteredPage() {
         });
         setEditForm(prev => ({ ...prev, brokerId: newBroker.id }));
         invalidateQueries('brokers');
+        invalidateQueries('leaders');
       } else {
         alert(newBroker?.error || 'Failed to create broker');
       }
@@ -1289,6 +1293,7 @@ export default function QuickRegisteredPage() {
                         value={editForm.brokerId}
                         onChange={v => setEditForm(prev => ({ ...prev, brokerId: v }))}
                         onCreate={handleCreateBroker}
+                        preferredCountry={editForm.deploymentCountry}
                         placeholder="Select or add broker..."
                         required
                       />

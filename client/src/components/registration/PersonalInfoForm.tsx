@@ -480,6 +480,7 @@ export default function PersonalInfoForm({
               onChange={v => onChange('brokerId', v)}
               placeholder="Select broker"
               onCreate={onBrokerCreate}
+              preferredCountry={data.deploymentCountry}
             />
             {isBrokerMismatch(data.brokerId, quickRegistrationData, brokers) && <MismatchAlert />}
           </div>
