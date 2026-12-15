@@ -1019,18 +1019,8 @@ router.post('/candidates-batch', async (req: Request, res: Response) => {
       }
 
       let registeredByName = 'Admin';
-      let effectiveRegisteredById: string | null = c.registeredById || null;
-      try {
-        const [qrRegRows]: any = await pool.query(
-          'SELECT `registeredById` FROM `QuickRegistration` WHERE (`promotedCandidateId` = ? OR UPPER(TRIM(`passportNumber`)) = UPPER(TRIM(?))) AND `registeredById` IS NOT NULL LIMIT 1',
-          [c.id, c.passportNumber || '']
-        );
-        if (qrRegRows && qrRegRows.length > 0 && qrRegRows[0].registeredById) {
-          effectiveRegisteredById = qrRegRows[0].registeredById;
-        }
-      } catch (_) {}
-      if (effectiveRegisteredById) {
-        const users = await db.select().from(userTable).where(eq(userTable.id, effectiveRegisteredById));
+      if (c.registeredById) {
+        const users = await db.select().from(userTable).where(eq(userTable.id, c.registeredById));
         if (users.length > 0) registeredByName = users[0].name || 'Admin';
       }
 

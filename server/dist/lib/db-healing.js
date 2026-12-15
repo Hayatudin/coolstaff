@@ -703,27 +703,8 @@ async function ensureDatabaseSchema() {
     catch (migErr) {
         console.warn('⚠️ Auto-migration of existing candidate videos failed:', migErr.message || migErr);
     }
-    // Backfill Candidate.registeredById from the original QuickRegistration registrar (never overwrite existing values)
-    try {
-        console.log('🔄 Running auto-backfill of registeredById from QuickRegistration to Candidate...');
-        const [result] = await db_1.pool.query(`
-      UPDATE \`Candidate\` c
-      INNER JOIN \`QuickRegistration\` q
-        ON (q.promotedCandidateId = c.id OR UPPER(TRIM(q.passportNumber)) = UPPER(TRIM(c.passportNumber)))
-      SET c.registeredById = q.registeredById
-      WHERE c.registeredById IS NULL AND q.registeredById IS NOT NULL
-    `);
-        const backfilledCount = result?.affectedRows || 0;
-        if (backfilledCount > 0) {
-            console.log(`✅ Successfully backfilled registeredById for ${backfilledCount} Candidate records from QuickRegistration!`);
-        }
-        else {
-            console.log('ℹ️ No Candidate records needed registeredById backfilling.');
-        }
-    }
-    catch (backfillErr) {
-        console.warn('⚠️ Auto-backfill of Candidate registeredById failed:', backfillErr.message || backfillErr);
-    }
+    // Keep QuickRegistration.registeredById and Candidate.registeredById strictly separate
+    // (QuickRegistration tracks the Entry registrar; Candidate tracks the Personal Info registrar).
     // Backfill candidate laborID & labourIdUrl from QuickRegistration
     try {
         console.log('🔄 Running auto-backfill of laborID and labourIdUrl for Candidate records...');
