@@ -193,7 +193,11 @@ export async function api(path: string, options: RequestInit = {}) {
     );
   }
   const bodyLength = typeof options.body === 'string' ? options.body.length : 0;
-  const useDirectBackend = isMutation && (bodyLength > 200 * 1024 || options.body instanceof FormData);
+  const isRegistrationWrite =
+    isMutation &&
+    (cleanPath.startsWith('/api/candidates') || cleanPath.startsWith('/api/quick-registrations'));
+  const useDirectBackend =
+    isMutation && (isRegistrationWrite || bodyLength > 200 * 1024 || options.body instanceof FormData);
 
   const primaryBase = useDirectBackend ? getDirectApiBaseUrl() : getApiBaseUrl();
   const url = `${primaryBase}${cleanPath}`;
@@ -214,10 +218,11 @@ export async function api(path: string, options: RequestInit = {}) {
   };
 
   const timeoutConfig = isMutation
-    ? { primaryTimeoutMs: 30000, fallbackTimeoutMs: 45000 }
+    ? { primaryTimeoutMs: isRegistrationWrite ? 60000 : 30000, fallbackTimeoutMs: isRegistrationWrite ? 75000 : 45000 }
     : { primaryTimeoutMs: 10000, fallbackTimeoutMs: 20000 };
 
-  const maxRetries = isMutation ? 2 : 3;
+  // Avoid blindly retrying POST writes on timeout to prevent duplicate submission errors on slow networks
+  const maxRetries = method === 'POST' ? 1 : (isMutation ? 2 : 3);
   let delay = 500; // ms
   let retried401 = false;
   
@@ -267,7 +272,11 @@ export async function api(path: string, options: RequestInit = {}) {
         } catch (_) {}
 
         let message = errorData.error || errorData.message || `API error: ${response.statusText || response.status}`;
-        if (errorData.details) {
+        if (
+          typeof errorData.details === 'string' &&
+          errorData.details.trim() &&
+          !/failed query:|insert into|update `|select `|values \(/i.test(errorData.details)
+        ) {
           message += ` | Details: ${errorData.details}`;
         }
         throw new ApiError(

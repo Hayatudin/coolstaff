@@ -11,7 +11,7 @@ import PassportUploader from '@/components/registration/PassportUploader';
 import PassportDataFields from '@/components/registration/PassportDataFields';
 import PersonalInfoForm from '@/components/registration/PersonalInfoForm';
 import Button from '@/components/ui/Button';
-import { ArrowRight, ArrowLeft, CheckCircle2, UserPlus, ScanLine, Upload, FileText, UploadCloud, Loader2 } from 'lucide-react';
+import { ArrowRight, ArrowLeft, CheckCircle2, UserPlus, ScanLine, Upload, FileText, UploadCloud, Loader2, AlertCircle, WifiOff, X } from 'lucide-react';
 import { useCandidates, clearCandidatesCache } from '@/hooks/useCandidates';
 import { invalidateCandidateStateQueries } from '@/hooks/useQueryHooks';
 import { authClient } from '@/lib/auth-client';
@@ -155,6 +155,71 @@ const parseWorkExperienceList = (raw: any) => {
   }));
 };
 
+function formatRegistrationError(err: unknown): { title: string; message: string; isNetwork: boolean } {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return {
+      title: 'No Internet Connection',
+      message: 'The network is not working right now. Please check your internet connection and try again.',
+      isNetwork: true,
+    };
+  }
+
+  const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+  const status = typeof (err as any)?.status === 'number' ? Number((err as any).status) : 0;
+  const lower = raw.toLowerCase();
+
+  const isNetworkLike =
+    status === 0 && (err instanceof TypeError || (err as any)?.name === 'AbortError') ||
+    status === 408 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror') ||
+    lower.includes('network request failed') ||
+    lower.includes('load failed') ||
+    lower.includes('timed out') ||
+    lower.includes('timeout') ||
+    lower.includes('unexpected html') ||
+    lower.includes('html gateway') ||
+    lower.includes('econn') ||
+    lower.includes('connection is temporarily unavailable') ||
+    lower.includes('failed after max retries');
+
+  if (isNetworkLike) {
+    return {
+      title: 'Network Connection Issue',
+      message: 'The network is not working properly right now. Please check your internet connection and try again.',
+      isNetwork: true,
+    };
+  }
+
+  // Never display raw SQL queries, stack traces, or database internals to users
+  const isRawDbLeak =
+    lower.includes('failed query') ||
+    lower.includes('insert into') ||
+    lower.includes('update `') ||
+    lower.includes('select `') ||
+    lower.includes('values (') ||
+    lower.includes('drizzle') ||
+    lower.includes('syntaxerror') ||
+    lower.includes('sql');
+
+  if (isRawDbLeak || !raw.trim() || raw.length > 260) {
+    return {
+      title: 'Unable to Save Registration',
+      message: 'We could not complete the registration right now. Please check your connection and try again.',
+      isNetwork: false,
+    };
+  }
+
+  return {
+    title: 'Registration Could Not Be Completed',
+    message: raw.trim(),
+    isNetwork: false,
+  };
+}
+
 function RegistrationContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -174,6 +239,8 @@ function RegistrationContent() {
   const [personalInfo, setPersonalInfo] = useState<CandidatePersonalInfo>(emptyPersonalInfo);
   const [submitted, setSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<{ title: string; message: string; isNetwork: boolean } | null>(null);
+  const submitErrorRef = useRef<HTMLDivElement | null>(null);
   const [brokers, setBrokers] = useState<Broker[]>([]);
   const [importMethod, setImportMethod] = useState<'musaned' | 'passport'>('musaned');
   const [registeredCandidateId, setRegisteredCandidateId] = useState<string | null>(null);
@@ -352,7 +419,11 @@ function RegistrationContent() {
         if (!isMounted) return;
 
         if (data.verificationStatus === 'promoted' && data.promotedCandidateId) {
-          alert('This quick registration has already been verified and promoted to a candidate.');
+          setSubmitError({
+            title: 'Already Verified',
+            message: 'This quick registration has already been verified and promoted to a candidate.',
+            isNetwork: false,
+          });
           router.replace(`/candidates/${data.promotedCandidateId}`);
           return;
         }
@@ -361,7 +432,7 @@ function RegistrationContent() {
       } catch (err) {
         console.error(err);
         if (isMounted) {
-          alert('Failed to load Quick Registration candidate.');
+          setSubmitError(formatRegistrationError(err));
         }
       }
     }
@@ -390,11 +461,15 @@ function RegistrationContent() {
         });
         setPersonalInfo(prev => ({ ...prev, brokerId: newBroker.id }));
       } else {
-        alert('Failed to create broker');
+        setSubmitError({
+          title: 'Could Not Add Broker',
+          message: 'Unable to add the new broker right now. Please try again.',
+          isNetwork: false,
+        });
       }
     } catch (err) {
       console.error(err);
-      alert('Error creating broker');
+      setSubmitError(formatRegistrationError(err));
     }
   };
 
@@ -733,13 +808,34 @@ function RegistrationContent() {
     setPersonalInfo(prev => ({ ...prev, [field]: value }));
   };
 
+  const showSubmitError = useCallback((errInfo: { title: string; message: string; isNetwork: boolean }) => {
+    setSubmitError(errInfo);
+    setTimeout(() => {
+      submitErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 50);
+  }, []);
+
   const handleSubmit = async () => {
     try {
-      console.log('SUBMITTING CANDIDATE. Session user ID:', session?.user?.id);
+      setSubmitError(null);
       setIsSubmitting(true);
 
+      if (!passportData.passportNumber?.trim()) {
+        showSubmitError({
+          title: 'Missing Passport Number',
+          message: 'Please enter the candidate passport number before registering.',
+          isNetwork: false,
+        });
+        setIsSubmitting(false);
+        return;
+      }
+
       if (!facePhoto || !fullBodyPhoto || !videoUrl) {
-        alert('Face Photo, Full Body Photo, and Candidate Video are required.');
+        showSubmitError({
+          title: 'Required Media Missing',
+          message: 'Face Photo, Full Body Photo, and Candidate Video are required before registering.',
+          isNetwork: false,
+        });
         setIsSubmitting(false);
         return;
       }
@@ -805,8 +901,10 @@ function RegistrationContent() {
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to submit registration');
+        const errorData = await response.json().catch(() => ({}));
+        const errObj: any = new Error(errorData.error || 'Failed to submit registration');
+        errObj.status = response.status;
+        throw errObj;
       }
 
       const data = await response.json();
@@ -818,7 +916,8 @@ function RegistrationContent() {
       setRegisteredCandidateId(data.id);
       setSubmitted(true);
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Something went wrong');
+      console.error('Candidate submission failed:', err);
+      showSubmitError(formatRegistrationError(err));
     } finally {
       setIsSubmitting(false);
     }
@@ -1098,11 +1197,36 @@ function RegistrationContent() {
           />
         )}
 
+        {/* Production-level inline error banner (replaces native browser alert) */}
+        {submitError && (
+          <div
+            ref={submitErrorRef}
+            role="alert"
+            className="mt-6 flex items-start gap-3.5 rounded-2xl border border-red-200 bg-red-50/90 px-5 py-4 text-red-900 shadow-sm animate-fade-in"
+          >
+            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-600">
+              {submitError.isNetwork ? <WifiOff size={18} /> : <AlertCircle size={18} />}
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-bold text-red-900">{submitError.title}</p>
+              <p className="mt-0.5 text-sm text-red-700 leading-relaxed">{submitError.message}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSubmitError(null)}
+              aria-label="Dismiss error"
+              className="shrink-0 rounded-lg p-1.5 text-red-500 hover:bg-red-100 hover:text-red-700 transition-colors cursor-pointer"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        )}
+
         {/* Navigation Buttons */}
         <div className="flex items-center justify-between mt-10 pt-6 border-t border-border">
           <div>
             {step > 1 && !(isEditMode && step === 2) && (
-              <Button variant="outline" onClick={() => { setStep(1 as RegistrationStep); window.scrollTo(0, 0); }} icon={<ArrowLeft size={16} />}>
+              <Button variant="outline" onClick={() => { setSubmitError(null); setStep(1 as RegistrationStep); window.scrollTo(0, 0); }} icon={<ArrowLeft size={16} />}>
                 Back
               </Button>
             )}
@@ -1110,7 +1234,7 @@ function RegistrationContent() {
           <div>
             {step === 1 ? (
               <Button
-                onClick={() => { setStep(2 as RegistrationStep); window.scrollTo(0, 0); }}
+                onClick={() => { setSubmitError(null); setStep(2 as RegistrationStep); window.scrollTo(0, 0); }}
                 disabled={!processingComplete}
                 icon={<ArrowRight size={16} />}
               >

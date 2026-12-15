@@ -8,8 +8,30 @@ const auth_helper_1 = require("../lib/auth-helper");
 const leader_sync_1 = require("../lib/leader-sync");
 function formatDbError(error) {
     if (!error)
-        return 'Unknown error';
-    return error.message || String(error);
+        return 'Unable to save right now. Please try again.';
+    const cause = error?.cause?.cause || error?.cause || error;
+    const code = String(cause?.code || error?.code || '');
+    const errno = Number(cause?.errno || error?.errno || 0);
+    const rawMessage = String(cause?.sqlMessage || cause?.message || error?.message || error || '');
+    const lower = rawMessage.toLowerCase();
+    if (code === 'ER_DUP_ENTRY' || errno === 1062 || lower.includes('duplicate entry')) {
+        return 'A registration with this passport number already exists.';
+    }
+    if (['ECONNREFUSED', 'ETIMEDOUT', 'ECONNRESET', 'PROTOCOL_CONNECTION_LOST', 'ENOTFOUND', 'ER_ACCESS_DENIED_ERROR'].includes(code) ||
+        lower.includes('connection') ||
+        lower.includes('timed out')) {
+        return 'The network or server connection is temporarily unavailable. Please try again.';
+    }
+    if (code === 'ER_DATA_TOO_LONG' || errno === 1406) {
+        return 'One of the entered fields is too long. Please shorten it and try again.';
+    }
+    if (lower.includes('failed query:') ||
+        lower.includes('insert into') ||
+        lower.includes('update `') ||
+        lower.includes('values (')) {
+        return 'Unable to save the registration right now. Please check your connection and try again.';
+    }
+    return 'Unable to save the registration right now. Please check your connection and try again.';
 }
 const parseJsonField = (val) => {
     if (!val)
@@ -213,8 +235,10 @@ router.post('/', async (req, res) => {
             await db_1.db.insert(db_1.quickRegistration).values(qrValues);
         }
         catch (insertErr) {
-            const msg = insertErr?.message || String(insertErr);
-            if (msg.includes('deploymentCountry') || insertErr?.code === 'ER_BAD_FIELD_ERROR') {
+            const cause = insertErr?.cause?.cause || insertErr?.cause || insertErr;
+            const msg = String(cause?.sqlMessage || cause?.message || insertErr?.message || insertErr);
+            const code = String(cause?.code || insertErr?.code || '');
+            if (msg.includes('deploymentCountry') || code === 'ER_BAD_FIELD_ERROR') {
                 await db_1.pool.query('ALTER TABLE `QuickRegistration` ADD COLUMN `deploymentCountry` VARCHAR(191) NULL').catch(() => { });
                 await db_1.db.insert(db_1.quickRegistration).values(qrValues);
             }

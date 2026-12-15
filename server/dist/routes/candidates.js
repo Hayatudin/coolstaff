@@ -15,10 +15,96 @@ const normalizeTemplateId = (val) => {
     const clean = val.replace(/^tmpl-/i, '').trim().toLowerCase();
     return VALID_AGENCY_TEMPLATES.includes(clean) ? clean : null;
 };
+function extractDbErrorInfo(error) {
+    const cause = error?.cause?.cause || error?.cause || error;
+    const code = String(cause?.code || error?.code || '');
+    const errno = Number(cause?.errno || error?.errno || 0);
+    const rawMessage = String(cause?.sqlMessage || cause?.message || error?.message || error || '');
+    return { code, errno, rawMessage };
+}
+function isDuplicateEntryError(error) {
+    const { code, errno, rawMessage } = extractDbErrorInfo(error);
+    return code === 'ER_DUP_ENTRY' || errno === 1062 || rawMessage.includes('Duplicate entry');
+}
+function isMissingColumnError(error, columnName) {
+    const { code, errno, rawMessage } = extractDbErrorInfo(error);
+    const isBadField = code === 'ER_BAD_FIELD_ERROR' || errno === 1054 || rawMessage.includes('Unknown column');
+    if (!isBadField)
+        return false;
+    if (!columnName)
+        return true;
+    return rawMessage.toLowerCase().includes(columnName.toLowerCase());
+}
 function formatDbError(error) {
     if (!error)
-        return 'Unknown error';
-    return error.message || String(error);
+        return 'Unable to save right now. Please try again.';
+    const { code, errno, rawMessage } = extractDbErrorInfo(error);
+    const lower = rawMessage.toLowerCase();
+    if (isDuplicateEntryError(error)) {
+        return 'A candidate with this Passport Number already exists in the system.';
+    }
+    if (['ECONNREFUSED', 'ETIMEDOUT', 'ECONNRESET', 'PROTOCOL_CONNECTION_LOST', 'ENOTFOUND', 'ER_ACCESS_DENIED_ERROR', 'ER_CON_COUNT_ERROR'].includes(code) ||
+        lower.includes('connection') ||
+        lower.includes('timed out') ||
+        lower.includes('socket')) {
+        return 'The network or server connection is temporarily unavailable. Please try again.';
+    }
+    if (code === 'ER_TRUNCATED_WRONG_VALUE' ||
+        code === 'ER_WRONG_VALUE' ||
+        errno === 1292 ||
+        lower.includes('incorrect datetime') ||
+        lower.includes('invalid date')) {
+        return 'One of the dates entered is invalid. Please check Date of Birth, Issue Date, and Expiry Date.';
+    }
+    if (code === 'ER_DATA_TOO_LONG' || errno === 1406 || lower.includes('data too long')) {
+        return 'One of the entered fields is too long. Please shorten it and try again.';
+    }
+    if (code === 'ER_BAD_NULL_ERROR' || errno === 1048 || lower.includes('cannot be null')) {
+        return 'Some required information is missing. Please fill in all required fields and try again.';
+    }
+    if (code === 'ER_NO_REFERENCED_ROW_2' || errno === 1452 || lower.includes('foreign key constraint')) {
+        return 'Selected broker or account reference is invalid. Please refresh the page and try again.';
+    }
+    // Never expose raw SQL statements (e.g. "Failed query: insert into `Candidate` ...") to clients
+    if (lower.includes('failed query:') ||
+        lower.includes('insert into') ||
+        lower.includes('update `') ||
+        lower.includes('select `') ||
+        lower.includes('values (')) {
+        return 'Unable to save the candidate right now. Please check your connection and try again.';
+    }
+    return 'Unable to save the candidate right now. Please check your connection and try again.';
+}
+function safeDate(val, fallback = null) {
+    if (val === undefined || val === null || val === '')
+        return fallback;
+    if (val instanceof Date) {
+        return isNaN(val.getTime()) ? fallback : val;
+    }
+    const str = String(val).trim();
+    if (!str || str === '0000-00-00' || str.toLowerCase() === 'invalid date' || str.toLowerCase() === 'n/a') {
+        return fallback;
+    }
+    const parsed = new Date(str);
+    if (isNaN(parsed.getTime()))
+        return fallback;
+    // Guard MySQL DATETIME valid year range (1000-9999)
+    const year = parsed.getUTCFullYear();
+    if (year < 1000 || year > 9999)
+        return fallback;
+    return parsed;
+}
+function safeNonNullString(val, fallback = '') {
+    if (val === undefined || val === null)
+        return fallback;
+    const s = String(val).trim();
+    return s || fallback;
+}
+function safeNonNegativeInt(val, fallback = 0) {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 0)
+        return fallback;
+    return Math.floor(n);
 }
 const isVisaSelectedFlag = (val) => val === 1 || val === true;
 const setNoCacheHeaders = (res) => {
@@ -524,48 +610,78 @@ router.post('/', async (req, res) => {
                 console.warn('Failed to align candidate broker to deployment country leader:', brokerErr);
             }
         }
+        const passportDataInput = body.passportData || {};
+        const personalInfoInput = body.personalInfo || {};
+        const cleanPassportNumber = safeNonNullString(passportDataInput.passportNumber);
+        if (!cleanPassportNumber) {
+            return res.status(400).json({ error: 'Passport Number is required.' });
+        }
+        // Check duplicate passport cleanly before inserting so retries or duplicates return a clear 400
+        const [existingPassportRows] = await db_1.pool.query('SELECT `id` FROM `Candidate` WHERE UPPER(TRIM(`passportNumber`)) = UPPER(TRIM(?)) LIMIT 1', [cleanPassportNumber]);
+        if (existingPassportRows && existingPassportRows.length > 0) {
+            return res.status(400).json({ error: 'A candidate with this Passport Number already exists in the system.' });
+        }
+        // Validate foreign keys so stale localStorage user IDs or deleted brokers never cause FK crashes
+        if (registeredById) {
+            try {
+                const [uCheck] = await db_1.pool.query('SELECT `id` FROM `User` WHERE `id` = ? LIMIT 1', [registeredById]);
+                if (!uCheck || uCheck.length === 0) {
+                    registeredById = null;
+                }
+            }
+            catch (_) { }
+        }
+        if (finalBrokerId) {
+            try {
+                const [bCheck] = await db_1.pool.query('SELECT `id` FROM `Broker` WHERE `id` = ? LIMIT 1', [finalBrokerId]);
+                if (!bCheck || bCheck.length === 0) {
+                    finalBrokerId = null;
+                }
+            }
+            catch (_) { }
+        }
         const candidateId = (0, db_1.generateId)();
         const candidateValues = {
             id: candidateId,
             shelfId: nextShelfId,
-            passportNumber: body.passportData.passportNumber,
-            surname: body.passportData.surname,
-            givenNames: body.passportData.givenNames,
-            dateOfBirth: body.passportData.dateOfBirth ? new Date(body.passportData.dateOfBirth) : new Date(),
-            gender: body.passportData.gender,
-            nationality: body.passportData.nationality,
-            issuingCountry: body.passportData.issuingCountry,
-            dateOfIssue: body.passportData.dateOfIssue ? new Date(body.passportData.dateOfIssue) : new Date(),
-            dateOfExpiry: body.passportData.dateOfExpiry ? new Date(body.passportData.dateOfExpiry) : new Date(),
-            placeOfBirth: body.passportData.placeOfBirth,
-            maritalStatus: body.personalInfo.maritalStatus,
-            numberOfChildren: body.personalInfo.numberOfChildren || 0,
-            religion: body.personalInfo.religion,
-            bloodType: body.personalInfo.bloodType,
-            height: body.personalInfo.height || null,
-            weight: body.personalInfo.weight || null,
-            phone: body.personalInfo.phone || null,
-            additionalPhones: body.personalInfo.additionalPhones || [],
-            email: body.personalInfo.email || null,
-            address: body.personalInfo.address || null,
-            city: body.personalInfo.city || null,
-            state: body.personalInfo.state || null,
-            country: body.personalInfo.country || null,
-            idNumber: body.personalInfo.idNumber || null,
-            job: body.personalInfo.job || null,
-            educationLevel: body.personalInfo.educationLevel || null,
-            languages: body.personalInfo.languages || [],
-            workExperience: body.personalInfo.workExperience || [],
-            skills: body.personalInfo.skills || [],
-            medicalStatus: body.personalInfo.medicalStatus || 'Pending',
-            biometricStatus: body.personalInfo.biometricStatus || 'Pending',
-            medicalDate: body.personalInfo.medicalDate ? new Date(body.personalInfo.medicalDate) : null,
-            biometricDate: body.personalInfo.biometricDate ? new Date(body.personalInfo.biometricDate) : null,
-            knownConditions: body.personalInfo.knownConditions || null,
-            emergencyContactName: body.personalInfo.emergencyContactName || null,
-            emergencyContactRelation: body.personalInfo.emergencyContactRelation || null,
-            emergencyContactPhone: body.personalInfo.emergencyContactPhone || null,
-            emergencyContactAddress: body.personalInfo.emergencyContactAddress || null,
+            passportNumber: cleanPassportNumber,
+            surname: safeNonNullString(passportDataInput.surname),
+            givenNames: safeNonNullString(passportDataInput.givenNames),
+            dateOfBirth: safeDate(passportDataInput.dateOfBirth, new Date()),
+            gender: safeNonNullString(passportDataInput.gender, 'Female'),
+            nationality: safeNonNullString(passportDataInput.nationality, 'ETHIOPIAN'),
+            issuingCountry: safeNonNullString(passportDataInput.issuingCountry, 'ETHIOPIA'),
+            dateOfIssue: safeDate(passportDataInput.dateOfIssue, new Date()),
+            dateOfExpiry: safeDate(passportDataInput.dateOfExpiry, new Date()),
+            placeOfBirth: safeNonNullString(passportDataInput.placeOfBirth || personalInfoInput.city, 'ETHIOPIA'),
+            maritalStatus: safeNonNullString(personalInfoInput.maritalStatus, 'Single'),
+            numberOfChildren: safeNonNegativeInt(personalInfoInput.numberOfChildren, 0),
+            religion: safeNonNullString(personalInfoInput.religion, 'Non muslim'),
+            bloodType: safeNonNullString(personalInfoInput.bloodType, 'O+'),
+            height: personalInfoInput.height || null,
+            weight: personalInfoInput.weight || null,
+            phone: personalInfoInput.phone || null,
+            additionalPhones: Array.isArray(personalInfoInput.additionalPhones) ? personalInfoInput.additionalPhones : [],
+            email: personalInfoInput.email || null,
+            address: personalInfoInput.address || null,
+            city: personalInfoInput.city || null,
+            state: personalInfoInput.state || null,
+            country: personalInfoInput.country || null,
+            idNumber: personalInfoInput.idNumber || null,
+            job: personalInfoInput.job || null,
+            educationLevel: personalInfoInput.educationLevel || null,
+            languages: Array.isArray(personalInfoInput.languages) ? personalInfoInput.languages : [],
+            workExperience: Array.isArray(personalInfoInput.workExperience) ? personalInfoInput.workExperience : [],
+            skills: Array.isArray(personalInfoInput.skills) ? personalInfoInput.skills : [],
+            medicalStatus: safeNonNullString(personalInfoInput.medicalStatus, 'Pending'),
+            biometricStatus: safeNonNullString(personalInfoInput.biometricStatus, 'Pending'),
+            medicalDate: safeDate(personalInfoInput.medicalDate, null),
+            biometricDate: safeDate(personalInfoInput.biometricDate, null),
+            knownConditions: personalInfoInput.knownConditions || null,
+            emergencyContactName: personalInfoInput.emergencyContactName || null,
+            emergencyContactRelation: personalInfoInput.emergencyContactRelation || null,
+            emergencyContactPhone: personalInfoInput.emergencyContactPhone || null,
+            emergencyContactAddress: personalInfoInput.emergencyContactAddress || null,
             passportImageUrl: passportImageUrl || null,
             facePhotoUrl: facePhotoUrl || null,
             fullBodyPhotoUrl: fullBodyPhotoUrl || null,
@@ -575,13 +691,13 @@ router.post('/', async (req, res) => {
             relativeIdImageUrl: relativeIdImageUrl || null,
             labourIdUrl: resolvedLabourIdUrl || null,
             laborID: laborIdVal || null,
-            status: body.status || 'pending',
-            salary: body.personalInfo?.salary || '1000SR',
+            status: safeNonNullString(body.status, 'pending'),
+            salary: safeNonNullString(personalInfoInput.salary, '1000SR'),
             agency: candidateAgency,
             deploymentCountry: candidateDeploymentCountry || null,
             brokerId: finalBrokerId || null,
             registeredById: registeredById || null,
-            allowVideo: body.allowVideo ?? false,
+            allowVideo: Boolean(body.allowVideo ?? false),
             videoUrl: matchedPreRegisteredVideoUrl || (videoUrl && videoUrl.startsWith('http') ? videoUrl : null),
             quickVideoUrl: videoUrl && !videoUrl.startsWith('http') ? videoUrl : null,
         };
@@ -589,9 +705,12 @@ router.post('/', async (req, res) => {
             await db_1.db.insert(db_1.candidate).values(candidateValues);
         }
         catch (insertErr) {
-            const msg = insertErr?.message || String(insertErr);
-            if (msg.includes('deploymentCountry') || insertErr?.code === 'ER_BAD_FIELD_ERROR') {
+            if (isMissingColumnError(insertErr, 'deploymentCountry')) {
                 await db_1.pool.query('ALTER TABLE `Candidate` ADD COLUMN `deploymentCountry` VARCHAR(191) NULL').catch(() => { });
+                await db_1.db.insert(db_1.candidate).values(candidateValues);
+            }
+            else if (isMissingColumnError(insertErr, 'laborID')) {
+                await db_1.pool.query('ALTER TABLE `Candidate` ADD COLUMN `laborID` VARCHAR(191) NULL').catch(() => { });
                 await db_1.db.insert(db_1.candidate).values(candidateValues);
             }
             else {
@@ -664,8 +783,8 @@ router.post('/', async (req, res) => {
         res.status(201).json(createdCand[0]);
     }
     catch (error) {
-        console.error('Failed to create candidate:', error);
-        if (error?.code === 'ER_DUP_ENTRY' || error?.message?.includes('Duplicate entry')) {
+        console.error('Failed to create candidate:', error?.cause || error);
+        if (isDuplicateEntryError(error)) {
             return res.status(400).json({ error: 'A candidate with this Passport Number already exists in the system.' });
         }
         res.status(500).json({ error: formatDbError(error) });
@@ -952,45 +1071,45 @@ router.put('/:id', async (req, res) => {
             nextStatus = body.status || existingCandidate?.status || 'pending';
         }
         const updateFields = {
-            passportNumber: body.passportData.passportNumber,
-            surname: body.passportData.surname,
-            givenNames: body.passportData.givenNames,
-            dateOfBirth: body.passportData.dateOfBirth ? new Date(body.passportData.dateOfBirth) : new Date(),
-            gender: body.passportData.gender,
-            nationality: body.passportData.nationality,
-            issuingCountry: body.passportData.issuingCountry,
-            dateOfIssue: body.passportData.dateOfIssue ? new Date(body.passportData.dateOfIssue) : new Date(),
-            dateOfExpiry: body.passportData.dateOfExpiry ? new Date(body.passportData.dateOfExpiry) : new Date(),
-            placeOfBirth: body.passportData.placeOfBirth,
-            idNumber: body.personalInfo.idNumber,
-            job: body.personalInfo.job,
-            maritalStatus: body.personalInfo.maritalStatus,
-            numberOfChildren: body.personalInfo.numberOfChildren,
-            religion: body.personalInfo.religion,
-            bloodType: body.personalInfo.bloodType,
-            height: body.personalInfo.height,
-            weight: body.personalInfo.weight,
-            phone: body.personalInfo.phone,
-            email: body.personalInfo.email,
-            address: body.personalInfo.address,
-            city: body.personalInfo.city,
-            state: body.personalInfo.state,
-            country: body.personalInfo.country,
-            educationLevel: body.personalInfo.educationLevel,
-            languages: body.personalInfo.languages,
-            workExperience: body.personalInfo.workExperience,
-            skills: body.personalInfo.skills,
-            medicalStatus: body.personalInfo.medicalStatus,
-            biometricStatus: body.personalInfo.biometricStatus,
-            medicalDate: body.personalInfo.medicalDate ? new Date(body.personalInfo.medicalDate) : null,
-            biometricDate: body.personalInfo.biometricDate ? new Date(body.personalInfo.biometricDate) : null,
-            knownConditions: body.personalInfo.knownConditions,
-            emergencyContactName: body.personalInfo.emergencyContactName,
-            emergencyContactRelation: body.personalInfo.emergencyContactRelation,
-            emergencyContactPhone: body.personalInfo.emergencyContactPhone,
-            emergencyContactAddress: body.personalInfo.emergencyContactAddress,
-            additionalPhones: body.personalInfo.additionalPhones || [],
-            brokerId: body.personalInfo.brokerId || null,
+            passportNumber: safeNonNullString(body.passportData?.passportNumber, existingCandidate?.passportNumber || ''),
+            surname: safeNonNullString(body.passportData?.surname),
+            givenNames: safeNonNullString(body.passportData?.givenNames),
+            dateOfBirth: safeDate(body.passportData?.dateOfBirth, new Date()),
+            gender: safeNonNullString(body.passportData?.gender, 'Female'),
+            nationality: safeNonNullString(body.passportData?.nationality, 'ETHIOPIAN'),
+            issuingCountry: safeNonNullString(body.passportData?.issuingCountry, 'ETHIOPIA'),
+            dateOfIssue: safeDate(body.passportData?.dateOfIssue, new Date()),
+            dateOfExpiry: safeDate(body.passportData?.dateOfExpiry, new Date()),
+            placeOfBirth: safeNonNullString(body.passportData?.placeOfBirth || body.personalInfo?.city, 'ETHIOPIA'),
+            idNumber: body.personalInfo?.idNumber || null,
+            job: body.personalInfo?.job || null,
+            maritalStatus: safeNonNullString(body.personalInfo?.maritalStatus, 'Single'),
+            numberOfChildren: safeNonNegativeInt(body.personalInfo?.numberOfChildren, 0),
+            religion: safeNonNullString(body.personalInfo?.religion, 'Non muslim'),
+            bloodType: safeNonNullString(body.personalInfo?.bloodType, 'O+'),
+            height: body.personalInfo?.height || null,
+            weight: body.personalInfo?.weight || null,
+            phone: body.personalInfo?.phone || null,
+            email: body.personalInfo?.email || null,
+            address: body.personalInfo?.address || null,
+            city: body.personalInfo?.city || null,
+            state: body.personalInfo?.state || null,
+            country: body.personalInfo?.country || null,
+            educationLevel: body.personalInfo?.educationLevel || null,
+            languages: Array.isArray(body.personalInfo?.languages) ? body.personalInfo.languages : [],
+            workExperience: Array.isArray(body.personalInfo?.workExperience) ? body.personalInfo.workExperience : [],
+            skills: Array.isArray(body.personalInfo?.skills) ? body.personalInfo.skills : [],
+            medicalStatus: safeNonNullString(body.personalInfo?.medicalStatus, 'Pending'),
+            biometricStatus: safeNonNullString(body.personalInfo?.biometricStatus, 'Pending'),
+            medicalDate: safeDate(body.personalInfo?.medicalDate, null),
+            biometricDate: safeDate(body.personalInfo?.biometricDate, null),
+            knownConditions: body.personalInfo?.knownConditions || null,
+            emergencyContactName: body.personalInfo?.emergencyContactName || null,
+            emergencyContactRelation: body.personalInfo?.emergencyContactRelation || null,
+            emergencyContactPhone: body.personalInfo?.emergencyContactPhone || null,
+            emergencyContactAddress: body.personalInfo?.emergencyContactAddress || null,
+            additionalPhones: Array.isArray(body.personalInfo?.additionalPhones) ? body.personalInfo.additionalPhones : [],
+            brokerId: body.personalInfo?.brokerId || null,
             status: nextStatus,
             isRequested: nextIsRequested,
             visaSelected: nextVisaSelected,
@@ -1151,8 +1270,8 @@ router.put('/:id', async (req, res) => {
             : null);
     }
     catch (error) {
-        console.error('Failed to update candidate:', error);
-        if (error?.code === 'ER_DUP_ENTRY' || error?.message?.includes('Duplicate entry')) {
+        console.error('Failed to update candidate:', error?.cause || error);
+        if (isDuplicateEntryError(error)) {
             return res.status(400).json({ error: 'A candidate with this Passport Number already exists.' });
         }
         res.status(500).json({ error: formatDbError(error) });
