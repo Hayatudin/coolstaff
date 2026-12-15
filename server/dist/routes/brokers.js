@@ -45,18 +45,19 @@ router.get('/', async (req, res) => {
         const leadersList = await db_1.db.select().from(db_1.leader);
         const leaderMap = new Map();
         leadersList.forEach(l => leaderMap.set(l.id, l));
-        const candidateCountsList = await db_1.db
-            .select({
-            brokerId: db_1.candidate.brokerId,
-            count: (0, drizzle_orm_1.count)(db_1.candidate.id),
-        })
-            .from(db_1.candidate)
-            .groupBy(db_1.candidate.brokerId);
+        // Count only available (pending visa) candidates for _count.candidates, excluding visa-selected candidates
+        const [pendingCountRows] = await db_1.pool.query('SELECT brokerId, COUNT(*) as count FROM Candidate WHERE brokerId IS NOT NULL AND (visaSelected IS NULL OR visaSelected = 0) GROUP BY brokerId');
         const candCountMap = new Map();
-        candidateCountsList.forEach(c => {
-            if (c.brokerId)
-                candCountMap.set(c.brokerId, c.count);
-        });
+        for (const row of pendingCountRows || []) {
+            if (row.brokerId)
+                candCountMap.set(row.brokerId, Number(row.count));
+        }
+        const [allCountRows] = await db_1.pool.query('SELECT brokerId, COUNT(*) as count FROM Candidate WHERE brokerId IS NOT NULL GROUP BY brokerId');
+        const allCandCountMap = new Map();
+        for (const row of allCountRows || []) {
+            if (row.brokerId)
+                allCandCountMap.set(row.brokerId, Number(row.count));
+        }
         const lockMap = await getBrokerLockMap();
         const augmented = [];
         for (const b of brokersList) {
@@ -68,6 +69,7 @@ router.get('/', async (req, res) => {
                 passportNumber: db_1.candidate.passportNumber,
                 facePhotoUrl: db_1.candidate.facePhotoUrl,
                 fullBodyPhotoUrl: db_1.candidate.fullBodyPhotoUrl,
+                visaSelected: db_1.candidate.visaSelected,
             })
                 .from(db_1.candidate)
                 .where((0, drizzle_orm_1.eq)(db_1.candidate.brokerId, b.id));
@@ -93,6 +95,7 @@ router.get('/', async (req, res) => {
                 candidates: candidatesWithCVs,
                 _count: {
                     candidates: candCountMap.get(b.id) || 0,
+                    totalCandidates: allCandCountMap.get(b.id) || 0,
                 },
             });
         }

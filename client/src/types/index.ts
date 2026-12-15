@@ -121,6 +121,7 @@ export interface Broker {
   candidates?: Candidate[];
   _count?: {
     candidates: number;
+    totalCandidates?: number;
   };
   isLocked?: boolean;
   createdAt: string;

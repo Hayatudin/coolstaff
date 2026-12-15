@@ -25,11 +25,19 @@ router.get('/', async (req, res) => {
         (lockRows || []).forEach((row) => {
             lockMap[row.id] = row.isLocked === 1 || row.isLocked === true;
         });
-        const [countRows] = await db_1.pool.query('SELECT brokerId, COUNT(*) as count FROM Candidate WHERE brokerId IS NOT NULL GROUP BY brokerId');
+        // Count only available (pending visa) candidates, excluding visa-selected candidates
+        const [countRows] = await db_1.pool.query('SELECT brokerId, COUNT(*) as count FROM Candidate WHERE brokerId IS NOT NULL AND (visaSelected IS NULL OR visaSelected = 0) GROUP BY brokerId');
         const countMap = {};
         (countRows || []).forEach((row) => {
             if (row.brokerId) {
                 countMap[row.brokerId] = Number(row.count);
+            }
+        });
+        const [allCountRows] = await db_1.pool.query('SELECT brokerId, COUNT(*) as count FROM Candidate WHERE brokerId IS NOT NULL GROUP BY brokerId');
+        const allCountMap = {};
+        (allCountRows || []).forEach((row) => {
+            if (row.brokerId) {
+                allCountMap[row.brokerId] = Number(row.count);
             }
         });
         const augmented = (leaders || []).map((leader) => {
@@ -41,7 +49,8 @@ router.get('/', async (req, res) => {
                 isLocked: lockMap[b.id] ?? false,
                 createdAt: typeof b.createdAt === 'string' ? b.createdAt : b.createdAt.toISOString(),
                 _count: {
-                    candidates: countMap[b.id] || 0
+                    candidates: countMap[b.id] || 0,
+                    totalCandidates: allCountMap[b.id] || 0,
                 }
             })).sort((a, b) => (a.name || '').trim().localeCompare((b.name || '').trim(), 'en', {
                 sensitivity: 'base',

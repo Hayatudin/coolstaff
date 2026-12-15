@@ -56,18 +56,22 @@ router.get('/', async (req: Request, res: Response) => {
     const leaderMap = new Map<string, any>();
     leadersList.forEach(l => leaderMap.set(l.id, l));
 
-    const candidateCountsList = await db
-      .select({
-        brokerId: candidateTable.brokerId,
-        count: count(candidateTable.id),
-      })
-      .from(candidateTable)
-      .groupBy(candidateTable.brokerId);
-
+    // Count only available (pending visa) candidates for _count.candidates, excluding visa-selected candidates
+    const [pendingCountRows]: any = await pool.query(
+      'SELECT brokerId, COUNT(*) as count FROM Candidate WHERE brokerId IS NOT NULL AND (visaSelected IS NULL OR visaSelected = 0) GROUP BY brokerId'
+    );
     const candCountMap = new Map<string, number>();
-    candidateCountsList.forEach(c => {
-      if (c.brokerId) candCountMap.set(c.brokerId, c.count);
-    });
+    for (const row of pendingCountRows || []) {
+      if (row.brokerId) candCountMap.set(row.brokerId, Number(row.count));
+    }
+
+    const [allCountRows]: any = await pool.query(
+      'SELECT brokerId, COUNT(*) as count FROM Candidate WHERE brokerId IS NOT NULL GROUP BY brokerId'
+    );
+    const allCandCountMap = new Map<string, number>();
+    for (const row of allCountRows || []) {
+      if (row.brokerId) allCandCountMap.set(row.brokerId, Number(row.count));
+    }
 
     const lockMap = await getBrokerLockMap();
 
@@ -81,6 +85,7 @@ router.get('/', async (req: Request, res: Response) => {
           passportNumber: candidateTable.passportNumber,
           facePhotoUrl: candidateTable.facePhotoUrl,
           fullBodyPhotoUrl: candidateTable.fullBodyPhotoUrl,
+          visaSelected: candidateTable.visaSelected,
         })
         .from(candidateTable)
         .where(eq(candidateTable.brokerId, b.id));
@@ -109,6 +114,7 @@ router.get('/', async (req: Request, res: Response) => {
         candidates: candidatesWithCVs,
         _count: {
           candidates: candCountMap.get(b.id) || 0,
+          totalCandidates: allCandCountMap.get(b.id) || 0,
         },
       });
     }

@@ -591,10 +591,10 @@ export default function LeaderBrokersPage() {
                         const firstOther = brokers.find(b => b.id !== broker.id);
                         setSelectedTargetBrokerId(firstOther?.id || '');
                       }}
-                      disabled={(broker._count?.candidates || 0) === 0}
+                      disabled={(broker._count?.totalCandidates ?? broker._count?.candidates ?? 0) === 0}
                       className={cn(
                         "w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium transition-colors text-left",
-                        (broker._count?.candidates || 0) === 0
+                        (broker._count?.totalCandidates ?? broker._count?.candidates ?? 0) === 0
                           ? "text-text-tertiary/50 cursor-not-allowed"
                           : "text-text-primary hover:bg-primary/5 hover:text-primary cursor-pointer"
                       )}
@@ -602,7 +602,7 @@ export default function LeaderBrokersPage() {
                       <ArrowRightLeft size={16} />
                       <div>
                         <p>Move Candidates</p>
-                        <p className="text-[10px] font-normal text-text-tertiary">{broker._count?.candidates || 0} candidate(s)</p>
+                        <p className="text-[10px] font-normal text-text-tertiary">{broker._count?.candidates || 0} pending visa</p>
                       </div>
                     </button>
 
@@ -1177,11 +1177,11 @@ export default function LeaderBrokersPage() {
               </div>
             </div>
 
-            {(deleteTarget._count?.candidates || 0) > 0 && (
+            {(deleteTarget._count?.totalCandidates ?? deleteTarget._count?.candidates ?? 0) > 0 && (
               <div className="bg-amber-500/5 border border-amber-500/20 rounded-2xl p-4 mb-6 flex gap-3">
                 <Users className="text-amber-600 shrink-0 mt-0.5" size={18} />
                 <div className="text-xs text-amber-800 font-medium leading-relaxed">
-                  This broker has <span className="font-bold">{deleteTarget._count?.candidates || 0} candidate(s)</span>. They will be disconnected from this broker but remain in the system.
+                  This broker has <span className="font-bold">{deleteTarget._count?.totalCandidates ?? deleteTarget._count?.candidates ?? 0} candidate(s)</span>. They will be disconnected from this broker but remain in the system.
                 </div>
               </div>
             )}

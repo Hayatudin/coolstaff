@@ -262,6 +262,7 @@ export async function invalidateCandidateStateQueries(
     queryClient.invalidateQueries({ queryKey: QUERY_KEYS.generatedCVs }),
     queryClient.invalidateQueries({ queryKey: QUERY_KEYS.deployments }),
     queryClient.invalidateQueries({ queryKey: QUERY_KEYS.brokers }),
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.leaders }),
     queryClient.invalidateQueries({ queryKey: QUERY_KEYS.brokerCandidates }),
     ...(candidateId
       ? [queryClient.invalidateQueries({ queryKey: ['candidate', candidateId] })]
