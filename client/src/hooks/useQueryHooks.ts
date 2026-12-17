@@ -148,6 +148,7 @@ export function usePassportsQuery() {
     queryKey: QUERY_KEYS.passports,
     queryFn: fetchPassportsApi,
     staleTime: 1000 * 60 * 5,
+    refetchOnMount: 'always',
   });
 }
 

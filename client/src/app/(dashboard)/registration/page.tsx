@@ -939,6 +939,7 @@ function RegistrationContent() {
       await invalidateCandidateStateQueries(queryClient, editId || data.id);
       queryClient.invalidateQueries({ queryKey: ['quickRegistrations'] });
       queryClient.invalidateQueries({ queryKey: ['agency-available-candidates'] });
+      queryClient.invalidateQueries({ queryKey: ['passports'] });
       window.dispatchEvent(new Event('app-refresh'));
       setRegisteredCandidateId(data.id);
       setSubmitted(true);

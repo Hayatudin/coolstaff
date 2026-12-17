@@ -295,6 +295,20 @@ router.post('/', async (req: Request, res: Response) => {
       }
     }
 
+    // Enrich any existing Passport-Only record for this passport without duplicating rows
+    try {
+      const qrFullName = `${body.surname || ''} ${body.givenNames || ''}`.trim().toUpperCase();
+      if (qrFullName || passportImageUrl) {
+        await pool.query(
+          `UPDATE \`Passport\`
+           SET \`fullName\` = CASE WHEN TRIM(COALESCE(\`fullName\`, '')) IN ('', 'PASSPORT ONLY', 'UNREGISTERED', 'UNREGISTERED PASSPORT') AND ? != '' THEN ? ELSE \`fullName\` END,
+               \`passportImageUrl\` = COALESCE(\`passportImageUrl\`, ?)
+           WHERE UPPER(TRIM(\`passportNumber\`)) = UPPER(TRIM(?))`,
+          [qrFullName, qrFullName, passportImageUrl || null, pNum]
+        );
+      }
+    } catch (_) {}
+
     const [rows]: any = await pool.query(`
       ${QUICK_REG_SELECT}
       WHERE qr.id = ? LIMIT 1

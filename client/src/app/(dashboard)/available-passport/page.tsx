@@ -14,6 +14,7 @@ import {
   HeartPulse,
   AlertTriangle,
   Undo2,
+  BookOpen,
 } from 'lucide-react';
 import { cn, getFileUrl } from '@/lib/utils';
 import { usePassportsQuery, useInvalidateQueries } from '@/hooks/useQueryHooks';
@@ -25,6 +26,8 @@ interface Passport {
   passportNumber: string;
   passportImageUrl: string | null;
   status: string;
+  isRegisteredInSystem?: boolean;
+  registeredSource?: 'candidate' | 'quickRegistration' | null;
   takenReason?: string | null;
   takenByName?: string | null;
   takenByPhone?: string | null;
@@ -45,7 +48,7 @@ export default function AvailablePassportPage() {
 
   const loading = isQueryLoading && passports.length === 0;
   const [search, setSearch] = useState('');
-  const [activeTab, setActiveTab] = useState<'available' | 'taken'>('available');
+  const [activeTab, setActiveTab] = useState<'available' | 'taken' | 'passport_only'>('available');
   const [isUpdating, setIsUpdating] = useState<string | null>(null);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
 
@@ -169,9 +172,26 @@ export default function AvailablePassportPage() {
     }
   };
 
+  // Deduplicate by normalized passportNumber so a registered candidate never duplicates
+  const uniquePassports = React.useMemo(() => {
+    const seen = new Set<string>();
+    return passports.filter(p => {
+      const key = String(p.passportNumber || '').trim().toUpperCase();
+      if (!key) return true;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [passports]);
+
   // Filter and Category Splitting
-  const availableList = passports.filter(p => p.status === 'Available');
-  const takenList = passports.filter(p => p.status === 'PassportTaken');
+  const availableList = uniquePassports.filter(
+    p => p.status === 'Available' && p.isRegisteredInSystem !== false
+  );
+  const takenList = uniquePassports.filter(p => p.status === 'PassportTaken');
+  const passportOnlyList = uniquePassports.filter(
+    p => p.status === 'Available' && p.isRegisteredInSystem === false
+  );
 
   const getFilteredList = (list: Passport[]) => {
     if (!search) return list;
@@ -179,12 +199,17 @@ export default function AvailablePassportPage() {
     return list.filter(
       p =>
         p.passportNumber.toLowerCase().includes(q) ||
-        p.fullName.toLowerCase().includes(q) ||
+        (p.fullName || '').toLowerCase().includes(q) ||
         p.shelfNo.toLowerCase().includes(q)
     );
   };
 
-  const currentList = activeTab === 'available' ? availableList : takenList;
+  const currentList =
+    activeTab === 'available'
+      ? availableList
+      : activeTab === 'taken'
+      ? takenList
+      : passportOnlyList;
   const filteredList = getFilteredList(currentList);
   const isTakenTab = activeTab === 'taken';
 
@@ -201,9 +226,15 @@ export default function AvailablePassportPage() {
       </div>
 
       {/* Large Stats Counter Boxes */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {/* Available Passports Stats Box */}
-        <div className="bg-gradient-to-br from-emerald-50 to-teal-50 border border-emerald-200/60 p-6 rounded-2xl flex flex-col justify-between shadow-sm relative overflow-hidden group hover:shadow-md transition-all duration-300">
+        <div
+          onClick={() => setActiveTab('available')}
+          className={cn(
+            'bg-gradient-to-br from-emerald-50 to-teal-50 border border-emerald-200/60 p-6 rounded-2xl flex flex-col justify-between shadow-sm relative overflow-hidden group hover:shadow-md transition-all duration-300 cursor-pointer',
+            activeTab === 'available' && 'ring-2 ring-emerald-500/40'
+          )}
+        >
           <div className="absolute right-0 bottom-0 translate-x-3 translate-y-3 opacity-[0.08] text-emerald-800 pointer-events-none transition-transform duration-300 group-hover:scale-110">
             <FileCheck size={120} />
           </div>
@@ -214,13 +245,36 @@ export default function AvailablePassportPage() {
         </div>
 
         {/* Taken Passports Stats Box */}
-        <div className="bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-200/60 p-6 rounded-2xl flex flex-col justify-between shadow-sm relative overflow-hidden group hover:shadow-md transition-all duration-300">
+        <div
+          onClick={() => setActiveTab('taken')}
+          className={cn(
+            'bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-200/60 p-6 rounded-2xl flex flex-col justify-between shadow-sm relative overflow-hidden group hover:shadow-md transition-all duration-300 cursor-pointer',
+            activeTab === 'taken' && 'ring-2 ring-blue-500/40'
+          )}
+        >
           <div className="absolute right-0 bottom-0 translate-x-3 translate-y-3 opacity-[0.08] text-blue-800 pointer-events-none transition-transform duration-300 group-hover:scale-110">
             <XCircle size={120} />
           </div>
           <span className="text-xs font-bold text-blue-600 uppercase tracking-widest">Taken Passports</span>
           <span className="text-4xl sm:text-5xl font-extrabold text-blue-700 tracking-tight mt-2">
             {loading ? <Loader2 size={24} className="animate-spin text-blue-500" /> : takenList.length}
+          </span>
+        </div>
+
+        {/* Passport Only (Unregistered) Stats Box */}
+        <div
+          onClick={() => setActiveTab('passport_only')}
+          className={cn(
+            'bg-gradient-to-br from-amber-50 to-orange-50 border border-amber-200/60 p-6 rounded-2xl flex flex-col justify-between shadow-sm relative overflow-hidden group hover:shadow-md transition-all duration-300 cursor-pointer',
+            activeTab === 'passport_only' && 'ring-2 ring-amber-500/40'
+          )}
+        >
+          <div className="absolute right-0 bottom-0 translate-x-3 translate-y-3 opacity-[0.08] text-amber-800 pointer-events-none transition-transform duration-300 group-hover:scale-110">
+            <BookOpen size={120} />
+          </div>
+          <span className="text-xs font-bold text-amber-600 uppercase tracking-widest">Passport Only</span>
+          <span className="text-4xl sm:text-5xl font-extrabold text-amber-700 tracking-tight mt-2">
+            {loading ? <Loader2 size={24} className="animate-spin text-amber-500" /> : passportOnlyList.length}
           </span>
         </div>
       </div>
@@ -251,6 +305,17 @@ export default function AvailablePassportPage() {
               )}
             >
               Taken
+            </button>
+            <button
+              onClick={() => setActiveTab('passport_only')}
+              className={cn(
+                'flex-1 md:flex-none px-6 py-2.5 text-sm font-semibold rounded-lg transition-all duration-200 cursor-pointer flex items-center justify-center gap-2',
+                activeTab === 'passport_only'
+                  ? 'bg-white text-primary shadow-sm'
+                  : 'text-text-secondary hover:text-text-primary'
+              )}
+            >
+              Passport Only
             </button>
           </div>
 
@@ -300,7 +365,11 @@ export default function AvailablePassportPage() {
                           {search
                             ? 'No matches found. Try modifying your search criteria.'
                             : `There are currently no passports in the "${
-                                activeTab === 'available' ? 'Passport available' : 'Taken'
+                                activeTab === 'available'
+                                  ? 'Passport available'
+                                  : activeTab === 'taken'
+                                  ? 'Taken'
+                                  : 'Passport Only'
                               }" category.`}
                         </p>
                       </div>
@@ -320,9 +389,15 @@ export default function AvailablePassportPage() {
 
                         {/* Full Name */}
                         <td className="px-6 py-4">
-                          <div className="font-bold text-text-primary">
-                            {passport.fullName}
-                          </div>
+                          {passport.fullName && passport.fullName.trim() ? (
+                            <div className="font-bold text-text-primary">
+                              {passport.fullName}
+                            </div>
+                          ) : (
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                              Passport Only (Not Registered)
+                            </span>
+                          )}
                         </td>
 
                         {/* Passport Number */}
@@ -445,7 +520,7 @@ export default function AvailablePassportPage() {
               
               <div className="mb-4 bg-gray-50 p-3 rounded-xl border border-border/60">
                 <div className="text-xs text-text-tertiary uppercase tracking-wider font-semibold">Candidate</div>
-                <div className="font-bold text-text-primary text-sm mt-0.5">{selectedPassport.fullName}</div>
+                <div className="font-bold text-text-primary text-sm mt-0.5">{selectedPassport.fullName || 'Passport Only (Not Registered)'}</div>
                 <div className="text-xs text-primary font-semibold font-mono mt-0.5">{selectedPassport.passportNumber}</div>
               </div>
 
@@ -566,7 +641,7 @@ export default function AvailablePassportPage() {
 
               <div className="mb-5 bg-blue-50/60 p-4 rounded-xl border border-blue-200/60">
                 <div className="text-xs text-text-tertiary uppercase tracking-wider font-semibold">Candidate</div>
-                <div className="font-bold text-text-primary text-sm mt-0.5">{returnPassport.fullName}</div>
+                <div className="font-bold text-text-primary text-sm mt-0.5">{returnPassport.fullName || 'Passport Only (Not Registered)'}</div>
                 <div className="text-xs text-primary font-semibold font-mono mt-0.5">{returnPassport.passportNumber}</div>
                 <div className="flex items-center gap-2 mt-2">
                   <span className="text-xs text-text-tertiary font-semibold">Shelf No:</span>

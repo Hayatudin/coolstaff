@@ -895,6 +895,20 @@ router.post('/', async (req: Request, res: Response) => {
       }
     }
 
+    // Enrich any existing Passport-Only record for this passport without duplicating rows
+    try {
+      const candFullName = `${safeNonNullString(passportDataInput.surname)} ${safeNonNullString(passportDataInput.givenNames)}`.trim().toUpperCase();
+      if (candFullName || passportImageUrl) {
+        await pool.query(
+          `UPDATE \`Passport\`
+           SET \`fullName\` = CASE WHEN TRIM(COALESCE(\`fullName\`, '')) IN ('', 'PASSPORT ONLY', 'UNREGISTERED', 'UNREGISTERED PASSPORT') AND ? != '' THEN ? ELSE \`fullName\` END,
+               \`passportImageUrl\` = COALESCE(\`passportImageUrl\`, ?)
+           WHERE UPPER(TRIM(\`passportNumber\`)) = UPPER(TRIM(?))`,
+          [candFullName, candFullName, passportImageUrl || null, cleanPassportNumber]
+        );
+      }
+    } catch (_) {}
+
     const [createdCand]: any = await pool.query('SELECT * FROM `Candidate` WHERE `id` = ? LIMIT 1', [candidateId]);
     res.status(201).json(createdCand[0]);
   } catch (error: any) {
@@ -911,19 +925,34 @@ router.get('/by-passport/:passportNumber', async (req: Request, res: Response) =
   try {
     const { passportNumber } = req.params;
     const [rows]: any = await pool.query(
-      'SELECT givenNames, surname FROM `Candidate` WHERE LOWER(`passportNumber`) = LOWER(?) LIMIT 1',
+      'SELECT givenNames, surname FROM `Candidate` WHERE UPPER(TRIM(`passportNumber`)) = UPPER(TRIM(?)) LIMIT 1',
       [passportNumber]
     );
 
-    if (!rows || rows.length === 0) {
-      return res.json({ found: false });
+    if (rows && rows.length > 0) {
+      const c = rows[0];
+      return res.json({
+        found: true,
+        source: 'candidate',
+        fullName: `${c.surname} ${c.givenNames}`.trim().toUpperCase()
+      });
     }
 
-    const c = rows[0];
-    res.json({
-      found: true,
-      fullName: `${c.surname} ${c.givenNames}`.trim()
-    });
+    const [qrRows]: any = await pool.query(
+      'SELECT givenNames, surname FROM `QuickRegistration` WHERE UPPER(TRIM(`passportNumber`)) = UPPER(TRIM(?)) LIMIT 1',
+      [passportNumber]
+    );
+
+    if (qrRows && qrRows.length > 0) {
+      const q = qrRows[0];
+      return res.json({
+        found: true,
+        source: 'quickRegistration',
+        fullName: `${q.surname || ''} ${q.givenNames || ''}`.trim().toUpperCase()
+      });
+    }
+
+    return res.json({ found: false, source: null });
   } catch (err: any) {
     console.error('Failed to lookup candidate by passport:', err);
     res.status(500).json({ error: 'Failed to look up candidate: ' + err.message });

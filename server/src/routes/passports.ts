@@ -7,8 +7,11 @@ import path from 'path';
 
 const router = Router();
 
-const getNextShelfNo = async (): Promise<string> => {
-  const counterFilePath = path.join(process.cwd(), 'passport_shelf_counter.json');
+const getNextShelfNo = async (isRegisteredInSystem: boolean): Promise<string> => {
+  const counterFileName = isRegisteredInSystem
+    ? 'passport_shelf_counter.json'
+    : 'passport_only_shelf_counter.json';
+  const counterFilePath = path.join(process.cwd(), counterFileName);
   let currentCounter = 0;
 
   if (fs.existsSync(counterFilePath)) {
@@ -19,14 +22,15 @@ const getNextShelfNo = async (): Promise<string> => {
         currentCounter = parsed.counter;
       }
     } catch (e) {
-      console.error('Error reading passport_shelf_counter.json:', e);
+      console.error(`Error reading ${counterFileName}:`, e);
     }
   }
 
   try {
-    const [rows]: any = await pool.query(
-      'SELECT MAX(CAST(shelfNo AS UNSIGNED)) AS maxShelf FROM `Passport`'
-    );
+    const querySql = isRegisteredInSystem
+      ? "SELECT MAX(CAST(shelfNo AS UNSIGNED)) AS maxShelf FROM `Passport` WHERE `shelfNo` REGEXP '^[0-9]+$'"
+      : "SELECT MAX(CAST(SUBSTRING(shelfNo, 3) AS UNSIGNED)) AS maxShelf FROM `Passport` WHERE `shelfNo` LIKE 'P-%'";
+    const [rows]: any = await pool.query(querySql);
     const dbMax = rows[0]?.maxShelf ? Number(rows[0].maxShelf) : 0;
     if (dbMax > currentCounter) {
       currentCounter = dbMax;
@@ -36,25 +40,157 @@ const getNextShelfNo = async (): Promise<string> => {
   }
 
   const nextNum = currentCounter + 1;
-  const shelfNoStr = String(nextNum).padStart(3, '0');
+  const padded = String(nextNum).padStart(3, '0');
+  const shelfNoStr = isRegisteredInSystem ? padded : `P-${padded}`;
 
   try {
     fs.writeFileSync(counterFilePath, JSON.stringify({ counter: nextNum }), 'utf8');
   } catch (e) {
-    console.error('Error writing passport_shelf_counter.json:', e);
+    console.error(`Error writing ${counterFileName}:`, e);
   }
 
   return shelfNoStr;
 };
 
+const PLACEHOLDER_NAMES = new Set(['', 'PASSPORT ONLY', 'UNREGISTERED', 'UNREGISTERED PASSPORT']);
+
+async function loadSystemRegisteredMap(): Promise<
+  Map<string, { fullName: string; source: 'candidate' | 'quickRegistration' }>
+> {
+  const registeredMap = new Map<string, { fullName: string; source: 'candidate' | 'quickRegistration' }>();
+
+  const [qrRows]: any = await pool.query(
+    'SELECT UPPER(TRIM(passportNumber)) AS pNo, surname, givenNames FROM `QuickRegistration` WHERE passportNumber IS NOT NULL AND TRIM(passportNumber) != ""'
+  );
+  for (const r of qrRows || []) {
+    if (!r.pNo) continue;
+    const fullName = `${r.surname || ''} ${r.givenNames || ''}`.trim().toUpperCase();
+    registeredMap.set(r.pNo, { fullName, source: 'quickRegistration' });
+  }
+
+  const [candRows]: any = await pool.query(
+    'SELECT UPPER(TRIM(passportNumber)) AS pNo, surname, givenNames FROM `Candidate` WHERE passportNumber IS NOT NULL AND TRIM(passportNumber) != ""'
+  );
+  for (const r of candRows || []) {
+    if (!r.pNo) continue;
+    const fullName = `${r.surname || ''} ${r.givenNames || ''}`.trim().toUpperCase();
+    registeredMap.set(r.pNo, { fullName, source: 'candidate' });
+  }
+
+  return registeredMap;
+}
+
+async function lookupSystemPassport(cleanPassportNumber: string): Promise<{
+  foundInSystem: boolean;
+  source: 'candidate' | 'quickRegistration' | null;
+  fullName: string;
+}> {
+  const [candRows]: any = await pool.query(
+    'SELECT surname, givenNames FROM `Candidate` WHERE UPPER(TRIM(passportNumber)) = ? LIMIT 1',
+    [cleanPassportNumber]
+  );
+  if (candRows && candRows.length > 0) {
+    const c = candRows[0];
+    return {
+      foundInSystem: true,
+      source: 'candidate',
+      fullName: `${c.surname || ''} ${c.givenNames || ''}`.trim().toUpperCase(),
+    };
+  }
+
+  const [qrRows]: any = await pool.query(
+    'SELECT surname, givenNames FROM `QuickRegistration` WHERE UPPER(TRIM(passportNumber)) = ? LIMIT 1',
+    [cleanPassportNumber]
+  );
+  if (qrRows && qrRows.length > 0) {
+    const q = qrRows[0];
+    return {
+      foundInSystem: true,
+      source: 'quickRegistration',
+      fullName: `${q.surname || ''} ${q.givenNames || ''}`.trim().toUpperCase(),
+    };
+  }
+
+  return { foundInSystem: false, source: null, fullName: '' };
+}
+
+// GET /api/passports/lookup/:passportNumber
+router.get('/lookup/:passportNumber', async (req: Request, res: Response) => {
+  try {
+    const cleanPassportNumber = String(req.params.passportNumber || '').trim().toUpperCase();
+    if (!cleanPassportNumber) {
+      return res.status(400).json({ error: 'Passport number is required' });
+    }
+
+    const [existingPassportRows]: any = await pool.query(
+      'SELECT id, shelfNo, status, fullName FROM `Passport` WHERE UPPER(TRIM(passportNumber)) = ? LIMIT 1',
+      [cleanPassportNumber]
+    );
+    const existingPassport = existingPassportRows?.[0] || null;
+    const systemInfo = await lookupSystemPassport(cleanPassportNumber);
+
+    res.json({
+      alreadyRegisteredPassport: existingPassport
+        ? {
+            id: existingPassport.id,
+            shelfNo: existingPassport.shelfNo,
+            status: existingPassport.status,
+            fullName: existingPassport.fullName || systemInfo.fullName || '',
+          }
+        : null,
+      foundInSystem: systemInfo.foundInSystem,
+      source: systemInfo.source,
+      fullName: systemInfo.fullName,
+    });
+  } catch (error: any) {
+    console.error('Failed to lookup passport:', error);
+    res.status(500).json({ error: 'Failed to lookup passport: ' + error.message });
+  }
+});
+
 // GET /api/passports
 router.get('/', async (req: Request, res: Response) => {
   try {
-    const passports = await db
-      .select()
-      .from(passportTable)
-      .orderBy(desc(passportTable.createdAt));
-    res.json(passports);
+    const [passports, registeredMap] = await Promise.all([
+      db.select().from(passportTable).orderBy(desc(passportTable.createdAt)),
+      loadSystemRegisteredMap(),
+    ]);
+
+    const seenPassportNumbers = new Set<string>();
+    const enrichedPassports = [];
+
+    for (const p of passports) {
+      const normalizedNumber = String(p.passportNumber || '').trim().toUpperCase();
+      if (normalizedNumber && seenPassportNumbers.has(normalizedNumber)) {
+        continue;
+      }
+      if (normalizedNumber) {
+        seenPassportNumbers.add(normalizedNumber);
+      }
+
+      const regInfo = normalizedNumber ? registeredMap.get(normalizedNumber) : undefined;
+      const isRegisteredInSystem = Boolean(regInfo);
+      const currentName = String(p.fullName || '').trim();
+      const isPlaceholder = PLACEHOLDER_NAMES.has(currentName.toUpperCase());
+      const resolvedFullName =
+        !isPlaceholder ? currentName : regInfo?.fullName || '';
+
+      if (isPlaceholder && regInfo?.fullName && regInfo.fullName !== currentName) {
+        pool
+          .query('UPDATE `Passport` SET `fullName` = ? WHERE `id` = ?', [regInfo.fullName, p.id])
+          .catch(() => {});
+      }
+
+      enrichedPassports.push({
+        ...p,
+        passportNumber: normalizedNumber || p.passportNumber,
+        fullName: resolvedFullName,
+        isRegisteredInSystem,
+        registeredSource: regInfo?.source || null,
+      });
+    }
+
+    res.json(enrichedPassports);
   } catch (error: any) {
     console.error('Failed to fetch passports:', error);
     res.status(500).json({ error: 'Failed to fetch passports: ' + error.message });
@@ -69,15 +205,25 @@ router.post('/', async (req: Request, res: Response) => {
     if (!passportNumber || !passportNumber.trim()) {
       return res.status(400).json({ error: 'Passport number is required' });
     }
-    if (!fullName || !fullName.trim()) {
-      return res.status(400).json({ error: 'Full name is required' });
-    }
 
     const cleanPassportNumber = passportNumber.trim().toUpperCase();
-    const cleanFullName = fullName.trim().toUpperCase();
+
+    const [existingRows]: any = await pool.query(
+      'SELECT id, shelfNo, status FROM `Passport` WHERE UPPER(TRIM(passportNumber)) = ? LIMIT 1',
+      [cleanPassportNumber]
+    );
+    if (existingRows && existingRows.length > 0) {
+      return res.status(400).json({
+        error: `A passport with this Passport Number is already registered (Shelf #${existingRows[0].shelfNo}).`,
+      });
+    }
+
+    const systemInfo = await lookupSystemPassport(cleanPassportNumber);
+    const providedName = typeof fullName === 'string' ? fullName.trim().toUpperCase() : '';
+    const cleanFullName = providedName || systemInfo.fullName || '';
 
     const savedImageUrl = await uploadToLocal(passportImageUrl, 'passports');
-    const shelfNo = await getNextShelfNo();
+    const shelfNo = await getNextShelfNo(systemInfo.foundInSystem);
     const id = 'pp' + generateId().slice(0, 23);
 
     try {
@@ -97,7 +243,11 @@ router.post('/', async (req: Request, res: Response) => {
     }
 
     const [createdPassport] = await db.select().from(passportTable).where(eq(passportTable.id, id));
-    res.status(201).json(createdPassport);
+    res.status(201).json({
+      ...createdPassport,
+      isRegisteredInSystem: systemInfo.foundInSystem,
+      registeredSource: systemInfo.source,
+    });
   } catch (error: any) {
     console.error('Failed to create passport:', error);
     res.status(500).json({ error: 'Failed to create passport: ' + error.message });

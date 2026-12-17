@@ -484,6 +484,7 @@ export default function QuickRegistrationPage() {
       const data = await response.json();
       queryClient.invalidateQueries({ queryKey: ['brokers'] });
       queryClient.invalidateQueries({ queryKey: ['leaders'] });
+      queryClient.invalidateQueries({ queryKey: ['passports'] });
       if (isCalling) {
         queryClient.invalidateQueries({ queryKey: ['candidates'] });
         window.dispatchEvent(new Event('app-refresh'));
