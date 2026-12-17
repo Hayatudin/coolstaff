@@ -230,10 +230,11 @@ export default function PassportRegistrationPage() {
             />
 
             <Input
-              label="Full Name (Optional for Passport Only)"
+              label="Full Name"
               value={form.fullName}
               onChange={(e) => handleFieldChange('fullName', e.target.value)}
-              placeholder="Auto-filled if registered, or enter manually (optional)"
+              placeholder="Auto-filled if registered"
+              required
             />
 
             {lookupInfo.status !== 'idle' && (
