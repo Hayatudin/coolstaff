@@ -8,7 +8,7 @@ import {
   user as userTable,
 } from '../db';
 import { eq, inArray } from 'drizzle-orm';
-import { resolveCandidateNationality, resolveCandidateWorkExperience } from '../lib/cvHelpers';
+import { resolveCandidateNationality, resolveCandidateSalary, resolveCandidateWorkExperience } from '../lib/cvHelpers';
 import fs from 'fs';
 import path from 'path';
 import PizZip from 'pizzip';
@@ -528,7 +528,7 @@ router.post('/generate', async (req: Request, res: Response) => {
         EXPERIENCE: expSummaryVal,
         workPeriod: isExperienced ? 'Experienced' : 'Fresher',
         position: formatValue(candidate.job),
-        salary: '-',
+        salary: resolveCandidateSalary(candidate, 'SR'),
         SKILLS: skillsArray.join(', ') || '-',
         PLACE_OF_BIRTH: formatValue(candidate.placeOfBirth),
         AGE: calculateAge(dobDate),
@@ -777,7 +777,7 @@ router.post('/bulk-generate', async (req: Request, res: Response) => {
                   EXPERIENCE: expSummaryVal,
                   workPeriod: isExperienced ? 'Experienced' : 'Fresher',
                   position: formatValue(candidate.job),
-                  salary: '-',
+                  salary: resolveCandidateSalary(candidate, 'SR'),
                   SKILLS: skillsArray.join(', ') || '-',
                   PLACE_OF_BIRTH: formatValue(candidate.placeOfBirth),
                   AGE: calculateAge(dobDate),
@@ -1081,7 +1081,7 @@ router.post('/candidates-batch', async (req: Request, res: Response) => {
           candidateIdImageUrl: c.candidateIdImageUrl || '',
           relativeIdImageUrl: c.relativeIdImageUrl || '',
           labourIdUrl: c.labourIdUrl || '',
-          salary: c.salary || '1000SR',
+          salary: resolveCandidateSalary(c, 'SR'),
         },
         brokerId: c.brokerId,
         broker: brokerObj,
@@ -1106,7 +1106,7 @@ router.post('/candidates-batch', async (req: Request, res: Response) => {
         status: c.status,
         visaSelected: c.visaSelected,
         visaDate: c.visaDate ? c.visaDate.toISOString() : null,
-        salary: c.salary || '1000SR',
+        salary: resolveCandidateSalary(c, 'SR'),
         generatedCVs: cvs.map((cv: any) => ({ id: cv.id, templateId: cv.templateId })),
         latestCVTemplate: cvs[0]?.templateId || null,
         registeredBy: registeredByName,

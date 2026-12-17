@@ -1,7 +1,7 @@
 import React from 'react';
 import { Candidate } from '@/types';
 import CVVideoFooter from '../CVVideoFooter';
-import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
+import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateSalary, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
 
 interface CVTemplateProps {
   candidate: Candidate;
@@ -130,7 +130,7 @@ export function KA7Layout({ candidate, facePhoto, fullBodyPhoto, headerImage }: 
               </tr>
               <tr>
                 <td className={`border border-black px-2 py-1 font-extrabold ${bgLightBlue} text-[12.5px]`}>Salary</td>
-                <td className="border border-black px-2 py-1 font-black uppercase text-[13.5px]">{candidate.salary || candidate.personalInfo?.salary || '1000SR'}</td>
+                <td className="border border-black px-2 py-1 font-black uppercase text-[13.5px]">{resolveCandidateSalary(candidate, 'SR')}</td>
                 <td className={`border border-black px-2 py-1 text-right font-extrabold ${bgLightBlue} text-[12.5px]`} dir="rtl">الراتب</td>
               </tr>
               <tr>

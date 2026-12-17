@@ -1,7 +1,7 @@
 import React from 'react';
 import { Candidate } from '@/types';
 import CVVideoFooter from '../CVVideoFooter';
-import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
+import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateSalary, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
 
 interface CVTemplateProps {
   candidate: Candidate;
@@ -277,7 +277,7 @@ export default function DarbaselTemplate({ candidate, facePhoto, fullBodyPhoto }
                       className="px-2 py-0.5 font-bold uppercase"
                       style={{ border: `1px solid ${yBorder}` }}
                     >
-                      {candidate.salary || candidate.personalInfo?.salary || ''}
+                      {resolveCandidateSalary(candidate, 'SR')}
                     </td>
                     <td
                       className="px-2 py-0.5 text-right font-semibold"

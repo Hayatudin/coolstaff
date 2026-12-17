@@ -23,6 +23,7 @@ import {
   ensureBrokerInDaera2,
   resolveBrokerForDeploymentCountry,
 } from '../lib/leader-sync';
+import { resolveCandidateSalary } from '../lib/cvHelpers';
 
 const router = Router();
 
@@ -341,7 +342,7 @@ router.get('/', async (req: Request, res: Response) => {
           relativeIdImageUrl: encryptPath(sanitizeDataUrl(c.relativeIdImageUrl)),
           labourIdUrl: encryptPath(sanitizeDataUrl(actualLabourIdUrl)),
           laborID: laborIdText || null,
-          salary: c.salary || '1000SR',
+          salary: resolveCandidateSalary(c, 'SR'),
         },
         passportImageUrl: encryptPath(c.passportImageUrl),
         facePhotoUrl: encryptPath(facePhotoUrlVal),
@@ -365,7 +366,7 @@ router.get('/', async (req: Request, res: Response) => {
         broker: brokerMap.get(c.brokerId) || null,
         visaSelected: c.visaSelected === 1 || c.visaSelected === true,
         visaDate: c.visaDate ? new Date(c.visaDate).toISOString() : null,
-        salary: c.salary || '1000SR',
+        salary: resolveCandidateSalary(c, 'SR'),
         price: isSuperAdmin ? (c.price || null) : null,
         generatedCVs: cvMap.get(c.id) || [],
         latestCVTemplate: (cvMap.get(c.id)?.[0]?.templateId) || null,
@@ -792,7 +793,11 @@ router.post('/', async (req: Request, res: Response) => {
       labourIdUrl: resolvedLabourIdUrl || null,
       laborID: laborIdVal || null,
       status: safeNonNullString(body.status, 'pending'),
-      salary: safeNonNullString(personalInfoInput.salary, '1000SR'),
+      salary: resolveCandidateSalary({
+        salary: personalInfoInput.salary,
+        workExperience: personalInfoInput.workExperience,
+        nationality: passportDataInput.nationality,
+      }, 'SR'),
       agency: candidateAgency,
       deploymentCountry: candidateDeploymentCountry || null,
       brokerId: finalBrokerId || null,
@@ -1085,7 +1090,7 @@ router.get('/:id', async (req: Request, res: Response) => {
         relativeIdImageUrl: encryptPath(c.relativeIdImageUrl),
         labourIdUrl: encryptPath(actualLabourIdUrl),
         laborID: laborIdText || null,
-        salary: c.salary || '1000SR',
+        salary: resolveCandidateSalary(c, 'SR'),
       },
       passportImageUrl: encryptPath(c.passportImageUrl),
       facePhotoUrl: encryptPath(uploadedFacePhotoUrl || c.facePhotoUrl),
@@ -1107,7 +1112,7 @@ router.get('/:id', async (req: Request, res: Response) => {
       broker: broker,
       visaSelected: c.visaSelected === 1 || c.visaSelected === true,
       visaDate: c.visaDate ? new Date(c.visaDate).toISOString() : null,
-      salary: c.salary || '1000SR',
+      salary: resolveCandidateSalary(c, 'SR'),
       isFlagged: c.isFlagged === 1 || c.isFlagged === true,
       isLocked: candidateIsLocked || (broker?.isLocked || false),
       cvDownloaded: candidateCvDownloaded,
@@ -1263,7 +1268,13 @@ router.put('/:id', async (req: Request, res: Response) => {
                 : null,
           }
         : {}),
-      salary: body.personalInfo?.salary || '1000SR',
+      salary: resolveCandidateSalary({
+        salary: body.personalInfo?.salary ?? existingCandidate?.salary,
+        workExperience: Array.isArray(body.personalInfo?.workExperience)
+          ? body.personalInfo.workExperience
+          : existingCandidate?.workExperience,
+        nationality: body.passportData?.nationality ?? existingCandidate?.nationality,
+      }, 'SR'),
       allowVideo: videoUrl ? true : (body.allowVideo ?? false),
       visaDate: visaDateVal,
       ...(wasVisaSelected && !isExplicitCancelVisa && existingCandidate?.visaOrContractNumber

@@ -38,6 +38,7 @@ const express_1 = require("express");
 const db_1 = require("../db");
 const drizzle_orm_1 = require("drizzle-orm");
 const upload_1 = require("../lib/upload");
+const cvHelpers_1 = require("../lib/cvHelpers");
 const router = (0, express_1.Router)();
 const formatCandidate = (c) => {
     if (!c)
@@ -106,7 +107,7 @@ const formatCandidate = (c) => {
             candidateIdImageUrl: c.candidateIdImageUrl || '',
             relativeIdImageUrl: c.relativeIdImageUrl || '',
             labourIdUrl: c.labourIdUrl || '',
-            salary: c.salary || '1000SR',
+            salary: (0, cvHelpers_1.resolveCandidateSalary)(c, 'SR'),
         },
         brokerId: c.brokerId,
         broker: c.broker,
@@ -128,7 +129,7 @@ const formatCandidate = (c) => {
         status: c.status,
         visaSelected: c.visaSelected,
         visaDate: c.visaDate ? new Date(c.visaDate).toISOString() : null,
-        salary: c.salary || '1000SR',
+        salary: (0, cvHelpers_1.resolveCandidateSalary)(c, 'SR'),
         deploymentCountry: c.deploymentCountry || null,
         cvDownloaded: false,
     };

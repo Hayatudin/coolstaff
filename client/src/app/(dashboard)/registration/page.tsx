@@ -307,8 +307,13 @@ function RegistrationContent() {
       const promoWorkExp = cvExp.length > 0 ? cvExp : (quickExp.length > 0 ? quickExp : emptyPersonalInfo.workExperience);
 
       const resolvedEducation = extractedData?.educationLevel || quickRegistration.educationLevel || '';
+      const hasPromoExp = promoWorkExp.some(
+        (e: any) => e?.experienceStatus === 'Have experience' || (e?.country && String(e.country).trim() !== '' && String(e.country).trim() !== '-')
+      );
 
-      setPersonalInfo(prev => ({
+      setPersonalInfo(prev => {
+        const isDefaultSal = !prev.salary || /^(1000|1200)(\s*(sr|sar))?$/i.test(String(prev.salary).trim());
+        return {
         ...prev,
         idNumber: extractedData?.passportNumber || quickRegistration.passportNumber || prev.idNumber,
         job: extractedData?.job
@@ -353,7 +358,9 @@ function RegistrationContent() {
         relativeIdImageUrl: quickRegistration.relativeIdImageUrl || '',
         additionalPhones: prev.additionalPhones,
         workExperience: promoWorkExp,
-      }));
+        salary: isDefaultSal ? (hasPromoExp ? '1200SR' : '1000SR') : prev.salary,
+      };
+      });
 
       setPassportImage(quickRegistration.passportImageUrl || null);
       setVideoUrl(quickRegistration.videoUrl || '');
@@ -754,6 +761,11 @@ function RegistrationContent() {
           finalWorkExp = prev.workExperience || [{ experienceStatus: 'New', country: '', yearsOfExperience: '' }];
         }
 
+        const hasExtractedExp = Array.isArray(finalWorkExp) && finalWorkExp.some(
+          (e: any) => e?.experienceStatus === 'Have experience' || (e?.country && String(e.country).trim() !== '' && String(e.country).trim() !== '-')
+        );
+        const isDefaultSal = !prev.salary || /^(1000|1200)(\s*(sr|sar))?$/i.test(String(prev.salary).trim());
+
         return {
           ...prev,
           idNumber: data.passportNumber || quickReg?.passportNumber || prev.idNumber,
@@ -785,6 +797,7 @@ function RegistrationContent() {
           laborID: (quickReg ? (quickReg.laborID || quickReg.laborId) : '') || prev.laborID || '',
           candidateIdImageUrl: (quickReg ? quickReg.candidateIdImageUrl : '') || prev.candidateIdImageUrl || '',
           relativeIdImageUrl: (quickReg ? quickReg.relativeIdImageUrl : '') || prev.relativeIdImageUrl || '',
+          salary: isDefaultSal ? (hasExtractedExp ? '1200SR' : '1000SR') : prev.salary,
         };
       });
 
@@ -805,7 +818,21 @@ function RegistrationContent() {
   };
 
   const handlePersonalChange = (field: keyof CandidatePersonalInfo, value: string | string[] | number) => {
-    setPersonalInfo(prev => ({ ...prev, [field]: value }));
+    setPersonalInfo(prev => {
+      const next = { ...prev, [field]: value };
+      if (field === 'workExperience' && Array.isArray(value)) {
+        const hasExp = (value as any[]).some(
+          (e: any) =>
+            e?.experienceStatus === 'Have experience' ||
+            (e?.country && String(e.country).trim() !== '' && String(e.country).trim() !== '-')
+        );
+        const currentSal = String(prev.salary ?? '').trim();
+        if (!currentSal || /^(1000|1200)(\s*(sr|sar))?$/i.test(currentSal)) {
+          next.salary = hasExp ? '1200SR' : '1000SR';
+        }
+      }
+      return next;
+    });
   };
 
   const showSubmitError = useCallback((errInfo: { title: string; message: string; isNetwork: boolean }) => {

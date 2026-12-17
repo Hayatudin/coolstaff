@@ -247,6 +247,10 @@ export default function PersonalInfoForm({
     onChange('additionalPhones', updated);
   };
 
+  const hasAnyExperience = (data.workExperience || []).some(
+    (e: any) => e?.experienceStatus === 'Have experience' || (e?.country && String(e.country).trim() !== '' && String(e.country).trim() !== '-')
+  );
+
   return (
     <div className="space-y-10 animate-slide-in-right max-w-5xl mx-auto">
 
@@ -461,7 +465,7 @@ export default function PersonalInfoForm({
           {/* Row 5 */}
           <Input label="Height (cm)" type="text" value={data.height || ''} onChange={e => onChange('height', e.target.value)} placeholder="e.g. 160" />
           <Input label="Weight (kg)" type="text" value={data.weight || ''} onChange={e => onChange('weight', e.target.value)} placeholder="e.g. 55" />
-          <Input label="Salary" type="text" value={data.salary || '1000SR'} onChange={e => onChange('salary', e.target.value)} placeholder="e.g. 1000SR" />
+          <Input label="Salary" type="text" value={data.salary || (hasAnyExperience ? '1200SR' : '1000SR')} onChange={e => onChange('salary', e.target.value)} placeholder={hasAnyExperience ? 'e.g. 1200SR' : 'e.g. 1000SR'} />
 
           {/* Row 6 */}
           <div>

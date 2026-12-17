@@ -2,7 +2,7 @@ import React from 'react';
 import { Candidate } from '@/types';
 import CVVideoFooter from '../CVVideoFooter';
 import QRCode from '../QRCode';
-import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
+import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateSalary, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
 
 interface CVTemplateProps {
   candidate: Candidate;
@@ -143,7 +143,7 @@ export default function VisionTemplate({ candidate, facePhoto, fullBodyPhoto }: 
                 <tr>
                   <td className="border-b border-r border-[#0a5c4e] px-2 py-1.5 font-extrabold text-black bg-slate-50 w-[15%] text-[11.5px]">Monthly Salary</td>
                   <td className="border-b border-r border-[#0a5c4e] px-2 py-1.5 text-center font-black text-black bg-[#e8f5e9] w-[15%] text-[12.5px]">
-                    {candidate.salary || candidate.personalInfo?.salary || '1000SAR'}
+                    {resolveCandidateSalary(candidate, 'SAR')}
                   </td>
                   <td className="border-b border-r border-[#0a5c4e] px-2 py-1.5 text-right font-extrabold text-black bg-slate-50 font-serif w-[15%] text-[11.5px]" dir="rtl">الراتب الشهري</td>
                   <td className="border-b border-r border-[#0a5c4e] px-2 py-1.5 font-extrabold text-black bg-slate-50 w-[18%] text-[11.5px]">Contract Period</td>

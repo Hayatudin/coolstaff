@@ -9,6 +9,7 @@ import {
 } from '../db';
 import { eq, inArray, and, ne } from 'drizzle-orm';
 import { uploadToLocal } from '../lib/upload';
+import { resolveCandidateSalary } from '../lib/cvHelpers';
 
 const router = Router();
 
@@ -71,7 +72,7 @@ const formatCandidate = (c: any) => {
       candidateIdImageUrl: c.candidateIdImageUrl || '',
       relativeIdImageUrl: c.relativeIdImageUrl || '',
       labourIdUrl: c.labourIdUrl || '',
-      salary: c.salary || '1000SR',
+      salary: resolveCandidateSalary(c, 'SR'),
     },
     brokerId: c.brokerId,
     broker: c.broker,
@@ -93,7 +94,7 @@ const formatCandidate = (c: any) => {
     status: c.status,
     visaSelected: c.visaSelected,
     visaDate: c.visaDate ? new Date(c.visaDate).toISOString() : null,
-    salary: c.salary || '1000SR',
+    salary: resolveCandidateSalary(c, 'SR'),
     deploymentCountry: c.deploymentCountry || null,
     cvDownloaded: false as boolean,
   };

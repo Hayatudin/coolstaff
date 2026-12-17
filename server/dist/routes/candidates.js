@@ -7,6 +7,7 @@ const upload_1 = require("../lib/upload");
 const auth_helper_1 = require("../lib/auth-helper");
 const crypto_1 = require("../lib/crypto");
 const leader_sync_1 = require("../lib/leader-sync");
+const cvHelpers_1 = require("../lib/cvHelpers");
 const router = (0, express_1.Router)();
 const VALID_AGENCY_TEMPLATES = ['ussus', 'al-shablan', 'al-shablan-2', 'alm', 'almala', 'arous', 'darbasel', 'kuwait-daera', 'ka7', 'ku2', 'ma', 'ra', 'rs', 'vision'];
 const normalizeTemplateId = (val) => {
@@ -290,7 +291,7 @@ router.get('/', async (req, res) => {
                     relativeIdImageUrl: (0, crypto_1.encryptPath)(sanitizeDataUrl(c.relativeIdImageUrl)),
                     labourIdUrl: (0, crypto_1.encryptPath)(sanitizeDataUrl(actualLabourIdUrl)),
                     laborID: laborIdText || null,
-                    salary: c.salary || '1000SR',
+                    salary: (0, cvHelpers_1.resolveCandidateSalary)(c, 'SR'),
                 },
                 passportImageUrl: (0, crypto_1.encryptPath)(c.passportImageUrl),
                 facePhotoUrl: (0, crypto_1.encryptPath)(facePhotoUrlVal),
@@ -314,7 +315,7 @@ router.get('/', async (req, res) => {
                 broker: brokerMap.get(c.brokerId) || null,
                 visaSelected: c.visaSelected === 1 || c.visaSelected === true,
                 visaDate: c.visaDate ? new Date(c.visaDate).toISOString() : null,
-                salary: c.salary || '1000SR',
+                salary: (0, cvHelpers_1.resolveCandidateSalary)(c, 'SR'),
                 price: isSuperAdmin ? (c.price || null) : null,
                 generatedCVs: cvMap.get(c.id) || [],
                 latestCVTemplate: (cvMap.get(c.id)?.[0]?.templateId) || null,
@@ -692,7 +693,11 @@ router.post('/', async (req, res) => {
             labourIdUrl: resolvedLabourIdUrl || null,
             laborID: laborIdVal || null,
             status: safeNonNullString(body.status, 'pending'),
-            salary: safeNonNullString(personalInfoInput.salary, '1000SR'),
+            salary: (0, cvHelpers_1.resolveCandidateSalary)({
+                salary: personalInfoInput.salary,
+                workExperience: personalInfoInput.workExperience,
+                nationality: passportDataInput.nationality,
+            }, 'SR'),
             agency: candidateAgency,
             deploymentCountry: candidateDeploymentCountry || null,
             brokerId: finalBrokerId || null,
@@ -961,7 +966,7 @@ router.get('/:id', async (req, res) => {
                 relativeIdImageUrl: (0, crypto_1.encryptPath)(c.relativeIdImageUrl),
                 labourIdUrl: (0, crypto_1.encryptPath)(actualLabourIdUrl),
                 laborID: laborIdText || null,
-                salary: c.salary || '1000SR',
+                salary: (0, cvHelpers_1.resolveCandidateSalary)(c, 'SR'),
             },
             passportImageUrl: (0, crypto_1.encryptPath)(c.passportImageUrl),
             facePhotoUrl: (0, crypto_1.encryptPath)(uploadedFacePhotoUrl || c.facePhotoUrl),
@@ -983,7 +988,7 @@ router.get('/:id', async (req, res) => {
             broker: broker,
             visaSelected: c.visaSelected === 1 || c.visaSelected === true,
             visaDate: c.visaDate ? new Date(c.visaDate).toISOString() : null,
-            salary: c.salary || '1000SR',
+            salary: (0, cvHelpers_1.resolveCandidateSalary)(c, 'SR'),
             isFlagged: c.isFlagged === 1 || c.isFlagged === true,
             isLocked: candidateIsLocked || (broker?.isLocked || false),
             cvDownloaded: candidateCvDownloaded,
@@ -1122,7 +1127,13 @@ router.put('/:id', async (req, res) => {
                         : null,
                 }
                 : {}),
-            salary: body.personalInfo?.salary || '1000SR',
+            salary: (0, cvHelpers_1.resolveCandidateSalary)({
+                salary: body.personalInfo?.salary ?? existingCandidate?.salary,
+                workExperience: Array.isArray(body.personalInfo?.workExperience)
+                    ? body.personalInfo.workExperience
+                    : existingCandidate?.workExperience,
+                nationality: body.passportData?.nationality ?? existingCandidate?.nationality,
+            }, 'SR'),
             allowVideo: videoUrl ? true : (body.allowVideo ?? false),
             visaDate: visaDateVal,
             ...(wasVisaSelected && !isExplicitCancelVisa && existingCandidate?.visaOrContractNumber

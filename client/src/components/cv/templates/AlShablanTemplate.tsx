@@ -1,6 +1,6 @@
 import React from 'react';
 import { Candidate } from '@/types';
-import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
+import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateSalary, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
 
 interface CVTemplateProps {
   candidate: Candidate;
@@ -96,7 +96,7 @@ export default function AlShablanTemplate({ candidate, facePhoto, fullBodyPhoto 
   const candidateCode = (candidate.personalInfo as any)?.code || (candidate.passportData?.passportNumber ? `PS – ASH: ${candidate.passportData.passportNumber}` : 'PS – ASH: 1959');
 
   // Salary & Contract
-  const salary = candidate.salary || candidate.personalInfo?.salary || '400 USD';
+  const salary = resolveCandidateSalary(candidate, 'SR');
   const passportNumber = candidate.passportData?.passportNumber || '';
   const dateOfIssue = formatDateFull(candidate.passportData?.dateOfIssue) || '';
   const dateOfExpiry = formatDateFull(candidate.passportData?.dateOfExpiry) || '';

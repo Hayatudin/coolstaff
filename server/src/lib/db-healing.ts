@@ -762,5 +762,29 @@ export async function ensureDatabaseSchema() {
     console.warn('⚠️ DeploymentCountry check warning:', countryErr.message || countryErr);
   }
 
+  // Sync Candidate.salary with experience status (1200SR if experienced, 1000SR if not experienced)
+  try {
+    const { resolveCandidateSalary } = await import('./cvHelpers');
+    const [salRows]: any = await executeRaw(
+      `SELECT \`id\`, \`salary\`, \`workExperience\`, \`nationality\` FROM \`Candidate\``
+    );
+    if (Array.isArray(salRows) && salRows.length > 0) {
+      let updatedSalCount = 0;
+      for (const row of salRows) {
+        const expected = resolveCandidateSalary(row, 'SR');
+        const current = String(row.salary || '').trim();
+        if (current !== expected) {
+          await executeRaw('UPDATE `Candidate` SET `salary` = ? WHERE `id` = ?', [expected, row.id]);
+          updatedSalCount++;
+        }
+      }
+      if (updatedSalCount > 0) {
+        console.log(`✅ Synced experience-based salary (1200SR/1000SR) for ${updatedSalCount} Candidate record(s).`);
+      }
+    }
+  } catch (salErr: any) {
+    console.warn('⚠️ Experience-based salary sync warning:', salErr.message || salErr);
+  }
+
   console.log('✅ Database self-healing complete.');
 }

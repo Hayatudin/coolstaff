@@ -3,6 +3,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.DESTINATION_WORK_COUNTRIES = exports.COUNTRY_TO_DEMONYM_MAP = void 0;
 exports.resolveCandidateNationality = resolveCandidateNationality;
 exports.resolveCandidateWorkExperience = resolveCandidateWorkExperience;
+exports.isCandidateExperienced = isCandidateExperienced;
+exports.resolveCandidateSalary = resolveCandidateSalary;
 exports.COUNTRY_TO_DEMONYM_MAP = {
     'ETHIOPIA': 'ETHIOPIAN',
     'ETHIOPIAN': 'ETHIOPIAN',
@@ -237,4 +239,46 @@ function resolveCandidateWorkExperience(candidate) {
         parseExperienceText(nationalityStr, addExp);
     }
     return list;
+}
+/**
+ * Returns true when a candidate has verifiable prior work experience
+ * (used for salary tiering: 1200 for experienced, 1000 for inexperienced).
+ */
+function isCandidateExperienced(candidate) {
+    if (resolveCandidateWorkExperience(candidate).length > 0) {
+        return true;
+    }
+    let rawExp = candidate?.personalInfo?.workExperience ?? candidate?.workExperience;
+    if (typeof rawExp === 'string') {
+        try {
+            rawExp = JSON.parse(rawExp);
+        }
+        catch (_) {
+            // leave as string
+        }
+    }
+    if (Array.isArray(rawExp)) {
+        return rawExp.some((e) => e?.experienceStatus === 'Have experience' ||
+            (e?.country && String(e.country).trim() !== '' && String(e.country).trim() !== '-'));
+    }
+    return false;
+}
+/**
+ * Resolves the candidate's monthly salary:
+ * - Experienced candidates -> 1200 + suffix (default '1200SR')
+ * - Inexperienced candidates -> 1000 + suffix (default '1000SR')
+ * Preserves any explicit custom salary that is not a generic default value.
+ */
+function resolveCandidateSalary(candidate, unitSuffix = 'SR') {
+    const experienced = isCandidateExperienced(candidate);
+    const raw = String(candidate?.salary ?? candidate?.personalInfo?.salary ?? '').trim();
+    const isDefaultOrEmpty = !raw ||
+        raw === '-' ||
+        raw === '400 USD' ||
+        /^1[,.]?000(\s*(sr|sar))?$/i.test(raw) ||
+        /^1[,.]?200(\s*(sr|sar))?$/i.test(raw);
+    if (!isDefaultOrEmpty) {
+        return raw;
+    }
+    return `${experienced ? '1200' : '1000'}${unitSuffix}`;
 }

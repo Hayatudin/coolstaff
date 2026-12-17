@@ -2,7 +2,7 @@ import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, Image
 import { getFileUrl } from './utils';
 import { Candidate } from '../types';
 import QRCode from 'qrcode';
-import { resolveCandidateNationality, resolveCandidateWorkExperience } from './cvHelpers';
+import { resolveCandidateNationality, resolveCandidateSalary, resolveCandidateWorkExperience } from './cvHelpers';
 
 // Helper to generate QR code as PNG ArrayBuffer
 async function generateQRBuffer(text: string): Promise<ArrayBuffer | null> {
@@ -268,7 +268,7 @@ export async function generateAlShablanNativeDocx(candidate: Candidate, facePhot
                           createDataRow("Full Name", fullName),
                           createDataRow("Religion", candidate.personalInfo?.religion?.toUpperCase() || ""),
                           createDataRow("Position Desired", candidate.personalInfo?.job?.toUpperCase() || "HOUSE MAID"),
-                          createDataRow("Salary", "-"),
+                          createDataRow("Salary", resolveCandidateSalary(candidate, 'SR')),
                           createDataRow("Age", age),
                           createDataRow("Sex", candidate.passportData?.gender || "Female"),
                         ]

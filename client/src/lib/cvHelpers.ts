@@ -265,3 +265,47 @@ export function resolveCandidatePhotos(
   const resolvedFullBody = rawFullBody ? getFileUrl(rawFullBody) || null : resolvedFace;
   return { face: resolvedFace, fullBody: resolvedFullBody };
 }
+
+/**
+ * Returns true when a candidate has verifiable prior work experience
+ * (used for salary tiering: 1200 for experienced, 1000 for inexperienced).
+ */
+export function isCandidateExperienced(candidate: any): boolean {
+  if (resolveCandidateWorkExperience(candidate).length > 0) {
+    return true;
+  }
+  const rawExp = candidate?.personalInfo?.workExperience ?? candidate?.workExperience;
+  if (Array.isArray(rawExp)) {
+    return rawExp.some(
+      (e: any) =>
+        e?.experienceStatus === 'Have experience' ||
+        (e?.country && String(e.country).trim() !== '' && String(e.country).trim() !== '-')
+    );
+  }
+  return false;
+}
+
+/**
+ * Resolves the candidate's monthly salary:
+ * - Experienced candidates -> 1200 + suffix (default '1200SR')
+ * - Inexperienced candidates -> 1000 + suffix (default '1000SR')
+ * Preserves any explicit custom salary that is not a generic default value.
+ */
+export function resolveCandidateSalary(
+  candidate: any,
+  unitSuffix: 'SR' | 'SAR' | ' SAR' = 'SR'
+): string {
+  const experienced = isCandidateExperienced(candidate);
+  const raw = String(candidate?.salary ?? candidate?.personalInfo?.salary ?? '').trim();
+  const isDefaultOrEmpty =
+    !raw ||
+    raw === '-' ||
+    raw === '400 USD' ||
+    /^1[,.]?000(\s*(sr|sar))?$/i.test(raw) ||
+    /^1[,.]?200(\s*(sr|sar))?$/i.test(raw);
+
+  if (!isDefaultOrEmpty) {
+    return raw;
+  }
+  return `${experienced ? '1200' : '1000'}${unitSuffix}`;
+}

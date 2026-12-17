@@ -1,7 +1,7 @@
 import React from 'react';
 import { Candidate } from '@/types';
 import CVVideoFooter from '../CVVideoFooter';
-import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
+import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateSalary, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
 
 interface CVTemplateProps {
   candidate: Candidate;
@@ -137,7 +137,7 @@ export default function UssusTemplate({ candidate, facePhoto, fullBodyPhoto }: C
             </div>
             <div>
               <span className="font-bold">MONTHLY SALARY: </span>
-              <span className="font-extrabold text-black uppercase">{candidate.salary || candidate.personalInfo?.salary || '1000 SAR'}</span>
+              <span className="font-extrabold text-black uppercase">{resolveCandidateSalary(candidate, ' SAR')}</span>
             </div>
             <div>
               <span className="font-bold">PHONE NUMBER: </span>
