@@ -1,4 +1,74 @@
-import { getFileUrl } from '@/lib/utils';
+import { convertImageToBase64, getFileUrl } from '@/lib/utils';
+
+export const FAST_ZIP_FILE_OPTIONS = { compression: 'STORE' as const };
+export const FAST_ZIP_GENERATE_OPTIONS = { type: 'blob' as const, compression: 'STORE' as const };
+
+/**
+ * Inlines non-data-URL images inside an offscreen CV render node using a shared cache
+ * so html-to-image does not re-fetch static template headers/backgrounds per candidate.
+ */
+export async function inlineOffscreenElementImages(
+  element: HTMLElement,
+  cache: Map<string, Promise<string | null>>
+): Promise<void> {
+  const imgs = Array.from(element.querySelectorAll('img'));
+  await Promise.all(
+    imgs.map(async (img) => {
+      const src = img.getAttribute('src') || img.src;
+      if (!src || src.startsWith('data:')) return;
+      try {
+        const dataUrl = await convertImageToBase64(src, cache);
+        if (dataUrl && dataUrl.startsWith('data:') && img.src !== dataUrl) {
+          img.src = dataUrl;
+          if (typeof img.decode === 'function') {
+            await img.decode().catch(() => {});
+          }
+        }
+      } catch {
+        // Leave existing src intact if pre-conversion fails
+      }
+    })
+  );
+}
+
+/**
+ * Preloads candidate photos for a chunk with a shared per-batch URL cache
+ * so identical face/body/passport URLs are fetched only once.
+ */
+export async function preloadCandidateBatchImages(
+  chunk: any[],
+  cache: Map<string, Promise<string | null>>,
+  options?: {
+    includePassport?: boolean;
+    getCvOverride?: (candidate: any) => any;
+  }
+): Promise<Record<string, { face: string | null; body: string | null; passport?: string | null }>> {
+  const entries = await Promise.all(
+    chunk.map(async (candidate: any) => {
+      const cvOverride = options?.getCvOverride ? options.getCvOverride(candidate) : candidate.generatedCVs?.[0];
+      const faceUrl = cvOverride?.facePhotoUrl || candidate.facePhotoUrl || candidate.passportImageUrl;
+      const bodyUrl = cvOverride?.fullBodyPhotoUrl || candidate.fullBodyPhotoUrl || faceUrl;
+
+      if (options?.includePassport) {
+        const passportUrl = candidate.passportImageUrl || faceUrl;
+        const [face, body, passport] = await Promise.all([
+          convertImageToBase64(faceUrl, cache),
+          convertImageToBase64(bodyUrl, cache),
+          convertImageToBase64(passportUrl, cache),
+        ]);
+        return [candidate.id, { face, body, passport }] as const;
+      }
+
+      const [face, body] = await Promise.all([
+        convertImageToBase64(faceUrl, cache),
+        convertImageToBase64(bodyUrl, cache),
+      ]);
+      return [candidate.id, { face, body }] as const;
+    })
+  );
+
+  return Object.fromEntries(entries);
+}
 
 export interface CvFileNameOptions {
   candidate?: any;

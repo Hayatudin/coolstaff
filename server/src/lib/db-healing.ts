@@ -786,5 +786,12 @@ export async function ensureDatabaseSchema() {
     console.warn('⚠️ Experience-based salary sync warning:', salErr.message || salErr);
   }
 
+  // Normalize any legacy 'P-001' Passport Only shelf numbers to 5-digit '00001' format
+  try {
+    await executeRaw(
+      `UPDATE \`Passport\` SET \`shelfNo\` = LPAD(SUBSTRING(\`shelfNo\`, 3), 5, '0') WHERE \`shelfNo\` LIKE 'P-%'`
+    );
+  } catch (_) {}
+
   console.log('✅ Database self-healing complete.');
 }

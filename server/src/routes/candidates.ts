@@ -929,30 +929,16 @@ router.get('/by-passport/:passportNumber', async (req: Request, res: Response) =
       [passportNumber]
     );
 
-    if (rows && rows.length > 0) {
-      const c = rows[0];
-      return res.json({
-        found: true,
-        source: 'candidate',
-        fullName: `${c.surname} ${c.givenNames}`.trim().toUpperCase()
-      });
+    if (!rows || rows.length === 0) {
+      return res.json({ found: false, source: null });
     }
 
-    const [qrRows]: any = await pool.query(
-      'SELECT givenNames, surname FROM `QuickRegistration` WHERE UPPER(TRIM(`passportNumber`)) = UPPER(TRIM(?)) LIMIT 1',
-      [passportNumber]
-    );
-
-    if (qrRows && qrRows.length > 0) {
-      const q = qrRows[0];
-      return res.json({
-        found: true,
-        source: 'quickRegistration',
-        fullName: `${q.surname || ''} ${q.givenNames || ''}`.trim().toUpperCase()
-      });
-    }
-
-    return res.json({ found: false, source: null });
+    const c = rows[0];
+    return res.json({
+      found: true,
+      source: 'candidate',
+      fullName: `${c.surname} ${c.givenNames}`.trim().toUpperCase()
+    });
   } catch (err: any) {
     console.error('Failed to lookup candidate by passport:', err);
     res.status(500).json({ error: 'Failed to look up candidate: ' + err.message });

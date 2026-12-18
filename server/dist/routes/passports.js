@@ -30,8 +30,8 @@ const getNextShelfNo = async (isRegisteredInSystem) => {
     }
     try {
         const querySql = isRegisteredInSystem
-            ? "SELECT MAX(CAST(shelfNo AS UNSIGNED)) AS maxShelf FROM `Passport` WHERE `shelfNo` REGEXP '^[0-9]+$'"
-            : "SELECT MAX(CAST(SUBSTRING(shelfNo, 3) AS UNSIGNED)) AS maxShelf FROM `Passport` WHERE `shelfNo` LIKE 'P-%'";
+            ? "SELECT MAX(CAST(shelfNo AS UNSIGNED)) AS maxShelf FROM `Passport` WHERE `shelfNo` REGEXP '^[0-9]{1,4}$'"
+            : "SELECT MAX(CASE WHEN `shelfNo` LIKE 'P-%' THEN CAST(SUBSTRING(`shelfNo`, 3) AS UNSIGNED) WHEN `shelfNo` REGEXP '^[0-9]{5,}$' THEN CAST(`shelfNo` AS UNSIGNED) ELSE 0 END) AS maxShelf FROM `Passport`";
         const [rows] = await db_1.pool.query(querySql);
         const dbMax = rows[0]?.maxShelf ? Number(rows[0].maxShelf) : 0;
         if (dbMax > currentCounter) {
@@ -42,8 +42,9 @@ const getNextShelfNo = async (isRegisteredInSystem) => {
         console.warn('Could not query max shelfNo from Passport table:', dbErr);
     }
     const nextNum = currentCounter + 1;
-    const padded = String(nextNum).padStart(3, '0');
-    const shelfNoStr = isRegisteredInSystem ? padded : `P-${padded}`;
+    const shelfNoStr = isRegisteredInSystem
+        ? String(nextNum).padStart(3, '0')
+        : String(nextNum).padStart(5, '0');
     try {
         fs_1.default.writeFileSync(counterFilePath, JSON.stringify({ counter: nextNum }), 'utf8');
     }
@@ -55,13 +56,7 @@ const getNextShelfNo = async (isRegisteredInSystem) => {
 const PLACEHOLDER_NAMES = new Set(['', 'PASSPORT ONLY', 'UNREGISTERED', 'UNREGISTERED PASSPORT']);
 async function loadSystemRegisteredMap() {
     const registeredMap = new Map();
-    const [qrRows] = await db_1.pool.query('SELECT UPPER(TRIM(passportNumber)) AS pNo, surname, givenNames FROM `QuickRegistration` WHERE passportNumber IS NOT NULL AND TRIM(passportNumber) != ""');
-    for (const r of qrRows || []) {
-        if (!r.pNo)
-            continue;
-        const fullName = `${r.surname || ''} ${r.givenNames || ''}`.trim().toUpperCase();
-        registeredMap.set(r.pNo, { fullName, source: 'quickRegistration' });
-    }
+    // Only check the Candidate table (QuickRegistration pending records stay in Passport Only)
     const [candRows] = await db_1.pool.query('SELECT UPPER(TRIM(passportNumber)) AS pNo, surname, givenNames FROM `Candidate` WHERE passportNumber IS NOT NULL AND TRIM(passportNumber) != ""');
     for (const r of candRows || []) {
         if (!r.pNo)
@@ -79,15 +74,6 @@ async function lookupSystemPassport(cleanPassportNumber) {
             foundInSystem: true,
             source: 'candidate',
             fullName: `${c.surname || ''} ${c.givenNames || ''}`.trim().toUpperCase(),
-        };
-    }
-    const [qrRows] = await db_1.pool.query('SELECT surname, givenNames FROM `QuickRegistration` WHERE UPPER(TRIM(passportNumber)) = ? LIMIT 1', [cleanPassportNumber]);
-    if (qrRows && qrRows.length > 0) {
-        const q = qrRows[0];
-        return {
-            foundInSystem: true,
-            source: 'quickRegistration',
-            fullName: `${q.surname || ''} ${q.givenNames || ''}`.trim().toUpperCase(),
         };
     }
     return { foundInSystem: false, source: null, fullName: '' };

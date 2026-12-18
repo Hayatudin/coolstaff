@@ -14,7 +14,17 @@ import {
 import LeaderPickerList from '@/components/ui/LeaderPickerList';
 import * as XLSX from 'xlsx';
 import { cn, getFileUrl, convertImageToBase64 } from '@/lib/utils';
-import { buildCvFileName, dataUrlToBlob, downloadBlob, downloadCvWithVideo, fetchCandidateVideoAsset } from '@/lib/cvDownload';
+import {
+  buildCvFileName,
+  dataUrlToBlob,
+  downloadBlob,
+  downloadCvWithVideo,
+  FAST_ZIP_FILE_OPTIONS,
+  FAST_ZIP_GENERATE_OPTIONS,
+  fetchCandidateVideoAsset,
+  inlineOffscreenElementImages,
+  preloadCandidateBatchImages,
+} from '@/lib/cvDownload';
 import CvDownloadOptionModal, { CvDownloadPromptState } from '@/components/modals/CvDownloadOptionModal';
 import { api } from '@/lib/api';
 import Button from '@/components/ui/Button';
@@ -2091,7 +2101,7 @@ const normalizeLanguageName = (lang: string): string => {
         let status = 'processing';
         while (status === 'processing' || status === 'pending') {
           if (isCancelledRef.current) throw new Error('Cancelled');
-          await bgWait(1500);
+          await bgWait(500);
           if (isCancelledRef.current) throw new Error('Cancelled');
           const statusRes = await api(`/api/cv/bulk-generate/status/${jobId}`);
           if (!statusRes.ok) throw new Error('Failed to fetch processing status');
@@ -2143,32 +2153,42 @@ const normalizeLanguageName = (lang: string): string => {
         const { jsPDF } = await import('jspdf');
         const zip = new JSZip();
 
-        const CHUNK_SIZE = 5;
+        const CHUNK_SIZE = 8;
+        const b64Cache = new Map<string, Promise<string | null>>();
+        const cvByCandidateId = new Map<string, any>();
+        for (const cv of cvs) {
+          if (cv.candidateId && !cvByCandidateId.has(cv.candidateId)) {
+            cvByCandidateId.set(cv.candidateId, cv);
+          }
+        }
+        const photoOptions = {
+          includePassport: true,
+          getCvOverride: (candidate: any) => cvByCandidateId.get(candidate.id),
+        };
         const failedCandidates: { name: string; reason: string }[] = [];
         let renderedCount = 0;
+
+        let nextChunkImagesPromise: Promise<Record<string, any>> | null =
+          candidatesData.length > 0
+            ? preloadCandidateBatchImages(candidatesData.slice(0, CHUNK_SIZE), b64Cache, photoOptions)
+            : null;
 
         for (let i = 0; i < candidatesData.length; i += CHUNK_SIZE) {
           if (isCancelledRef.current) throw new Error('Cancelled');
           const chunk = candidatesData.slice(i, i + CHUNK_SIZE);
 
-          // Preload face, body, and passport photos to Base64 for this chunk
-          const preloadedForChunk: Record<string, { face: string | null; body: string | null; passport: string | null }> = {};
-          await Promise.all(chunk.map(async (candidate: any) => {
-            const correspondingCv = cvs.find(cv => cv.candidateId === candidate.id);
-            const faceUrl = correspondingCv?.facePhotoUrl || candidate.facePhotoUrl || candidate.passportImageUrl;
-            const bodyUrl = correspondingCv?.fullBodyPhotoUrl || candidate.fullBodyPhotoUrl || faceUrl;
-            const passportUrl = candidate.passportImageUrl || faceUrl;
-            const [face, body, passport] = await Promise.all([
-              convertImageToBase64(faceUrl),
-              convertImageToBase64(bodyUrl),
-              convertImageToBase64(passportUrl)
-            ]);
-            preloadedForChunk[candidate.id] = { face, body, passport };
-          }));
-          setBulkB64Images(prev => ({ ...prev, ...preloadedForChunk }));
+          const preloadedForChunk = await (nextChunkImagesPromise ||
+            preloadCandidateBatchImages(chunk, b64Cache, photoOptions));
 
+          const nextChunk = candidatesData.slice(i + CHUNK_SIZE, i + CHUNK_SIZE * 2);
+          nextChunkImagesPromise =
+            nextChunk.length > 0
+              ? preloadCandidateBatchImages(nextChunk, b64Cache, photoOptions)
+              : null;
+
+          setBulkB64Images(prev => ({ ...prev, ...preloadedForChunk }));
           setRenderingCandidates(chunk);
-          await bgWait(150);
+          await bgWait(25);
 
           await Promise.all(chunk.map(async (candidate: any) => {
             if (isCancelledRef.current) return;
@@ -2196,6 +2216,7 @@ const normalizeLanguageName = (lang: string): string => {
 
               if (isCancelledRef.current) return;
               const videoAssetPromise = includeVideo ? fetchCandidateVideoAsset(candidate) : Promise.resolve(null);
+              await inlineOffscreenElementImages(element, b64Cache);
               const dataUrl = await htmlToImage.toJpeg(element, {
                 quality: 0.90,
                 backgroundColor: '#ffffff',
@@ -2207,7 +2228,7 @@ const normalizeLanguageName = (lang: string): string => {
 
               if (isCancelledRef.current) return;
               if (format === 'jpg') {
-                zip.file(`${safeName}.jpg`, dataUrlToBlob(dataUrl));
+                zip.file(`${safeName}.jpg`, dataUrlToBlob(dataUrl), FAST_ZIP_FILE_OPTIONS);
               } else {
                 const pdf = new jsPDF('p', 'mm', 'a4');
                 const pdfW = pdf.internal.pageSize.getWidth();
@@ -2218,12 +2239,12 @@ const normalizeLanguageName = (lang: string): string => {
                   pdf.addPage();
                   pdf.addImage(dataUrl, 'JPEG', 0, -297, pdfW, totalH);
                 }
-                zip.file(`${safeName}.pdf`, pdf.output('blob'));
+                zip.file(`${safeName}.pdf`, pdf.output('blob'), FAST_ZIP_FILE_OPTIONS);
               }
 
               const videoAsset = await videoAssetPromise;
               if (includeVideo && !isCancelledRef.current && videoAsset) {
-                zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.blob, { compression: 'STORE' });
+                zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.blob, FAST_ZIP_FILE_OPTIONS);
               }
             } catch (err: any) {
               console.error(`Failed rendering CV for ${candidateName}:`, err);
@@ -2258,7 +2279,7 @@ const normalizeLanguageName = (lang: string): string => {
         if (isCancelledRef.current) throw new Error('Cancelled');
         setRenderingCandidates([]);
         setDownloadTask(prev => prev ? { ...prev, status: 'generating_zip', message: 'Generating ZIP file...' } : null);
-        const zipBlob = await zip.generateAsync({ type: 'blob' });
+        const zipBlob = await zip.generateAsync(FAST_ZIP_GENERATE_OPTIONS);
         
         if (isCancelledRef.current) throw new Error('Cancelled');
         const url = window.URL.createObjectURL(zipBlob);
@@ -2297,6 +2318,7 @@ const normalizeLanguageName = (lang: string): string => {
     } finally {
       setIsDownloadingAll(false);
       setRenderingCandidates([]);
+      timerWorker.terminate();
     }
     };
 

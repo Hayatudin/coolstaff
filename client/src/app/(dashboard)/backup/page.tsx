@@ -10,7 +10,17 @@ import {
   FileDown, Image as ImageIcon, ChevronDown, PackageOpen, Lock, Eye, Search, Filter
 } from 'lucide-react';
 import { cn, getFileUrl, convertImageToBase64 } from '@/lib/utils';
-import { buildCvFileName, dataUrlToBlob, downloadBlob, downloadCvWithVideo, fetchCandidateVideoAsset } from '@/lib/cvDownload';
+import {
+  buildCvFileName,
+  dataUrlToBlob,
+  downloadBlob,
+  downloadCvWithVideo,
+  FAST_ZIP_FILE_OPTIONS,
+  FAST_ZIP_GENERATE_OPTIONS,
+  fetchCandidateVideoAsset,
+  inlineOffscreenElementImages,
+  preloadCandidateBatchImages,
+} from '@/lib/cvDownload';
 import CvDownloadOptionModal, { CvDownloadPromptState } from '@/components/modals/CvDownloadOptionModal';
 import { api } from '@/lib/api';
 import Button from '@/components/ui/Button';
@@ -743,7 +753,7 @@ export default function BackupPage() {
 
         let status = 'processing';
         while (status === 'processing' || status === 'pending') {
-          await bgWait(1500);
+          await bgWait(500);
           const statusRes = await api(`/api/cv/bulk-generate/status/${jobId}`);
           if (!statusRes.ok) throw new Error('Failed to fetch processing status');
           const progressData = await statusRes.json();
@@ -785,26 +795,28 @@ export default function BackupPage() {
         const { jsPDF } = await import('jspdf');
         const zip = new JSZip();
 
-        const CHUNK_SIZE = 5;
+        const CHUNK_SIZE = 8;
+        const b64Cache = new Map<string, Promise<string | null>>();
+        let nextChunkImagesPromise: Promise<Record<string, any>> | null =
+          candidatesData.length > 0
+            ? preloadCandidateBatchImages(candidatesData.slice(0, CHUNK_SIZE), b64Cache)
+            : null;
+
         for (let i = 0; i < candidatesData.length; i += CHUNK_SIZE) {
           const chunk = candidatesData.slice(i, i + CHUNK_SIZE);
 
-          // Preload face and body photos to Base64 for this chunk
-          const preloadedForChunk: Record<string, { face: string | null; body: string | null }> = {};
-          await Promise.all(chunk.map(async (candidate: any) => {
-            const correspondingCv = candidate.generatedCVs?.[0] || {};
-            const faceUrl = correspondingCv?.facePhotoUrl || candidate.facePhotoUrl || candidate.passportImageUrl;
-            const bodyUrl = correspondingCv?.fullBodyPhotoUrl || candidate.fullBodyPhotoUrl || faceUrl;
-            const [face, body] = await Promise.all([
-              convertImageToBase64(faceUrl),
-              convertImageToBase64(bodyUrl)
-            ]);
-            preloadedForChunk[candidate.id] = { face, body };
-          }));
-          setBulkB64Images(prev => ({ ...prev, ...preloadedForChunk }));
+          const preloadedForChunk = await (nextChunkImagesPromise ||
+            preloadCandidateBatchImages(chunk, b64Cache));
 
+          const nextChunk = candidatesData.slice(i + CHUNK_SIZE, i + CHUNK_SIZE * 2);
+          nextChunkImagesPromise =
+            nextChunk.length > 0
+              ? preloadCandidateBatchImages(nextChunk, b64Cache)
+              : null;
+
+          setBulkB64Images(prev => ({ ...prev, ...preloadedForChunk }));
           setRenderingCandidates(chunk);
-          await bgWait(150);
+          await bgWait(25);
 
           await Promise.all(chunk.map(async (candidate: any) => {
             const element = document.getElementById(`bulk-render-${candidate.id}`);
@@ -822,15 +834,18 @@ export default function BackupPage() {
             });
 
             const videoAssetPromise = includeVideo ? fetchCandidateVideoAsset(candidate) : Promise.resolve(null);
+            await inlineOffscreenElementImages(element, b64Cache);
             const dataUrl = await htmlToImage.toJpeg(element, {
               quality: 0.90,
               backgroundColor: '#ffffff',
-              pixelRatio: 1.5,
+              pixelRatio: 1.0,
+              fontEmbedCSS: '',
+              cacheBust: false,
               imagePlaceholder: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
             });
 
             if (format === 'jpg') {
-              zip.file(`${safeName}.jpg`, dataUrlToBlob(dataUrl));
+              zip.file(`${safeName}.jpg`, dataUrlToBlob(dataUrl), FAST_ZIP_FILE_OPTIONS);
             } else {
               const pdf = new jsPDF('p', 'mm', 'a4');
               const pdfW = pdf.internal.pageSize.getWidth();
@@ -841,12 +856,12 @@ export default function BackupPage() {
                 pdf.addPage();
                 pdf.addImage(dataUrl, 'JPEG', 0, -297, pdfW, totalH);
               }
-              zip.file(`${safeName}.pdf`, pdf.output('blob'));
+              zip.file(`${safeName}.pdf`, pdf.output('blob'), FAST_ZIP_FILE_OPTIONS);
             }
 
             const videoAsset = await videoAssetPromise;
             if (includeVideo && videoAsset) {
-              zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.blob, { compression: 'STORE' });
+              zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.blob, FAST_ZIP_FILE_OPTIONS);
             }
           }));
 
@@ -855,7 +870,7 @@ export default function BackupPage() {
 
         setRenderingCandidates([]);
         showToast('Generating ZIP file...', 'success', false);
-        const zipBlob = await zip.generateAsync({ type: 'blob' });
+        const zipBlob = await zip.generateAsync(FAST_ZIP_GENERATE_OPTIONS);
         const url = window.URL.createObjectURL(zipBlob);
         const a = document.createElement('a');
         a.href = url;

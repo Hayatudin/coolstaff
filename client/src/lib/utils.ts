@@ -299,11 +299,21 @@ export async function compressImage(dataUrl: string, maxWidth = 1200, quality = 
   });
 }
 
-export async function convertImageToBase64(url?: string): Promise<string | null> {
+export async function convertImageToBase64(
+  url?: string,
+  cache?: Map<string, Promise<string | null>>
+): Promise<string | null> {
   if (!url) return null;
   if (url.startsWith('data:')) return url;
   const absoluteUrl = getFileUrl(url);
   if (!absoluteUrl) return null;
+
+  if (cache) {
+    const cachedPromise = cache.get(absoluteUrl);
+    if (cachedPromise) {
+      return cachedPromise;
+    }
+  }
 
   const fetchAsDataUrl = async (target: string): Promise<string> => {
     const res = await fetch(target, { mode: 'cors', credentials: 'omit' });
@@ -322,17 +332,25 @@ export async function convertImageToBase64(url?: string): Promise<string | null>
     });
   };
 
-  try {
-    return await fetchAsDataUrl(absoluteUrl);
-  } catch (e) {
+  const workPromise = (async (): Promise<string | null> => {
     try {
-      const parsed = new URL(absoluteUrl);
-      if (typeof window !== 'undefined' && parsed.origin !== window.location.origin && parsed.pathname.startsWith('/api/')) {
-        return await fetchAsDataUrl(`${window.location.origin}${parsed.pathname}${parsed.search}`);
-      }
-    } catch {}
-    console.warn('Failed to convert image to B64:', url, e);
-    return absoluteUrl; // Fallback to resolved asset URL
+      return await fetchAsDataUrl(absoluteUrl);
+    } catch (e) {
+      try {
+        const parsed = new URL(absoluteUrl);
+        if (typeof window !== 'undefined' && parsed.origin !== window.location.origin && parsed.pathname.startsWith('/api/')) {
+          return await fetchAsDataUrl(`${window.location.origin}${parsed.pathname}${parsed.search}`);
+        }
+      } catch {}
+      console.warn('Failed to convert image to B64:', url, e);
+      return absoluteUrl; // Fallback to resolved asset URL
+    }
+  })();
+
+  if (cache) {
+    cache.set(absoluteUrl, workPromise);
   }
+
+  return workPromise;
 }
 

@@ -7,7 +7,7 @@ import {
   broker as brokerTable,
   user as userTable,
 } from '../db';
-import { eq, inArray } from 'drizzle-orm';
+import { desc, eq, inArray } from 'drizzle-orm';
 import { resolveCandidateNationality, resolveCandidateSalary, resolveCandidateWorkExperience } from '../lib/cvHelpers';
 import fs from 'fs';
 import path from 'path';
@@ -581,16 +581,22 @@ router.post('/bulk-generate', async (req: Request, res: Response) => {
         const candidates = dbCandidates.filter(c => c.isLocked !== true);
 
         let videoProfileMap = new Map<string, any>();
-        try {
-          const [videoProfiles]: any = await pool.query(
-            'SELECT passportNumber, videoUrl, facePhotoUrl, fullBodyPhotoUrl FROM `UploadedVideoProfile`'
-          );
-          for (const vp of videoProfiles || []) {
-            if (vp.passportNumber) {
-              videoProfileMap.set(vp.passportNumber.trim().toUpperCase(), vp);
+        const passportListForVp = Array.from(
+          new Set(candidates.map(c => (c.passportNumber || '').trim().toUpperCase()).filter(Boolean))
+        );
+        if (passportListForVp.length > 0) {
+          try {
+            const [videoProfiles]: any = await pool.query(
+              'SELECT passportNumber, videoUrl, facePhotoUrl, fullBodyPhotoUrl FROM `UploadedVideoProfile` WHERE UPPER(TRIM(passportNumber)) IN (?)',
+              [passportListForVp]
+            );
+            for (const vp of videoProfiles || []) {
+              if (vp.passportNumber) {
+                videoProfileMap.set(vp.passportNumber.trim().toUpperCase(), vp);
+              }
             }
-          }
-        } catch (_) {}
+          } catch (_) {}
+        }
 
         for (const c of candidates) {
           const pNum = (c.passportNumber || '').trim().toUpperCase();
@@ -609,23 +615,45 @@ router.post('/bulk-generate', async (req: Request, res: Response) => {
         if (format === 'doc' || format === 'docx') {
           const BATCH_SIZE = 20;
           const errors: string[] = [];
+          const bulkCvRows = candidateIds.length > 0
+            ? await db
+                .select({
+                  candidateId: generatedCvTable.candidateId,
+                  templateId: generatedCvTable.templateId,
+                  facePhotoUrl: generatedCvTable.facePhotoUrl,
+                  fullBodyPhotoUrl: generatedCvTable.fullBodyPhotoUrl,
+                })
+                .from(generatedCvTable)
+                .where(inArray(generatedCvTable.candidateId, candidateIds))
+                .orderBy(desc(generatedCvTable.createdAt))
+            : [];
+          const bulkCvMap = new Map<string, typeof bulkCvRows>();
+          for (const cvRow of bulkCvRows) {
+            const arr = bulkCvMap.get(cvRow.candidateId);
+            if (arr) arr.push(cvRow);
+            else bulkCvMap.set(cvRow.candidateId, [cvRow]);
+          }
+          const templateBinaryCache = new Map<string, string>();
 
           for (let i = 0; i < candidates.length; i += BATCH_SIZE) {
             const batch = candidates.slice(i, i + BATCH_SIZE);
             await Promise.all(batch.map(async (candidate) => {
               try {
-                const cvs = await db.select().from(generatedCvTable).where(eq(generatedCvTable.candidateId, candidate.id));
+                const cvs = bulkCvMap.get(candidate.id) || [];
                 const firstCv = cvs[0];
                 const rawTemplateId = firstCv ? firstCv.templateId : 'alm';
                 const templateId = rawTemplateId.startsWith('tmpl-') ? rawTemplateId : `tmpl-${rawTemplateId}`;
 
                 const templateRef = TEMPLATE_MAP[templateId] || 'CV ALM.docx';
                 const templatePath = path.join(process.cwd(), 'templates', templateRef);
-                if (!fs.existsSync(templatePath)) {
-                  throw new Error(`Template not found: ${templateRef}`);
+                let content = templateBinaryCache.get(templatePath);
+                if (!content) {
+                  if (!fs.existsSync(templatePath)) {
+                    throw new Error(`Template not found: ${templateRef}`);
+                  }
+                  content = fs.readFileSync(templatePath, 'binary');
+                  templateBinaryCache.set(templatePath, content);
                 }
-
-                const content = fs.readFileSync(templatePath, 'binary');
                 const candidateZip = new PizZip(content);
 
                 const docXmlFile = candidateZip.file('word/document.xml');
@@ -988,47 +1016,150 @@ router.post('/candidates-batch', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'candidateIds must be a non-empty array' });
     }
 
-    const dbCandidates = await db.select().from(candidateTable).where(inArray(candidateTable.id, candidateIds));
+    const dbCandidates = await db
+      .select({
+        id: candidateTable.id,
+        shelfId: candidateTable.shelfId,
+        cvDeadline: candidateTable.cvDeadline,
+        passportNumber: candidateTable.passportNumber,
+        surname: candidateTable.surname,
+        givenNames: candidateTable.givenNames,
+        dateOfBirth: candidateTable.dateOfBirth,
+        gender: candidateTable.gender,
+        nationality: candidateTable.nationality,
+        issuingCountry: candidateTable.issuingCountry,
+        dateOfIssue: candidateTable.dateOfIssue,
+        dateOfExpiry: candidateTable.dateOfExpiry,
+        placeOfBirth: candidateTable.placeOfBirth,
+        idNumber: candidateTable.idNumber,
+        job: candidateTable.job,
+        maritalStatus: candidateTable.maritalStatus,
+        numberOfChildren: candidateTable.numberOfChildren,
+        religion: candidateTable.religion,
+        bloodType: candidateTable.bloodType,
+        height: candidateTable.height,
+        weight: candidateTable.weight,
+        phone: candidateTable.phone,
+        email: candidateTable.email,
+        address: candidateTable.address,
+        city: candidateTable.city,
+        state: candidateTable.state,
+        country: candidateTable.country,
+        educationLevel: candidateTable.educationLevel,
+        languages: candidateTable.languages,
+        workExperience: candidateTable.workExperience,
+        skills: candidateTable.skills,
+        medicalStatus: candidateTable.medicalStatus,
+        biometricStatus: candidateTable.biometricStatus,
+        medicalDate: candidateTable.medicalDate,
+        biometricDate: candidateTable.biometricDate,
+        knownConditions: candidateTable.knownConditions,
+        emergencyContactName: candidateTable.emergencyContactName,
+        emergencyContactRelation: candidateTable.emergencyContactRelation,
+        emergencyContactPhone: candidateTable.emergencyContactPhone,
+        emergencyContactAddress: candidateTable.emergencyContactAddress,
+        additionalPhones: candidateTable.additionalPhones,
+        brokerId: candidateTable.brokerId,
+        passportImageUrl: candidateTable.passportImageUrl,
+        facePhotoUrl: candidateTable.facePhotoUrl,
+        fullBodyPhotoUrl: candidateTable.fullBodyPhotoUrl,
+        isRequested: candidateTable.isRequested,
+        visaOrContractNumber: candidateTable.visaOrContractNumber,
+        isFlagged: candidateTable.isFlagged,
+        isLocked: candidateTable.isLocked,
+        cvDownloaded: candidateTable.cvDownloaded,
+        videoUrl: candidateTable.videoUrl,
+        Youtube_URL: candidateTable.Youtube_URL,
+        quickVideoUrl: candidateTable.quickVideoUrl,
+        deployedDate: candidateTable.deployedDate,
+        registeredAt: candidateTable.registeredAt,
+        status: candidateTable.status,
+        visaSelected: candidateTable.visaSelected,
+        visaDate: candidateTable.visaDate,
+        salary: candidateTable.salary,
+        registeredById: candidateTable.registeredById,
+      })
+      .from(candidateTable)
+      .where(inArray(candidateTable.id, candidateIds));
 
     const candidates = dbCandidates.filter(c => c.isLocked !== true);
+    if (candidates.length === 0) {
+      return res.json([]);
+    }
+
     const formatDate = (date: Date | null | undefined) => date?.toISOString().split('T')[0] || '';
+    const activeIds = candidates.map(c => c.id);
+    const brokerIds = Array.from(new Set(candidates.map(c => c.brokerId).filter(Boolean) as string[]));
+    const userIds = Array.from(new Set(candidates.map(c => c.registeredById).filter(Boolean) as string[]));
+    const passportNumbers = Array.from(
+      new Set(candidates.map(c => (c.passportNumber || '').trim().toUpperCase()).filter(Boolean))
+    );
+
+    const [cvRows, brokerRows, userRows, vpQueryResult] = await Promise.all([
+      db
+        .select({
+          id: generatedCvTable.id,
+          candidateId: generatedCvTable.candidateId,
+          templateId: generatedCvTable.templateId,
+          facePhotoUrl: generatedCvTable.facePhotoUrl,
+          fullBodyPhotoUrl: generatedCvTable.fullBodyPhotoUrl,
+        })
+        .from(generatedCvTable)
+        .where(inArray(generatedCvTable.candidateId, activeIds))
+        .orderBy(desc(generatedCvTable.createdAt)),
+      brokerIds.length > 0
+        ? db.select().from(brokerTable).where(inArray(brokerTable.id, brokerIds))
+        : Promise.resolve([]),
+      userIds.length > 0
+        ? db
+            .select({ id: userTable.id, name: userTable.name })
+            .from(userTable)
+            .where(inArray(userTable.id, userIds))
+        : Promise.resolve([]),
+      passportNumbers.length > 0
+        ? pool
+            .query(
+              'SELECT passportNumber, videoUrl, facePhotoUrl, fullBodyPhotoUrl FROM `UploadedVideoProfile` WHERE UPPER(TRIM(passportNumber)) IN (?)',
+              [passportNumbers]
+            )
+            .catch(() => [[]])
+        : Promise.resolve([[]]),
+    ]);
+
+    const cvMap = new Map<string, typeof cvRows>();
+    for (const cv of cvRows) {
+      const list = cvMap.get(cv.candidateId);
+      if (list) list.push(cv);
+      else cvMap.set(cv.candidateId, [cv]);
+    }
+
+    const brokerMap = new Map<string, any>();
+    for (const b of brokerRows) brokerMap.set(b.id, b);
+
+    const userMap = new Map<string, string>();
+    for (const u of userRows) userMap.set(u.id, u.name || 'Admin');
 
     const batchVideoProfileMap = new Map<string, any>();
-    try {
-      const [vpRows]: any = await pool.query(
-        'SELECT passportNumber, videoUrl, facePhotoUrl, fullBodyPhotoUrl FROM `UploadedVideoProfile`'
-      );
-      if (Array.isArray(vpRows)) {
-        for (const vp of vpRows) {
-          if (vp.passportNumber) {
-            batchVideoProfileMap.set(String(vp.passportNumber).trim().toUpperCase(), vp);
-          }
+    const [vpRows]: any = vpQueryResult || [[]];
+    if (Array.isArray(vpRows)) {
+      for (const vp of vpRows) {
+        if (vp.passportNumber) {
+          batchVideoProfileMap.set(String(vp.passportNumber).trim().toUpperCase(), vp);
         }
       }
-    } catch {
-      // Ignore if UploadedVideoProfile table is unavailable
     }
+
+    const parseJson = (val: any) => {
+      if (!val) return [];
+      if (typeof val === 'object') return val;
+      try { return JSON.parse(val); } catch (_) { return []; }
+    };
 
     const formatted = [];
     for (const c of candidates) {
-      const cvs = await db.select().from(generatedCvTable).where(eq(generatedCvTable.candidateId, c.id));
-      let brokerObj = null;
-      if (c.brokerId) {
-        const brokers = await db.select().from(brokerTable).where(eq(brokerTable.id, c.brokerId));
-        if (brokers.length > 0) brokerObj = brokers[0];
-      }
-
-      let registeredByName = 'Admin';
-      if (c.registeredById) {
-        const users = await db.select().from(userTable).where(eq(userTable.id, c.registeredById));
-        if (users.length > 0) registeredByName = users[0].name || 'Admin';
-      }
-
-      const parseJson = (val: any) => {
-        if (!val) return [];
-        if (typeof val === 'object') return val;
-        try { return JSON.parse(val); } catch (_) { return []; }
-      };
+      const cvs = cvMap.get(c.id) || [];
+      const brokerObj = c.brokerId ? brokerMap.get(c.brokerId) || null : null;
+      const registeredByName = (c.registeredById && userMap.get(c.registeredById)) || 'Admin';
 
       formatted.push({
         id: c.id,
@@ -1076,11 +1207,11 @@ router.post('/candidates-batch', async (req: Request, res: Response) => {
           emergencyContactAddress: c.emergencyContactAddress,
           additionalPhones: parseJson(c.additionalPhones),
           brokerId: c.brokerId || '',
-          cocDocumentUrl: c.cocDocumentUrl || '',
-          medicalDocumentUrl: c.medicalDocumentUrl || '',
-          candidateIdImageUrl: c.candidateIdImageUrl || '',
-          relativeIdImageUrl: c.relativeIdImageUrl || '',
-          labourIdUrl: c.labourIdUrl || '',
+          cocDocumentUrl: '',
+          medicalDocumentUrl: '',
+          candidateIdImageUrl: '',
+          relativeIdImageUrl: '',
+          labourIdUrl: '',
           salary: resolveCandidateSalary(c, 'SR'),
         },
         brokerId: c.brokerId,
@@ -1088,11 +1219,11 @@ router.post('/candidates-batch', async (req: Request, res: Response) => {
         passportImageUrl: c.passportImageUrl || '',
         facePhotoUrl: c.facePhotoUrl || batchVideoProfileMap.get((c.passportNumber || '').trim().toUpperCase())?.facePhotoUrl || '',
         fullBodyPhotoUrl: c.fullBodyPhotoUrl || batchVideoProfileMap.get((c.passportNumber || '').trim().toUpperCase())?.fullBodyPhotoUrl || '',
-        cocDocumentUrl: c.cocDocumentUrl || '',
-        medicalDocumentUrl: c.medicalDocumentUrl || '',
-        candidateIdImageUrl: c.candidateIdImageUrl || '',
-        relativeIdImageUrl: c.relativeIdImageUrl || '',
-        labourIdUrl: c.labourIdUrl || '',
+        cocDocumentUrl: '',
+        medicalDocumentUrl: '',
+        candidateIdImageUrl: '',
+        relativeIdImageUrl: '',
+        labourIdUrl: '',
         isRequested: c.isRequested || false,
         visaOrContractNumber: c.visaOrContractNumber || null,
         isFlagged: c.isFlagged || false,
@@ -1107,7 +1238,12 @@ router.post('/candidates-batch', async (req: Request, res: Response) => {
         visaSelected: c.visaSelected,
         visaDate: c.visaDate ? c.visaDate.toISOString() : null,
         salary: resolveCandidateSalary(c, 'SR'),
-        generatedCVs: cvs.map((cv: any) => ({ id: cv.id, templateId: cv.templateId })),
+        generatedCVs: cvs.map((cv: any) => ({
+          id: cv.id,
+          templateId: cv.templateId,
+          facePhotoUrl: cv.facePhotoUrl || '',
+          fullBodyPhotoUrl: cv.fullBodyPhotoUrl || '',
+        })),
         latestCVTemplate: cvs[0]?.templateId || null,
         registeredBy: registeredByName,
       });

@@ -19,7 +19,16 @@ import {
 import { api } from '@/lib/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getFileUrl, convertImageToBase64 } from '@/lib/utils';
-import { buildCvFileName, dataUrlToBlob, downloadCvWithVideo, fetchCandidateVideoAsset } from '@/lib/cvDownload';
+import {
+  buildCvFileName,
+  dataUrlToBlob,
+  downloadCvWithVideo,
+  FAST_ZIP_FILE_OPTIONS,
+  FAST_ZIP_GENERATE_OPTIONS,
+  fetchCandidateVideoAsset,
+  inlineOffscreenElementImages,
+  preloadCandidateBatchImages,
+} from '@/lib/cvDownload';
 import CvDownloadOptionModal, { CvDownloadPromptState } from '@/components/modals/CvDownloadOptionModal';
 import { Candidate } from '@/types';
 import { useSession } from '@/lib/auth-client';
@@ -517,7 +526,7 @@ export default function AvailableCandidatesPage() {
         let status = 'processing';
         while (status === 'processing' || status === 'pending') {
           if (isCancelledRef.current) throw new Error('Cancelled');
-          await bgWait(1500);
+          await bgWait(500);
           if (isCancelledRef.current) throw new Error('Cancelled');
           const statusRes = await api(`/api/cv/bulk-generate/status/${jobId}`);
           if (!statusRes.ok) throw new Error('Failed to fetch processing status');
@@ -569,27 +578,29 @@ export default function AvailableCandidatesPage() {
         const { jsPDF } = await import('jspdf');
         const zip = new JSZip();
 
-        const CHUNK_SIZE = 5;
+        const CHUNK_SIZE = 8;
+        const b64Cache = new Map<string, Promise<string | null>>();
+        let nextChunkImagesPromise: Promise<Record<string, any>> | null =
+          candidatesData.length > 0
+            ? preloadCandidateBatchImages(candidatesData.slice(0, CHUNK_SIZE), b64Cache)
+            : null;
+
         for (let i = 0; i < candidatesData.length; i += CHUNK_SIZE) {
           if (isCancelledRef.current) throw new Error('Cancelled');
           const chunk = candidatesData.slice(i, i + CHUNK_SIZE);
 
-          // Preload face and body photos to Base64 for this chunk
-          const preloadedForChunk: Record<string, { face: string | null; body: string | null }> = {};
-          await Promise.all(chunk.map(async (candidate: any) => {
-            const correspondingCv = candidate.generatedCVs?.[0] || {};
-            const faceUrl = correspondingCv?.facePhotoUrl || candidate.facePhotoUrl || candidate.passportImageUrl;
-            const bodyUrl = correspondingCv?.fullBodyPhotoUrl || candidate.fullBodyPhotoUrl || faceUrl;
-            const [face, body] = await Promise.all([
-              convertImageToBase64(faceUrl),
-              convertImageToBase64(bodyUrl)
-            ]);
-            preloadedForChunk[candidate.id] = { face, body };
-          }));
-          setBulkB64Images(prev => ({ ...prev, ...preloadedForChunk }));
+          const preloadedForChunk = await (nextChunkImagesPromise ||
+            preloadCandidateBatchImages(chunk, b64Cache));
 
+          const nextChunk = candidatesData.slice(i + CHUNK_SIZE, i + CHUNK_SIZE * 2);
+          nextChunkImagesPromise =
+            nextChunk.length > 0
+              ? preloadCandidateBatchImages(nextChunk, b64Cache)
+              : null;
+
+          setBulkB64Images(prev => ({ ...prev, ...preloadedForChunk }));
           setRenderingCandidates(chunk);
-          await bgWait(150);
+          await bgWait(25);
 
           await Promise.all(chunk.map(async (candidate: any) => {
             if (isCancelledRef.current) return;
@@ -609,17 +620,19 @@ export default function AvailableCandidatesPage() {
 
             if (isCancelledRef.current) return;
             const videoAssetPromise = includeVideo ? fetchCandidateVideoAsset(candidate) : Promise.resolve(null);
+            await inlineOffscreenElementImages(element, b64Cache);
             const dataUrl = await htmlToImage.toJpeg(element, {
               quality: 0.90,
               backgroundColor: '#ffffff',
-              pixelRatio: 1.5,
+              pixelRatio: 1.0,
               fontEmbedCSS: '',
+              cacheBust: false,
               imagePlaceholder: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
             });
 
             if (isCancelledRef.current) return;
             if (format === 'jpg') {
-              zip.file(`${safeName}.jpg`, dataUrlToBlob(dataUrl));
+              zip.file(`${safeName}.jpg`, dataUrlToBlob(dataUrl), FAST_ZIP_FILE_OPTIONS);
             } else {
               const pdf = new jsPDF('p', 'mm', 'a4');
               const pdfW = pdf.internal.pageSize.getWidth();
@@ -630,12 +643,12 @@ export default function AvailableCandidatesPage() {
                 pdf.addPage();
                 pdf.addImage(dataUrl, 'JPEG', 0, -297, pdfW, totalH);
               }
-              zip.file(`${safeName}.pdf`, pdf.output('blob'));
+              zip.file(`${safeName}.pdf`, pdf.output('blob'), FAST_ZIP_FILE_OPTIONS);
             }
 
             const videoAsset = await videoAssetPromise;
             if (includeVideo && !isCancelledRef.current && videoAsset) {
-              zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.blob, { compression: 'STORE' });
+              zip.file(`${safeName}.${videoAsset.ext}`, videoAsset.blob, FAST_ZIP_FILE_OPTIONS);
             }
 
             setDownloadTask(prev => {
@@ -654,7 +667,7 @@ export default function AvailableCandidatesPage() {
         if (isCancelledRef.current) throw new Error('Cancelled');
         setRenderingCandidates([]);
         setDownloadTask(prev => prev ? { ...prev, status: 'generating_zip', message: 'Generating ZIP file...' } : null);
-        const zipBlob = await zip.generateAsync({ type: 'blob' });
+        const zipBlob = await zip.generateAsync(FAST_ZIP_GENERATE_OPTIONS);
         
         if (isCancelledRef.current) throw new Error('Cancelled');
         const url = window.URL.createObjectURL(zipBlob);

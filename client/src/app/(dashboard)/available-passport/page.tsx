@@ -377,27 +377,48 @@ export default function AvailablePassportPage() {
                   </tr>
                 ) : (
                   filteredList.map(passport => {
+                    const isPassportOnlyRecord = passport.isRegisteredInSystem === false;
                     return (
                       <tr
                         key={passport.id}
-                        className="hover:bg-primary-50/20 transition-colors duration-150 group"
+                        className={cn(
+                          "transition-colors duration-150 group",
+                          isTakenTab && isPassportOnlyRecord
+                            ? "bg-amber-50/35 hover:bg-amber-50/65"
+                            : "hover:bg-primary-50/20"
+                        )}
                       >
                         {/* Shelf No */}
                         <td className="px-6 py-4 font-mono font-bold text-text-secondary">
-                          {passport.shelfNo}
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span>{passport.shelfNo}</span>
+                            {isTakenTab && isPassportOnlyRecord && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300">
+                                <BookOpen size={10} />
+                                Passport Only
+                              </span>
+                            )}
+                          </div>
                         </td>
 
                         {/* Full Name */}
                         <td className="px-6 py-4">
-                          {passport.fullName && passport.fullName.trim() ? (
-                            <div className="font-bold text-text-primary">
-                              {passport.fullName}
-                            </div>
-                          ) : (
-                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                              Passport Only (Not Registered)
-                            </span>
-                          )}
+                          <div className="flex flex-col items-start gap-1">
+                            {passport.fullName && passport.fullName.trim() ? (
+                              <div className="font-bold text-text-primary">
+                                {passport.fullName}
+                              </div>
+                            ) : (
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                                Passport Only (Not Registered)
+                              </span>
+                            )}
+                            {isTakenTab && isPassportOnlyRecord && passport.fullName && passport.fullName.trim() && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-700">
+                                Marked from Passport Only
+                              </span>
+                            )}
+                          </div>
                         </td>
 
                         {/* Passport Number */}
@@ -519,7 +540,15 @@ export default function AvailablePassportPage() {
               </h3>
               
               <div className="mb-4 bg-gray-50 p-3 rounded-xl border border-border/60">
-                <div className="text-xs text-text-tertiary uppercase tracking-wider font-semibold">Candidate</div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs text-text-tertiary uppercase tracking-wider font-semibold">Candidate</div>
+                  {selectedPassport.isRegisteredInSystem === false && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300">
+                      <BookOpen size={10} />
+                      Passport Only
+                    </span>
+                  )}
+                </div>
                 <div className="font-bold text-text-primary text-sm mt-0.5">{selectedPassport.fullName || 'Passport Only (Not Registered)'}</div>
                 <div className="text-xs text-primary font-semibold font-mono mt-0.5">{selectedPassport.passportNumber}</div>
               </div>
@@ -640,7 +669,15 @@ export default function AvailablePassportPage() {
               </h3>
 
               <div className="mb-5 bg-blue-50/60 p-4 rounded-xl border border-blue-200/60">
-                <div className="text-xs text-text-tertiary uppercase tracking-wider font-semibold">Candidate</div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs text-text-tertiary uppercase tracking-wider font-semibold">Candidate</div>
+                  {returnPassport.isRegisteredInSystem === false && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300">
+                      <BookOpen size={10} />
+                      Passport Only
+                    </span>
+                  )}
+                </div>
                 <div className="font-bold text-text-primary text-sm mt-0.5">{returnPassport.fullName || 'Passport Only (Not Registered)'}</div>
                 <div className="text-xs text-primary font-semibold font-mono mt-0.5">{returnPassport.passportNumber}</div>
                 <div className="flex items-center gap-2 mt-2">

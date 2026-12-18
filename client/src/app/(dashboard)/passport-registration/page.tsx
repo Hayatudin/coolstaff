@@ -230,11 +230,10 @@ export default function PassportRegistrationPage() {
             />
 
             <Input
-              label="Full Name"
+              label="Full Name (Optional for Passport Only)"
               value={form.fullName}
               onChange={(e) => handleFieldChange('fullName', e.target.value)}
-              placeholder="Auto-filled if registered"
-              required
+              placeholder="Auto-filled if registered, or enter manually (optional)"
             />
 
             {lookupInfo.status !== 'idle' && (
@@ -257,7 +256,7 @@ export default function PassportRegistrationPage() {
                   <div className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">
                     <CheckCircle2 size={16} className="shrink-0 mt-0.5 text-emerald-600" />
                     <span>
-                      Candidate found in {lookupInfo.source === 'candidate' ? 'Candidates' : 'Quick Registration'}. Full Name has been auto-filled and this passport will appear under <strong>Available Passports</strong>.
+                      Candidate found in Candidates. Full Name has been auto-filled and this passport will appear under <strong>Available Passports</strong>.
                     </span>
                   </div>
                 )}
@@ -265,7 +264,7 @@ export default function PassportRegistrationPage() {
                   <div className="flex items-start gap-2.5 p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-xs font-medium">
                     <Info size={16} className="shrink-0 mt-0.5 text-blue-600" />
                     <span>
-                      Not registered on Quick Registration or Candidates yet — you can still register the passport only. It will appear in the <strong>Passport Only</strong> section on Available Passports and move automatically to Available Passports once registered.
+                      Not registered in the Candidate table yet (pending Quick Registration or unregistered) — you can still register as <strong>Passport Only</strong> (numbered from <strong className="font-mono">00001</strong>). It will move automatically to Available Passports once registered as a Candidate.
                     </span>
                   </div>
                 )}
