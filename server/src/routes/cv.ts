@@ -1069,7 +1069,6 @@ router.post('/candidates-batch', async (req: Request, res: Response) => {
         isLocked: candidateTable.isLocked,
         cvDownloaded: candidateTable.cvDownloaded,
         videoUrl: candidateTable.videoUrl,
-        Youtube_URL: candidateTable.Youtube_URL,
         quickVideoUrl: candidateTable.quickVideoUrl,
         deployedDate: candidateTable.deployedDate,
         registeredAt: candidateTable.registeredAt,
