@@ -88,13 +88,13 @@ export default function DubaiDaeraTemplate({ candidate, facePhoto, fullBodyPhoto
   return (
     <div className="w-full max-w-[210mm] mx-auto bg-white text-[#111827] font-sans shadow-lg print:shadow-none" dir="ltr">
       {/* PAGE 1: Profile Sheet */}
-      <div className="p-[7mm] box-border relative bg-white">
-        {/* Header Image */}
-        <div className="w-full h-[96px] mb-2 overflow-hidden">
+      <div className="p-[5mm] box-border relative bg-white" style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}>
+        {/* Header Image - full width flush with table edges */}
+        <div className="w-full mb-1.5 overflow-hidden bg-white">
           <img
             src="/DubaiDaera.jpeg"
             alt="Dubai Daera Foreign Employment Agency"
-            className="w-full h-full object-cover object-center"
+            className="w-full h-auto block"
           />
         </div>
 
