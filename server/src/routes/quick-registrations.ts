@@ -461,10 +461,9 @@ router.put('/:id', async (req: Request, res: Response) => {
     if (body.allowVideo !== undefined) updateFields.allowVideo = Boolean(body.allowVideo);
     if (body.laborID !== undefined) updateFields.laborID = body.laborID || null;
 
-    // Support action-based reject / approve fallback via PUT /:id
     if (body.action === 'reject' || body.action === 'approve') {
       const session = await getSession(req);
-      const role = String((session?.user as any)?.role || '').toLowerCase();
+      const role = String((session?.user as any)?.role || '').trim().toLowerCase();
       if (role !== 'super_admin') {
         return res.status(403).json({
           error:
@@ -481,17 +480,48 @@ router.put('/:id', async (req: Request, res: Response) => {
         if (!reason) {
           return res.status(400).json({ error: 'Rejection reason is required.' });
         }
-        updateFields.verificationStatus = 'rejected';
-        updateFields.verificationNotes = reason;
-        updateFields.rejectedAt = new Date();
-        updateFields.rejectedById = session?.user?.id || null;
-        updateFields.resubmittedAt = null;
+        const now = new Date();
+        await pool.query(
+          `UPDATE \`QuickRegistration\`
+           SET \`verificationStatus\` = 'rejected',
+               \`verificationNotes\` = ?,
+               \`rejectedAt\` = ?,
+               \`rejectedById\` = ?,
+               \`resubmittedAt\` = NULL
+           WHERE \`id\` = ?`,
+          [reason, now, session?.user?.id || null, id]
+        );
+        return res.json({
+          id,
+          verificationStatus: 'rejected',
+          verificationNotes: reason,
+          rejectionReason: reason,
+          rejectedAt: now.toISOString(),
+          rejectedById: session?.user?.id || null,
+          rejectedByName: (session?.user as any)?.name || 'Super Admin',
+          resubmittedAt: null,
+        });
       } else {
-        updateFields.verificationStatus = 'pending';
-        updateFields.verificationNotes = null;
-        updateFields.rejectedAt = null;
-        updateFields.rejectedById = null;
-        updateFields.resubmittedAt = null;
+        await pool.query(
+          `UPDATE \`QuickRegistration\`
+           SET \`verificationStatus\` = 'pending',
+               \`verificationNotes\` = NULL,
+               \`rejectedAt\` = NULL,
+               \`rejectedById\` = NULL,
+               \`resubmittedAt\` = NULL
+           WHERE \`id\` = ?`,
+          [id]
+        );
+        return res.json({
+          id,
+          verificationStatus: 'pending',
+          verificationNotes: null,
+          rejectionReason: null,
+          rejectedAt: null,
+          rejectedById: null,
+          rejectedByName: null,
+          resubmittedAt: null,
+        });
       }
     } else if (existingQr.verificationStatus === 'rejected' || existingQr.verificationStatus === 'pending_review') {
       // If this candidate was rejected (or already edited after rejection), mark as pending_review
@@ -567,7 +597,7 @@ const handleRejectQuickRegistration = async (req: Request, res: Response) => {
   try {
     await ensureQuickRejectionColumns();
     const session = await getSession(req);
-    const role = String((session?.user as any)?.role || '').toLowerCase();
+    const role = String((session?.user as any)?.role || '').trim().toLowerCase();
     if (role !== 'super_admin') {
       return res.status(403).json({ error: 'Only Super Admin can reject quick registration candidates.' });
     }
@@ -591,19 +621,28 @@ const handleRejectQuickRegistration = async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Candidates already promoted to CV generation cannot be rejected here.' });
     }
 
+    const now = new Date();
     await pool.query(
       `UPDATE \`QuickRegistration\`
        SET \`verificationStatus\` = 'rejected',
            \`verificationNotes\` = ?,
-           \`rejectedAt\` = NOW(),
+           \`rejectedAt\` = ?,
            \`rejectedById\` = ?,
            \`resubmittedAt\` = NULL
        WHERE \`id\` = ?`,
-      [reason, session?.user?.id || null, id]
+      [reason, now, session?.user?.id || null, id]
     );
 
-    const [rows]: any = await pool.query(`${QUICK_REG_SELECT} WHERE qr.id = ? LIMIT 1`, [id]);
-    res.json(formatQuickRegistrationRow(rows[0], 'Walk-in'));
+    res.json({
+      id,
+      verificationStatus: 'rejected',
+      verificationNotes: reason,
+      rejectionReason: reason,
+      rejectedAt: now.toISOString(),
+      rejectedById: session?.user?.id || null,
+      rejectedByName: (session?.user as any)?.name || 'Super Admin',
+      resubmittedAt: null,
+    });
   } catch (error: any) {
     console.error('Failed to reject quick registration:', error);
     res.status(500).json({ error: formatDbError(error) });
@@ -618,7 +657,7 @@ const handleApproveQuickRegistration = async (req: Request, res: Response) => {
   try {
     await ensureQuickRejectionColumns();
     const session = await getSession(req);
-    const role = String((session?.user as any)?.role || '').toLowerCase();
+    const role = String((session?.user as any)?.role || '').trim().toLowerCase();
     if (role !== 'super_admin') {
       return res.status(403).json({ error: 'Only Super Admin can approve rejected quick registration candidates.' });
     }
@@ -646,8 +685,16 @@ const handleApproveQuickRegistration = async (req: Request, res: Response) => {
       [id]
     );
 
-    const [rows]: any = await pool.query(`${QUICK_REG_SELECT} WHERE qr.id = ? LIMIT 1`, [id]);
-    res.json(formatQuickRegistrationRow(rows[0], 'Walk-in'));
+    res.json({
+      id,
+      verificationStatus: 'pending',
+      verificationNotes: null,
+      rejectionReason: null,
+      rejectedAt: null,
+      rejectedById: null,
+      rejectedByName: null,
+      resubmittedAt: null,
+    });
   } catch (error: any) {
     console.error('Failed to approve quick registration:', error);
     res.status(500).json({ error: formatDbError(error) });

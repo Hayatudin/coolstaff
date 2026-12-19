@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useCallback, useState } from 'react';
-import { cn } from '@/lib/utils';
-import { Upload, X, Image as ImageIcon } from 'lucide-react';
+import { cn, getFileUrl } from '@/lib/utils';
+import { Upload, X, Image as ImageIcon, FileText } from 'lucide-react';
 
 interface FileUploadProps {
   label?: string;
@@ -99,8 +99,17 @@ export default function FileUpload({
   }, [accept, onFileSelect]);
 
   const isVideoField = accept.includes('video');
+  const resolvedPreview = preview
+    ? preview.startsWith('data:') || preview.startsWith('blob:')
+      ? preview
+      : getFileUrl(preview)
+    : null;
+  const isPdfPreview = Boolean(
+    preview &&
+      (preview.startsWith('data:application/pdf') || /\.pdf(\?|$)/i.test(preview))
+  );
 
-  if (preview) {
+  if (resolvedPreview) {
     return (
       <div className="flex flex-col gap-1.5">
         {label && (
@@ -114,13 +123,23 @@ export default function FileUpload({
         )}>
           {isVideoField ? (
             <video
-              src={preview}
+              src={resolvedPreview}
               controls
               className="w-full h-full object-cover"
             />
+          ) : isPdfPreview ? (
+            <a
+              href={resolvedPreview}
+              target="_blank"
+              rel="noreferrer"
+              className="w-full h-full flex flex-col items-center justify-center gap-2 bg-gray-50 text-primary hover:bg-gray-100 transition-colors p-4 text-center"
+            >
+              <FileText size={28} />
+              <span className="text-xs font-bold underline">View Uploaded PDF Document</span>
+            </a>
           ) : (
             <img
-              src={preview}
+              src={resolvedPreview}
               alt={label || 'Uploaded file'}
               className="w-full h-full object-cover"
             />

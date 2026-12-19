@@ -2,8 +2,9 @@
 
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { useQuickRegistrationsQuery, useBrokersQuery, useInvalidateQueries, useCvCountriesQuery } from '@/hooks/useQueryHooks';
+import { QUERY_KEYS, useQuickRegistrationsQuery, useBrokersQuery, useInvalidateQueries, useCvCountriesQuery } from '@/hooks/useQueryHooks';
 import { matchesCountryFilter } from '@/lib/cvCountries';
 import Select from '@/components/ui/Select';
 import { useSession } from '@/lib/auth-client';
@@ -80,10 +81,11 @@ export default function QuickRegisteredPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [countryFilter, setCountryFilter] = useState('');
-  const { data: session } = useSession();
-  const userRole = (session?.user as any)?.role ?? 'user';
-  const isSuperAdmin = userRole === 'super_admin';
+  const { data: session, isPending: isSessionPending } = useSession();
+  const userRole = String((session?.user as any)?.role || 'user').trim().toLowerCase();
+  const isSuperAdmin = !isSessionPending && userRole === 'super_admin';
   const canVerify = ['super_admin', 'processor', 'genaral'].includes(userRole);
+  const queryClient = useQueryClient();
 
   // Verify modal state
   const [verifyTarget, setVerifyTarget] = useState<QuickReg | null>(null);
@@ -628,19 +630,43 @@ export default function QuickRegisteredPage() {
       return;
     }
 
-    setIsRejecting(true);
+    const target = rejectTarget;
+    const previousState = registrations;
+    const previousCached = queryClient.getQueryData<QuickReg[]>(QUERY_KEYS.quickRegistrations);
+
+    const applyPatchToList = (list: QuickReg[], patch: Partial<QuickReg>) =>
+      list.map(r => (r.id === target.id ? { ...r, ...patch } : r));
+
+    // Optimistic instant update so Reject completes immediately in the UI without waiting on 5MB refetch
+    const optimisticPatch: Partial<QuickReg> = {
+      verificationStatus: 'rejected',
+      verificationNotes: trimmed,
+      rejectionReason: trimmed,
+      rejectedAt: new Date().toISOString(),
+      rejectedByName: (session?.user as any)?.name || 'Super Admin',
+      resubmittedAt: null,
+    };
+
+    setRegistrations(prev => applyPatchToList(prev, optimisticPatch));
+    queryClient.setQueryData<QuickReg[]>(QUERY_KEYS.quickRegistrations, old =>
+      Array.isArray(old) ? applyPatchToList(old, optimisticPatch) : old
+    );
+    setRejectTarget(null);
+    setRejectReason('');
     setRejectError(null);
+    setIsRejecting(false);
+
     try {
       let res: Response;
       try {
-        res = await api(`/api/quick-registrations/${rejectTarget.id}/reject`, {
+        res = await api(`/api/quick-registrations/${target.id}/reject`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ reason: trimmed }),
         });
       } catch (primaryErr: any) {
         if (primaryErr?.data?.isHtml || primaryErr?.status === 404 || primaryErr?.status === 405) {
-          res = await api(`/api/quick-registrations/${rejectTarget.id}`, {
+          res = await api(`/api/quick-registrations/${target.id}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ action: 'reject', reason: trimmed }),
@@ -652,20 +678,46 @@ export default function QuickRegisteredPage() {
       const updated = await res.json();
       if (!res.ok) throw new Error(updated?.error || 'Failed to reject candidate');
 
-      setRegistrations(prev => prev.map(r => (r.id === rejectTarget.id ? updated : r)));
-      invalidateQueries(['quickRegistrations']);
-      setRejectTarget(null);
-      setRejectReason('');
+      setRegistrations(prev => applyPatchToList(prev, updated));
+      queryClient.setQueryData<QuickReg[]>(QUERY_KEYS.quickRegistrations, old =>
+        Array.isArray(old) ? applyPatchToList(old, updated) : old
+      );
     } catch (err: any) {
+      // Roll back optimistic state and show the exact error inside the modal
+      setRegistrations(previousState);
+      if (previousCached !== undefined) {
+        queryClient.setQueryData(QUERY_KEYS.quickRegistrations, previousCached);
+      }
+      setRejectTarget(target);
+      setRejectReason(trimmed);
       setRejectError(err?.message || 'Failed to reject candidate.');
-    } finally {
-      setIsRejecting(false);
     }
   };
 
   const handleApproveRejected = async (reg: QuickReg) => {
     if (!isSuperAdmin) return;
+    const previousState = registrations;
+    const previousCached = queryClient.getQueryData<QuickReg[]>(QUERY_KEYS.quickRegistrations);
+
+    const optimisticPatch: Partial<QuickReg> = {
+      verificationStatus: 'pending',
+      verificationNotes: null,
+      rejectionReason: null,
+      rejectedAt: null,
+      rejectedById: null,
+      rejectedByName: null,
+      resubmittedAt: null,
+    };
+
+    const applyPatchToList = (list: QuickReg[], patch: Partial<QuickReg>) =>
+      list.map(r => (r.id === reg.id ? { ...r, ...patch } : r));
+
     setApprovingId(reg.id);
+    setRegistrations(prev => applyPatchToList(prev, optimisticPatch));
+    queryClient.setQueryData<QuickReg[]>(QUERY_KEYS.quickRegistrations, old =>
+      Array.isArray(old) ? applyPatchToList(old, optimisticPatch) : old
+    );
+
     try {
       let res: Response;
       try {
@@ -687,9 +739,15 @@ export default function QuickRegisteredPage() {
       const updated = await res.json();
       if (!res.ok) throw new Error(updated?.error || 'Failed to approve candidate');
 
-      setRegistrations(prev => prev.map(r => (r.id === reg.id ? updated : r)));
-      invalidateQueries(['quickRegistrations']);
+      setRegistrations(prev => applyPatchToList(prev, updated));
+      queryClient.setQueryData<QuickReg[]>(QUERY_KEYS.quickRegistrations, old =>
+        Array.isArray(old) ? applyPatchToList(old, updated) : old
+      );
     } catch (err: any) {
+      setRegistrations(previousState);
+      if (previousCached !== undefined) {
+        queryClient.setQueryData(QUERY_KEYS.quickRegistrations, previousCached);
+      }
       alert(err?.message || 'Failed to approve candidate.');
     } finally {
       setApprovingId(null);
