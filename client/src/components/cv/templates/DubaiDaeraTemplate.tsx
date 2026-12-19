@@ -87,10 +87,13 @@ export default function DubaiDaeraTemplate({ candidate, facePhoto, fullBodyPhoto
 
   return (
     <div className="w-full max-w-[210mm] mx-auto bg-white text-[#111827] font-sans shadow-lg print:shadow-none" dir="ltr">
-      {/* PAGE 1: Profile Sheet */}
-      <div className="p-[5mm] box-border relative bg-white" style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}>
+      {/* PAGE 1: Profile Sheet (Exact A4 height) */}
+      <div
+        className="p-[5mm] h-[297mm] box-border relative bg-white flex flex-col overflow-hidden"
+        style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}
+      >
         {/* Header Image - full width flush with table edges */}
-        <div className="w-full mb-1.5 overflow-hidden bg-white">
+        <div className="w-full mb-1.5 overflow-hidden bg-white shrink-0">
           <img
             src="/DubaiDaera.jpeg"
             alt="Dubai Daera Foreign Employment Agency"
@@ -99,13 +102,13 @@ export default function DubaiDaeraTemplate({ candidate, facePhoto, fullBodyPhoto
         </div>
 
         {/* Full-Width Application for Employment Table (No Face Photo) */}
-        <div className="w-full mb-2">
-          <table className="w-full border-collapse border border-[#b8b0cc] text-[12px] leading-tight">
+        <div className="w-full mb-2 shrink-0">
+          <table className="w-full border-collapse border border-[#b8b0cc] text-[12.5px] leading-tight">
             <thead>
               <tr style={HEADER_BAR_STYLE}>
                 <th
                   colSpan={3}
-                  className="border border-[#b8b0cc] text-center text-[#111827] font-black text-[15.5px] py-1 uppercase tracking-wide"
+                  className="border border-[#b8b0cc] text-center text-[#111827] font-black text-[15.5px] py-1.5 uppercase tracking-wide"
                   style={HEADER_BAR_STYLE}
                 >
                   APPLICATION FOR EMPLOYMENT
@@ -114,38 +117,38 @@ export default function DubaiDaeraTemplate({ candidate, facePhoto, fullBodyPhoto
             </thead>
             <tbody>
               <tr>
-                <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-semibold w-[22%]" style={LABEL_CELL_STYLE}>Full Name</td>
-                <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-bold text-center w-[56%] uppercase text-[13px]" style={VALUE_CELL_STYLE}>{fullName}</td>
-                <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-right font-bold w-[22%]" style={LABEL_CELL_STYLE} dir="rtl">الاسم الكامل</td>
+                <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-semibold w-[22%]" style={LABEL_CELL_STYLE}>Full Name</td>
+                <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-bold text-center w-[56%] uppercase text-[13.5px]" style={VALUE_CELL_STYLE}>{fullName}</td>
+                <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-right font-bold w-[22%]" style={LABEL_CELL_STYLE} dir="rtl">الاسم الكامل</td>
               </tr>
               <tr>
-                <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Telephone</td>
-                <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>
+                <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Telephone</td>
+                <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-center font-semibold" style={VALUE_CELL_STYLE}>
                   {candidate.personalInfo?.phone} {candidate.personalInfo?.emergencyContactPhone ? `/ ${candidate.personalInfo?.emergencyContactPhone}` : ''}
                 </td>
-                <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">رقم هاتف</td>
+                <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">رقم هاتف</td>
               </tr>
               <tr>
-                <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Position</td>
-                <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-center uppercase font-bold text-[12.5px]" style={VALUE_CELL_STYLE}>{candidate.personalInfo?.job || 'HOUSE MAID'}</td>
-                <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">موضع</td>
+                <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Position</td>
+                <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-center uppercase font-bold text-[12.5px]" style={VALUE_CELL_STYLE}>{candidate.personalInfo?.job || 'HOUSE MAID'}</td>
+                <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">موضع</td>
               </tr>
               <tr>
-                <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Age</td>
-                <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-center font-bold" style={VALUE_CELL_STYLE}>{age}</td>
-                <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">عمر</td>
+                <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Age</td>
+                <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-center font-bold" style={VALUE_CELL_STYLE}>{age}</td>
+                <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">عمر</td>
               </tr>
               <tr>
-                <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Date of Expiry</td>
-                <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-center font-bold" style={VALUE_CELL_STYLE}>{formatDate(candidate.passportData?.dateOfExpiry)}</td>
-                <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">تاريخ الانتهاء</td>
+                <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Date of Expiry</td>
+                <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-center font-bold" style={VALUE_CELL_STYLE}>{formatDate(candidate.passportData?.dateOfExpiry)}</td>
+                <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">تاريخ الانتهاء</td>
               </tr>
             </tbody>
           </table>
         </div>
 
         {/* Middle Section: Full Body Photo (cover) + Details/Languages/Employment Tables */}
-        <div className="flex gap-2 items-stretch">
+        <div className="flex-1 flex gap-2 items-stretch min-h-0">
           {/* Full body photo */}
           <div className="w-[268px] shrink-0 flex flex-col">
             <div className="border border-[#b8b0cc] p-0 bg-white flex-1 relative min-h-0 overflow-hidden">
@@ -164,9 +167,9 @@ export default function DubaiDaeraTemplate({ candidate, facePhoto, fullBodyPhoto
           </div>
 
           {/* Right column tables */}
-          <div className="flex-1 flex flex-col gap-0">
+          <div className="flex-1 flex flex-col gap-0 min-h-0">
             {/* Details of Applicant */}
-            <table className="w-full border-collapse border border-[#b8b0cc] text-[12px] leading-tight mb-[-1px]">
+            <table className="w-full flex-[11] h-full border-collapse border border-[#b8b0cc] text-[12px] leading-tight mb-[-1px]">
               <thead>
                 <tr style={HEADER_BAR_STYLE}>
                   <th colSpan={3} className="border border-[#b8b0cc] text-center font-black py-1 text-[12.5px]" style={HEADER_BAR_STYLE}>
@@ -234,7 +237,7 @@ export default function DubaiDaeraTemplate({ candidate, facePhoto, fullBodyPhoto
             </table>
 
             {/* Languages & Education */}
-            <table className="w-full border-collapse border border-[#b8b0cc] text-[12px] leading-tight mb-[-1px]">
+            <table className="w-full flex-[4] h-full border-collapse border border-[#b8b0cc] text-[12px] leading-tight mb-[-1px]">
               <thead>
                 <tr style={HEADER_BAR_STYLE}>
                   <th colSpan={3} className="border border-[#b8b0cc] text-center font-black py-1 text-[12.5px]" style={HEADER_BAR_STYLE}>
@@ -262,7 +265,7 @@ export default function DubaiDaeraTemplate({ candidate, facePhoto, fullBodyPhoto
             </table>
 
             {/* Previous Employment Abroad */}
-            <table className="w-full border-collapse border border-[#b8b0cc] text-[12px] leading-tight">
+            <table className="w-full flex-[4] h-full border-collapse border border-[#b8b0cc] text-[12px] leading-tight">
               <thead>
                 <tr style={HEADER_BAR_STYLE}>
                   <th colSpan={3} className="border border-[#b8b0cc] text-center font-black py-1 text-[12.5px]" style={HEADER_BAR_STYLE}>
@@ -292,7 +295,7 @@ export default function DubaiDaeraTemplate({ candidate, facePhoto, fullBodyPhoto
         </div>
 
         {/* Skills & Experience */}
-        <table className="w-full border-collapse border border-[#b8b0cc] text-[12px] leading-tight mt-2">
+        <table className="w-full border-collapse border border-[#b8b0cc] text-[12px] leading-tight mt-2 shrink-0">
           <thead>
             <tr style={HEADER_BAR_STYLE}>
               <th colSpan={6} className="border border-[#b8b0cc] text-center font-black py-1 text-[12.5px]" style={HEADER_BAR_STYLE}>
@@ -302,56 +305,56 @@ export default function DubaiDaeraTemplate({ candidate, facePhoto, fullBodyPhoto
           </thead>
           <tbody>
             <tr>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold w-[16.6%]" style={LABEL_CELL_STYLE}>Ironing</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold w-[16.6%]" style={VALUE_CELL_STYLE}>{hasSkill('IRONING')}</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold w-[16.6%]" style={LABEL_CELL_STYLE} dir="rtl">الكوي</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold w-[16.6%]" style={LABEL_CELL_STYLE}>Baby Sitting</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold w-[16.6%]" style={VALUE_CELL_STYLE}>{hasSkill('BABY SITTING')}</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold w-[16.6%]" style={LABEL_CELL_STYLE} dir="rtl">عناية الرضيع</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] font-semibold w-[16.6%]" style={LABEL_CELL_STYLE}>Ironing</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-center font-semibold w-[16.6%]" style={VALUE_CELL_STYLE}>{hasSkill('IRONING')}</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-right font-bold w-[16.6%]" style={LABEL_CELL_STYLE} dir="rtl">الكوي</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] font-semibold w-[16.6%]" style={LABEL_CELL_STYLE}>Baby Sitting</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-center font-semibold w-[16.6%]" style={VALUE_CELL_STYLE}>{hasSkill('BABY SITTING')}</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-right font-bold w-[16.6%]" style={LABEL_CELL_STYLE} dir="rtl">عناية الرضيع</td>
             </tr>
             <tr>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Cooking</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('COOKING')}</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">الطبخ</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Children Care</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('CHILDREN CARE')}</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">عناية الأطفال</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Cooking</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('COOKING')}</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">الطبخ</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Children Care</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('CHILDREN CARE')}</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">عناية الأطفال</td>
             </tr>
             <tr>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Arabic Cooking</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('ARABIC COOKING')}</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">الطبخ العربي</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Tutoring</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('TUTORING')}</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">تعليم الأطفال</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Arabic Cooking</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('ARABIC COOKING')}</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">الطبخ العربي</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Tutoring</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('TUTORING')}</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">تعليم الأطفال</td>
             </tr>
             <tr>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Sewing</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('SEWING')}</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">خياطة</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Cleaning</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('CLEANING')}</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">التنظيف</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Sewing</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('SEWING')}</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">خياطة</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Cleaning</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('CLEANING')}</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">التنظيف</td>
             </tr>
             <tr>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Computer</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('COMPUTER')}</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">استخدام الكمبيوتر</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Washing</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('WASHING')}</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">الغسيل</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Computer</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('COMPUTER')}</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">استخدام الكمبيوتر</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Washing</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('WASHING')}</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">الغسيل</td>
             </tr>
             <tr>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Other skills</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>NO</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">خبرات أخري</td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px]" style={VALUE_CELL_STYLE}></td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center" style={VALUE_CELL_STYLE}></td>
-              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right" style={VALUE_CELL_STYLE} dir="rtl"></td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Other skills</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-center font-semibold" style={VALUE_CELL_STYLE}>NO</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">خبرات أخري</td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px]" style={VALUE_CELL_STYLE}></td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-center" style={VALUE_CELL_STYLE}></td>
+              <td className="border border-[#b8b0cc] px-2 py-[5px] text-right" style={VALUE_CELL_STYLE} dir="rtl"></td>
             </tr>
             <tr>
-              <td className="border border-[#b8b0cc] px-2 py-1 font-semibold" style={LABEL_CELL_STYLE}>Remarks</td>
-              <td className="border border-[#b8b0cc] px-2 py-1 text-center" style={VALUE_CELL_STYLE} colSpan={5}></td>
+              <td className="border border-[#b8b0cc] px-2 py-[6px] font-semibold" style={LABEL_CELL_STYLE}>Remarks</td>
+              <td className="border border-[#b8b0cc] px-2 py-[6px] text-center" style={VALUE_CELL_STYLE} colSpan={5}></td>
             </tr>
           </tbody>
         </table>
