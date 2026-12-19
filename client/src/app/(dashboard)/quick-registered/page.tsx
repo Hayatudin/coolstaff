@@ -9,7 +9,7 @@ import Select from '@/components/ui/Select';
 import { useSession } from '@/lib/auth-client';
 import { getFileUrl } from '@/lib/utils';
 import BrokerSelect from '@/components/ui/BrokerSelect';
-import { Loader2, ClipboardList, Search, Eye, Calendar, User, ShieldCheck, X, Upload, CheckCircle2, XCircle, ArrowRight, FileText, Trash2, MoreVertical, Edit2, Plus, Phone, Briefcase, GraduationCap, Heart, Baby, Globe, ChevronLeft, ChevronRight, Download, Video } from 'lucide-react';
+import { Loader2, ClipboardList, Search, Eye, Calendar, User, ShieldCheck, X, Upload, CheckCircle2, XCircle, ArrowRight, FileText, Trash2, MoreVertical, Edit2, Plus, Phone, Briefcase, GraduationCap, Heart, Baby, Globe, ChevronLeft, ChevronRight, Download, Video, AlertTriangle, RotateCcw } from 'lucide-react';
 
 const getVisiblePages = (current: number, total: number) => {
   if (total <= 5) return Array.from({ length: total }, (_, i) => i + 1);
@@ -29,6 +29,12 @@ interface QuickReg {
   gender: string | null;
   jobExperience: string | null;
   verificationStatus: string;
+  verificationNotes?: string | null;
+  rejectionReason?: string | null;
+  rejectedAt?: string | null;
+  rejectedById?: string | null;
+  rejectedByName?: string | null;
+  resubmittedAt?: string | null;
   promotedCandidateId: string | null;
   createdAt: string;
   cocDocumentUrl?: string | null;
@@ -93,6 +99,23 @@ export default function QuickRegisteredPage() {
 
   // Edit and dropdown state
   const [brokers, setBrokers] = useState<{ id: string; name: string }[]>([]);
+  const [statusTab, setStatusTab] = useState<'active' | 'rejected'>('active');
+
+  // Reject & review modal state (Super Admin)
+  const [rejectTarget, setRejectTarget] = useState<QuickReg | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [isRejecting, setIsRejecting] = useState(false);
+  const [rejectError, setRejectError] = useState<string | null>(null);
+  const [approvingId, setApprovingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('tab') === 'rejected') {
+        setStatusTab('rejected');
+      }
+    }
+  }, []);
   const [activeDropdownId, setActiveDropdownId] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<QuickReg | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -280,7 +303,14 @@ export default function QuickRegisteredPage() {
     setLoading(isRegLoading || isBrokersLoading);
   }, [isRegLoading, isBrokersLoading]);
 
-  const filtered = registrations.filter(r => {
+  const isRejectedStatus = (status?: string | null) => status === 'rejected' || status === 'pending_review';
+  const activeRegistrations = registrations.filter(r => !isRejectedStatus(r.verificationStatus));
+  const rejectedRegistrations = registrations.filter(r => isRejectedStatus(r.verificationStatus));
+  const editedForReviewCount = rejectedRegistrations.filter(r => r.verificationStatus === 'pending_review').length;
+
+  const tabSourceRegistrations = statusTab === 'rejected' ? rejectedRegistrations : activeRegistrations;
+
+  const filtered = tabSourceRegistrations.filter(r => {
     const q = search.toLowerCase().trim();
     const matchesSearch = !q || (
       r.givenNames?.toLowerCase().includes(q) ||
@@ -292,9 +322,9 @@ export default function QuickRegisteredPage() {
   });
 
   const sorted = [...filtered].sort((a, b) => {
-    const aPending = a.verificationStatus === 'pending' ? 1 : 0;
-    const bPending = b.verificationStatus === 'pending' ? 1 : 0;
-    if (aPending !== bPending) return bPending - aPending;
+    const aPriority = a.verificationStatus === 'pending_review' ? 2 : a.verificationStatus === 'pending' ? 1 : 0;
+    const bPriority = b.verificationStatus === 'pending_review' ? 2 : b.verificationStatus === 'pending' ? 1 : 0;
+    if (aPriority !== bPriority) return bPriority - aPriority;
     return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
   });
 
@@ -305,7 +335,7 @@ export default function QuickRegisteredPage() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, countryFilter]);
+  }, [search, countryFilter, statusTab]);
 
   // Handle Musaned PDF upload for verification
   const handleMusanedUpload = async (file: File) => {
@@ -360,7 +390,7 @@ export default function QuickRegisteredPage() {
 
   // Super-admin shortcut: skip Musaned CV upload and open Personal Info pre-filled from Quick Registration
   const handleDirectVerify = (reg: QuickReg) => {
-    if (!isSuperAdmin) return;
+    if (!isSuperAdmin || isRejectedStatus(reg.verificationStatus)) return;
     try {
       const promoData = {
         extractedData: {},
@@ -582,6 +612,64 @@ export default function QuickRegisteredPage() {
     }
   };
 
+  const openRejectModal = (reg: QuickReg) => {
+    if (!isSuperAdmin) return;
+    setRejectTarget(reg);
+    setRejectReason(reg.rejectionReason || reg.verificationNotes || '');
+    setRejectError(null);
+  };
+
+  const handleConfirmReject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rejectTarget || !isSuperAdmin) return;
+    const trimmed = rejectReason.trim();
+    if (!trimmed) {
+      setRejectError('Please enter a reason for rejection.');
+      return;
+    }
+
+    setIsRejecting(true);
+    setRejectError(null);
+    try {
+      const res = await api(`/api/quick-registrations/${rejectTarget.id}/reject`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: trimmed }),
+      });
+      const updated = await res.json();
+      if (!res.ok) throw new Error(updated?.error || 'Failed to reject candidate');
+
+      setRegistrations(prev => prev.map(r => (r.id === rejectTarget.id ? updated : r)));
+      invalidateQueries(['quickRegistrations']);
+      setRejectTarget(null);
+      setRejectReason('');
+    } catch (err: any) {
+      setRejectError(err?.message || 'Failed to reject candidate.');
+    } finally {
+      setIsRejecting(false);
+    }
+  };
+
+  const handleApproveRejected = async (reg: QuickReg) => {
+    if (!isSuperAdmin) return;
+    setApprovingId(reg.id);
+    try {
+      const res = await api(`/api/quick-registrations/${reg.id}/approve`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      const updated = await res.json();
+      if (!res.ok) throw new Error(updated?.error || 'Failed to approve candidate');
+
+      setRegistrations(prev => prev.map(r => (r.id === reg.id ? updated : r)));
+      invalidateQueries(['quickRegistrations']);
+    } catch (err: any) {
+      alert(err?.message || 'Failed to approve candidate.');
+    } finally {
+      setApprovingId(null);
+    }
+  };
+
   const getStatusBadge = (status: string) => {
     if (status === 'promoted') {
       return (
@@ -596,6 +684,22 @@ export default function QuickRegisteredPage() {
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full bg-blue-50 text-blue-700 border border-blue-100">
           <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
           Verified
+        </span>
+      );
+    }
+    if (status === 'pending_review') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+          Edited — Needs Review
+        </span>
+      );
+    }
+    if (status === 'rejected') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full bg-red-50 text-red-700 border border-red-200">
+          <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+          Rejected
         </span>
       );
     }
@@ -620,8 +724,57 @@ export default function QuickRegisteredPage() {
         </div>
         <div className="flex items-center gap-2 px-4 py-2 bg-primary/5 rounded-xl border border-primary/10">
           <span className="text-2xl font-black text-primary leading-none">{filtered.length}</span>
-          <span className="text-xs font-semibold text-primary">Registered</span>
+          <span className="text-xs font-semibold text-primary">
+            {statusTab === 'rejected' ? 'Rejected' : 'Registered'}
+          </span>
         </div>
+      </div>
+
+      {/* Category Tabs: Active vs Rejected */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setStatusTab('active')}
+          className={`px-4 py-2 rounded-xl text-sm font-bold border transition-all flex items-center gap-2 cursor-pointer ${
+            statusTab === 'active'
+              ? 'bg-primary text-white border-primary shadow-sm'
+              : 'bg-white text-text-secondary border-border hover:bg-gray-50'
+          }`}
+        >
+          <span>Registered Candidates</span>
+          <span
+            className={`px-2 py-0.5 text-xs rounded-full font-extrabold ${
+              statusTab === 'active' ? 'bg-white/20 text-white' : 'bg-gray-100 text-text-primary'
+            }`}
+          >
+            {activeRegistrations.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusTab('rejected')}
+          className={`px-4 py-2 rounded-xl text-sm font-bold border transition-all flex items-center gap-2 cursor-pointer ${
+            statusTab === 'rejected'
+              ? 'bg-red-600 text-white border-red-600 shadow-sm'
+              : 'bg-white text-red-700 border-red-200 hover:bg-red-50'
+          }`}
+        >
+          <XCircle size={15} />
+          <span>Rejected</span>
+          <span
+            className={`px-2 py-0.5 text-xs rounded-full font-extrabold ${
+              statusTab === 'rejected' ? 'bg-white/20 text-white' : 'bg-red-100 text-red-700'
+            }`}
+          >
+            {rejectedRegistrations.length}
+          </span>
+          {editedForReviewCount > 0 && (
+            <span className="px-2 py-0.5 text-[10px] rounded-full font-extrabold bg-amber-100 text-amber-800 border border-amber-200">
+              {editedForReviewCount} Edited
+            </span>
+          )}
+        </button>
       </div>
 
       {/* Search & Country Filter */}
@@ -671,6 +824,9 @@ export default function QuickRegisteredPage() {
                 <th className="px-6 py-4 font-semibold whitespace-nowrap">Country</th>
                 <th className="px-6 py-4 font-semibold whitespace-nowrap">Broker</th>
                 <th className="px-6 py-4 font-semibold whitespace-nowrap">Status</th>
+                {statusTab === 'rejected' && (
+                  <th className="px-6 py-4 font-semibold whitespace-nowrap">Rejection Reason</th>
+                )}
                 <th className="px-6 py-4 font-semibold whitespace-nowrap">Date</th>
                 <th className="px-6 py-4 font-semibold whitespace-nowrap">Open</th>
                 <th className="px-6 py-4 font-semibold text-right whitespace-nowrap">Action</th>
@@ -679,7 +835,7 @@ export default function QuickRegisteredPage() {
             <tbody className="divide-y divide-border/20">
               {loading ? (
                 <tr>
-                  <td colSpan={isSuperAdmin ? 10 : 9} className="px-6 py-12 text-center">
+                  <td colSpan={(isSuperAdmin ? 10 : 9) + (statusTab === 'rejected' ? 1 : 0)} className="px-6 py-12 text-center">
                     <div className="flex flex-col items-center gap-3">
                       <Loader2 size={32} className="text-primary animate-spin" />
                       <p className="text-sm font-medium text-text-tertiary">Loading registrations...</p>
@@ -749,6 +905,20 @@ export default function QuickRegisteredPage() {
                       <td className="px-6 py-4 whitespace-nowrap">
                         {getStatusBadge(r.verificationStatus || 'pending')}
                       </td>
+                      {statusTab === 'rejected' && (
+                        <td className="px-6 py-4 max-w-xs">
+                          <div className="space-y-1">
+                            <p className="text-xs font-medium text-red-700 bg-red-50/80 border border-red-100 rounded-lg px-2.5 py-1.5 break-words">
+                              {r.rejectionReason || r.verificationNotes || 'No reason provided'}
+                            </p>
+                            {r.verificationStatus === 'pending_review' && (
+                              <p className="text-[10px] font-bold text-amber-700">
+                                Updated on Entry — ready for Super Admin review
+                              </p>
+                            )}
+                          </div>
+                        </td>
+                      )}
                       <td className="px-6 py-4 text-sm text-text-primary font-semibold whitespace-nowrap">
                         {new Date(r.createdAt).toLocaleDateString()}
                       </td>
@@ -783,7 +953,7 @@ export default function QuickRegisteredPage() {
                               />
                               
                               {/* Dropdown Menu */}
-                              <div className="absolute right-0 mt-2 w-48 bg-white border border-border rounded-xl shadow-lg py-1.5 z-20 animate-in fade-in slide-in-from-top-2 duration-200 text-left">
+                              <div className="absolute right-0 mt-2 w-56 bg-white border border-border rounded-xl shadow-lg py-1.5 z-20 animate-in fade-in slide-in-from-top-2 duration-200 text-left">
                                 <button
                                   onClick={() => {
                                     setActiveDropdownId(null);
@@ -794,7 +964,7 @@ export default function QuickRegisteredPage() {
                                   <Eye size={14} className="text-text-tertiary" /> Preview Details
                                 </button>
 
-                                {r.verificationStatus !== 'promoted' && canVerify && (
+                                {r.verificationStatus !== 'promoted' && !isRejectedStatus(r.verificationStatus) && canVerify && (
                                   <>
                                     {isSuperAdmin && (
                                       <button
@@ -817,17 +987,44 @@ export default function QuickRegisteredPage() {
                                     >
                                       <ShieldCheck size={14} className="text-emerald-600" /> Verify with CV
                                     </button>
-                                    
-                                    <button
-                                      onClick={() => {
-                                        setActiveDropdownId(null);
-                                        openEditModal(r);
-                                      }}
-                                      className="w-full px-4 py-2.5 text-sm text-text-secondary hover:text-text-primary hover:bg-gray-50 transition-colors flex items-center gap-2 font-semibold"
-                                    >
-                                      <Edit2 size={14} className="text-blue-600" /> Edit Registration
-                                    </button>
                                   </>
+                                )}
+
+                                {r.verificationStatus !== 'promoted' && (
+                                  <button
+                                    onClick={() => {
+                                      setActiveDropdownId(null);
+                                      router.push(`/quick-registration?edit=${encodeURIComponent(r.id)}`);
+                                    }}
+                                    className="w-full px-4 py-2.5 text-sm text-text-secondary hover:text-text-primary hover:bg-gray-50 transition-colors flex items-center gap-2 font-semibold"
+                                  >
+                                    <Edit2 size={14} className="text-blue-600" /> Edit
+                                  </button>
+                                )}
+
+                                {isSuperAdmin && isRejectedStatus(r.verificationStatus) && (
+                                  <button
+                                    onClick={() => {
+                                      setActiveDropdownId(null);
+                                      handleApproveRejected(r);
+                                    }}
+                                    disabled={approvingId === r.id}
+                                    className="w-full px-4 py-2.5 text-sm text-emerald-700 hover:bg-emerald-50 transition-colors flex items-center gap-2 font-semibold disabled:opacity-50"
+                                  >
+                                    <RotateCcw size={14} className="text-emerald-600" /> Approve &amp; Continue
+                                  </button>
+                                )}
+
+                                {isSuperAdmin && r.verificationStatus !== 'promoted' && (
+                                  <button
+                                    onClick={() => {
+                                      setActiveDropdownId(null);
+                                      openRejectModal(r);
+                                    }}
+                                    className="w-full px-4 py-2.5 text-sm text-amber-700 hover:bg-amber-50 transition-colors flex items-center gap-2 font-semibold"
+                                  >
+                                    <XCircle size={14} className="text-amber-600" /> {isRejectedStatus(r.verificationStatus) ? 'Update Rejection Reason' : 'Reject'}
+                                  </button>
                                 )}
 
                                 {r.promotedCandidateId && userRole !== 'registrar' && (
@@ -863,8 +1060,8 @@ export default function QuickRegisteredPage() {
                 })
               ) : (
                 <tr>
-                  <td colSpan={9} className="px-6 py-12 text-center text-text-tertiary text-sm">
-                    No registrations found.
+                  <td colSpan={(isSuperAdmin ? 10 : 9) + (statusTab === 'rejected' ? 1 : 0)} className="px-6 py-12 text-center text-text-tertiary text-sm">
+                    {statusTab === 'rejected' ? 'No rejected registrations found.' : 'No registrations found.'}
                   </td>
                 </tr>
               )}
@@ -1443,6 +1640,82 @@ export default function QuickRegisteredPage() {
                     <><Loader2 size={16} className="animate-spin" /> Saving...</>
                   ) : (
                     'Save Changes'
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Super Admin Reject Reason Modal */}
+      {rejectTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in">
+          <div className="bg-white rounded-3xl shadow-2xl border border-border max-w-md w-full overflow-hidden">
+            <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-red-50/70">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-red-100 text-red-600">
+                  <AlertTriangle size={18} />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-text-primary">Reject Candidate</h3>
+                  <p className="text-xs text-text-secondary">
+                    {rejectTarget.givenNames} {rejectTarget.surname} ({rejectTarget.passportNumber})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRejectTarget(null)}
+                disabled={isRejecting}
+                className="p-1.5 rounded-lg text-text-tertiary hover:bg-white transition-colors cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmReject} className="p-6 space-y-4">
+              {rejectError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700">
+                  {rejectError}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-1.5">
+                  Reason for Rejection <span className="text-red-500">*</span>
+                </label>
+                <textarea
+                  value={rejectReason}
+                  onChange={e => setRejectReason(e.target.value)}
+                  rows={4}
+                  required
+                  placeholder="Explain what needs to be corrected (e.g. unclear passport photo, wrong broker, missing experience details)..."
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-border bg-white text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-400"
+                />
+                <p className="text-[11px] text-text-tertiary mt-1.5">
+                  The candidate will be moved to the Rejected category and blocked from CV generation until edited and approved.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setRejectTarget(null)}
+                  disabled={isRejecting}
+                  className="px-4 py-2 text-sm font-semibold text-text-secondary border border-border rounded-xl hover:bg-gray-50 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isRejecting || !rejectReason.trim()}
+                  className="px-5 py-2 bg-red-600 text-white text-sm font-bold rounded-xl hover:bg-red-700 transition-colors shadow-sm disabled:opacity-50 flex items-center gap-2 cursor-pointer"
+                >
+                  {isRejecting ? (
+                    <><Loader2 size={15} className="animate-spin" /> Rejecting...</>
+                  ) : (
+                    <><XCircle size={15} /> Confirm Reject</>
                   )}
                 </button>
               </div>

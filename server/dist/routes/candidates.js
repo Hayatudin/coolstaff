@@ -348,6 +348,13 @@ router.post('/promote-from-quick', async (req, res) => {
             return res.status(404).json({ error: 'Quick registration not found' });
         }
         const qr = qrRows[0];
+        if (qr.verificationStatus === 'rejected' || qr.verificationStatus === 'pending_review') {
+            return res.status(403).json({
+                error: qr.verificationStatus === 'rejected'
+                    ? `This candidate was rejected (${qr.verificationNotes || 'No reason provided'}) and cannot go to CV generation until edited and approved by Super Admin.`
+                    : 'This rejected candidate has been edited and is awaiting Super Admin review before going to CV generation.',
+            });
+        }
         let videoUrl = qr.videoUrl || null;
         let allowVideo = qr.allowVideo === 1 || qr.allowVideo === true;
         const [cands] = await db_1.pool.query('SELECT * FROM `Candidate` WHERE LOWER(`passportNumber`) = LOWER(?) LIMIT 1', [qr.passportNumber]);
@@ -617,6 +624,23 @@ router.post('/', async (req, res) => {
         if (!cleanPassportNumber) {
             return res.status(400).json({ error: 'Passport Number is required.' });
         }
+        // Block rejected / pending-review QuickRegistration entries from proceeding to Candidate/CV generation
+        try {
+            const [blockedQrRows] = body.quickRegistrationId
+                ? await db_1.pool.query('SELECT `id`, `verificationStatus`, `verificationNotes` FROM `QuickRegistration` WHERE `id` = ? LIMIT 1', [body.quickRegistrationId])
+                : await db_1.pool.query('SELECT `id`, `verificationStatus`, `verificationNotes` FROM `QuickRegistration` WHERE UPPER(TRIM(`passportNumber`)) = UPPER(TRIM(?)) ORDER BY `createdAt` DESC LIMIT 1', [cleanPassportNumber]);
+            if (blockedQrRows && blockedQrRows.length > 0) {
+                const bQr = blockedQrRows[0];
+                if (bQr.verificationStatus === 'rejected' || bQr.verificationStatus === 'pending_review') {
+                    return res.status(403).json({
+                        error: bQr.verificationStatus === 'rejected'
+                            ? `This candidate was rejected (${bQr.verificationNotes || 'No reason provided'}) and cannot go to CV generation until edited and approved by Super Admin.`
+                            : 'This rejected candidate has been edited and is awaiting Super Admin review before going to CV generation.',
+                    });
+                }
+            }
+        }
+        catch (_) { }
         // Check duplicate passport cleanly before inserting so retries or duplicates return a clear 400
         const [existingPassportRows] = await db_1.pool.query('SELECT `id` FROM `Candidate` WHERE UPPER(TRIM(`passportNumber`)) = UPPER(TRIM(?)) LIMIT 1', [cleanPassportNumber]);
         if (existingPassportRows && existingPassportRows.length > 0) {

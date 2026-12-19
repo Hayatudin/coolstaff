@@ -41,6 +41,9 @@ interface QuickRegistration {
   languages?: string[] | null;
   laborID?: string | null;
   registeredBy?: string | null;
+  verificationStatus?: string | null;
+  verificationNotes?: string | null;
+  rejectionReason?: string | null;
 }
 
 function CopyField({ label, value, icon }: { label: string; value: string; icon?: React.ReactNode }) {
@@ -702,12 +705,41 @@ export default function QuickRegistrationPreviewPage({ params }: { params: Promi
         </div>
 
         <button
-          onClick={() => openEditModal(data)}
+          onClick={() => {
+            if (data.verificationStatus === 'rejected' || data.verificationStatus === 'pending_review') {
+              router.push(`/quick-registration?edit=${encodeURIComponent(data.id)}`);
+            } else {
+              openEditModal(data);
+            }
+          }}
           className="px-4 py-2 bg-blue-50 text-blue-600 hover:bg-blue-100 font-bold rounded-xl transition-all flex items-center gap-2 border border-blue-200/50 text-sm shadow-sm shrink-0 cursor-pointer"
         >
           <Edit2 size={16} /> Edit Details
         </button>
       </div>
+
+      {(data.verificationStatus === 'rejected' || data.verificationStatus === 'pending_review') && (
+        <div className="mb-5 p-4 rounded-2xl border border-red-200 bg-red-50/80 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-extrabold uppercase tracking-wider text-red-700">
+              {data.verificationStatus === 'pending_review'
+                ? 'Rejected Candidate — Edited & Awaiting Review'
+                : 'Candidate Rejected (Blocked from CV Generation)'}
+            </span>
+            <button
+              type="button"
+              onClick={() => router.push(`/quick-registration?edit=${encodeURIComponent(data.id)}`)}
+              className="px-3 py-1.5 text-xs font-bold rounded-xl bg-white text-blue-700 border border-blue-200 hover:bg-blue-50 transition-colors cursor-pointer"
+            >
+              Edit on Entry Page
+            </button>
+          </div>
+          <p className="text-sm text-red-800">
+            <span className="font-bold">Reason:</span>{' '}
+            {(data as any).rejectionReason || (data as any).verificationNotes || 'No reason provided.'}
+          </p>
+        </div>
+      )}
 
       {/* Passport Info */}
       <div className="bg-surface rounded-2xl border border-border overflow-hidden shadow-sm mb-4">

@@ -53,12 +53,41 @@ const parseJsonField = (val: any) => {
   try { return JSON.parse(val); } catch (_) { return null; }
 };
 
+let quickRejectionColsEnsured = false;
+let quickRejectionColsPromise: Promise<void> | null = null;
+
+async function ensureQuickRejectionColumns(): Promise<void> {
+  if (quickRejectionColsEnsured) return;
+  if (!quickRejectionColsPromise) {
+    quickRejectionColsPromise = (async () => {
+      const statements = [
+        'ALTER TABLE `QuickRegistration` ADD COLUMN `rejectedAt` DATETIME(3) NULL',
+        'ALTER TABLE `QuickRegistration` ADD COLUMN `rejectedById` VARCHAR(191) NULL',
+        'ALTER TABLE `QuickRegistration` ADD COLUMN `resubmittedAt` DATETIME(3) NULL',
+        'ALTER TABLE `QuickRegistration` MODIFY COLUMN `verificationNotes` TEXT NULL',
+      ];
+      for (const stmt of statements) {
+        try {
+          await pool.query(stmt);
+        } catch (_) {
+          // Ignore duplicate column or non-critical modify errors
+        }
+      }
+      quickRejectionColsEnsured = true;
+    })().finally(() => {
+      quickRejectionColsPromise = null;
+    });
+  }
+  await quickRejectionColsPromise;
+}
+
 const QUICK_REG_SELECT = `
   SELECT qr.*,
          b.name as brokerName,
          c.brokerId as candidateBrokerId,
          cb.name as candidateBrokerName,
-         u.name as registeredByName
+         u.name as registeredByName,
+         ru.name as rejectedByName
   FROM QuickRegistration qr
   LEFT JOIN Broker b ON qr.brokerId = b.id
   LEFT JOIN Candidate c ON (
@@ -67,6 +96,7 @@ const QUICK_REG_SELECT = `
   )
   LEFT JOIN Broker cb ON c.brokerId = cb.id
   LEFT JOIN User u ON qr.registeredById = u.id
+  LEFT JOIN User ru ON qr.rejectedById = ru.id
 `;
 
 const formatDateOnly = (val: any): string | null => {
@@ -106,6 +136,15 @@ function formatQuickRegistrationRow(r: any, fallbackRegisteredBy = 'Walk-in') {
     videoUrl: r.videoUrl,
     relativePhones: parseJsonField(r.relativePhones),
     verificationStatus: r.verificationStatus,
+    verificationNotes: r.verificationNotes || null,
+    rejectionReason:
+      r.verificationStatus === 'rejected' || r.verificationStatus === 'pending_review'
+        ? r.verificationNotes || null
+        : null,
+    rejectedAt: r.rejectedAt ? new Date(r.rejectedAt).toISOString() : null,
+    rejectedById: r.rejectedById || null,
+    rejectedByName: r.rejectedByName || null,
+    resubmittedAt: r.resubmittedAt ? new Date(r.resubmittedAt).toISOString() : null,
     promotedCandidateId: r.promotedCandidateId,
     agency: r.agency || 'daera',
     deploymentCountry: r.deploymentCountry || null,
@@ -132,6 +171,7 @@ router.get('/generate-client', (req: Request, res: Response) => {
 // GET /api/quick-registrations
 router.get('/', async (req: Request, res: Response) => {
   try {
+    await ensureQuickRejectionColumns();
     const [rows]: any = await pool.query(`
       ${QUICK_REG_SELECT}
       ORDER BY qr.createdAt DESC
@@ -324,11 +364,12 @@ router.post('/', async (req: Request, res: Response) => {
 // PUT /api/quick-registrations/:id
 router.put('/:id', async (req: Request, res: Response) => {
   try {
+    await ensureQuickRejectionColumns();
     const { id } = req.params;
     const body = req.body;
 
     const [existingRows]: any = await pool.query(
-      'SELECT id, brokerId, deploymentCountry FROM QuickRegistration WHERE id = ? LIMIT 1',
+      'SELECT id, brokerId, deploymentCountry, verificationStatus FROM QuickRegistration WHERE id = ? LIMIT 1',
       [id]
     );
     if (!existingRows || existingRows.length === 0) {
@@ -420,6 +461,13 @@ router.put('/:id', async (req: Request, res: Response) => {
     if (body.allowVideo !== undefined) updateFields.allowVideo = Boolean(body.allowVideo);
     if (body.laborID !== undefined) updateFields.laborID = body.laborID || null;
 
+    // If this candidate was rejected (or already edited after rejection), mark as pending_review
+    // and stamp resubmittedAt so Super Admin can easily review the change before verification continues.
+    if (existingQr.verificationStatus === 'rejected' || existingQr.verificationStatus === 'pending_review') {
+      updateFields.verificationStatus = 'pending_review';
+      updateFields.resubmittedAt = new Date();
+    }
+
     if (Object.keys(updateFields).length > 0) {
       await db.update(quickRegistrationTable).set(updateFields).where(eq(quickRegistrationTable.id, id));
     }
@@ -439,6 +487,7 @@ router.put('/:id', async (req: Request, res: Response) => {
 // GET /api/quick-registrations/by-passport/:passportNumber
 router.get('/by-passport/:passportNumber', async (req: Request, res: Response) => {
   try {
+    await ensureQuickRejectionColumns();
     const { passportNumber } = req.params;
     const [rows]: any = await pool.query(
       `${QUICK_REG_SELECT}
@@ -461,6 +510,7 @@ router.get('/by-passport/:passportNumber', async (req: Request, res: Response) =
 // GET /api/quick-registrations/:id
 router.get('/:id', async (req: Request, res: Response) => {
   try {
+    await ensureQuickRejectionColumns();
     const { id } = req.params;
     const [rows]: any = await pool.query(
       `${QUICK_REG_SELECT}
@@ -477,6 +527,95 @@ router.get('/:id', async (req: Request, res: Response) => {
   } catch (error) {
     console.error('Failed to fetch quick registration:', error);
     res.status(500).json({ error: 'Failed to fetch quick registration' });
+  }
+});
+
+// PATCH /api/quick-registrations/:id/reject (Super Admin only)
+router.patch('/:id/reject', async (req: Request, res: Response) => {
+  try {
+    await ensureQuickRejectionColumns();
+    const session = await getSession(req);
+    const role = String((session?.user as any)?.role || '').toLowerCase();
+    if (role !== 'super_admin') {
+      return res.status(403).json({ error: 'Only Super Admin can reject quick registration candidates.' });
+    }
+
+    const { id } = req.params;
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+    if (!reason) {
+      return res.status(400).json({ error: 'Rejection reason is required.' });
+    }
+
+    const [existingRows]: any = await pool.query(
+      'SELECT id, verificationStatus, promotedCandidateId FROM QuickRegistration WHERE id = ? LIMIT 1',
+      [id]
+    );
+    if (!existingRows || existingRows.length === 0) {
+      return res.status(404).json({ error: 'Quick registration not found.' });
+    }
+
+    const existing = existingRows[0];
+    if (existing.verificationStatus === 'promoted' || existing.promotedCandidateId) {
+      return res.status(400).json({ error: 'Candidates already promoted to CV generation cannot be rejected here.' });
+    }
+
+    await pool.query(
+      `UPDATE \`QuickRegistration\`
+       SET \`verificationStatus\` = 'rejected',
+           \`verificationNotes\` = ?,
+           \`rejectedAt\` = NOW(),
+           \`rejectedById\` = ?,
+           \`resubmittedAt\` = NULL
+       WHERE \`id\` = ?`,
+      [reason, session?.user?.id || null, id]
+    );
+
+    const [rows]: any = await pool.query(`${QUICK_REG_SELECT} WHERE qr.id = ? LIMIT 1`, [id]);
+    res.json(formatQuickRegistrationRow(rows[0], 'Walk-in'));
+  } catch (error: any) {
+    console.error('Failed to reject quick registration:', error);
+    res.status(500).json({ error: formatDbError(error) });
+  }
+});
+
+// PATCH /api/quick-registrations/:id/approve (Super Admin only - restore after reviewing edit)
+router.patch('/:id/approve', async (req: Request, res: Response) => {
+  try {
+    await ensureQuickRejectionColumns();
+    const session = await getSession(req);
+    const role = String((session?.user as any)?.role || '').toLowerCase();
+    if (role !== 'super_admin') {
+      return res.status(403).json({ error: 'Only Super Admin can approve rejected quick registration candidates.' });
+    }
+
+    const { id } = req.params;
+    const [existingRows]: any = await pool.query(
+      'SELECT id, verificationStatus FROM QuickRegistration WHERE id = ? LIMIT 1',
+      [id]
+    );
+    if (!existingRows || existingRows.length === 0) {
+      return res.status(404).json({ error: 'Quick registration not found.' });
+    }
+    if (existingRows[0].verificationStatus === 'promoted') {
+      return res.status(400).json({ error: 'This candidate is already promoted.' });
+    }
+
+    await pool.query(
+      `UPDATE \`QuickRegistration\`
+       SET \`verificationStatus\` = 'pending',
+           \`verificationNotes\` = NULL,
+           \`rejectedAt\` = NULL,
+           \`rejectedById\` = NULL,
+           \`resubmittedAt\` = NULL
+       WHERE \`id\` = ?`,
+      [id]
+    );
+
+    const [rows]: any = await pool.query(`${QUICK_REG_SELECT} WHERE qr.id = ? LIMIT 1`, [id]);
+    res.json(formatQuickRegistrationRow(rows[0], 'Walk-in'));
+  } catch (error: any) {
+    console.error('Failed to approve quick registration:', error);
+    res.status(500).json({ error: formatDbError(error) });
   }
 });
 

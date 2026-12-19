@@ -396,6 +396,17 @@ function RegistrationContent() {
 
         if (quickRegistration?.id) {
           sessionStorage.removeItem('pending_registration_promotion');
+          if (quickRegistration.verificationStatus === 'rejected' || quickRegistration.verificationStatus === 'pending_review') {
+            setSubmitError({
+              title: 'Candidate Blocked From CV Generation',
+              message:
+                quickRegistration.verificationStatus === 'rejected'
+                  ? `This candidate was rejected (${quickRegistration.rejectionReason || quickRegistration.verificationNotes || 'No reason provided'}). Please edit on Entry and wait for Super Admin approval.`
+                  : 'This rejected candidate has been edited and is awaiting Super Admin review before going to CV generation.',
+              isNetwork: false,
+            });
+            return;
+          }
           initializedPromoRef.current = quickRegistration.id;
           applyQuickRegistrationPromotion(quickRegistration, extractedData || {}, {
             isDirectVerify: Boolean(directVerify),
@@ -434,6 +445,18 @@ function RegistrationContent() {
             isNetwork: false,
           });
           router.replace(`/candidates/${data.promotedCandidateId}`);
+          return;
+        }
+
+        if (data.verificationStatus === 'rejected' || data.verificationStatus === 'pending_review') {
+          setSubmitError({
+            title: 'Candidate Blocked From CV Generation',
+            message:
+              data.verificationStatus === 'rejected'
+                ? `This candidate was rejected (${data.rejectionReason || data.verificationNotes || 'No reason provided'}) and cannot proceed to CV generation until edited and approved by Super Admin.`
+                : 'This rejected candidate has been edited and is awaiting Super Admin review before proceeding to CV generation.',
+            isNetwork: false,
+          });
           return;
         }
 
@@ -622,6 +645,13 @@ function RegistrationContent() {
           const quickRes = await api(`/api/quick-registrations/by-passport/${encodeURIComponent(passportNum)}`);
           if (quickRes.ok) {
             quickReg = await quickRes.json();
+            if (quickReg.verificationStatus === 'rejected' || quickReg.verificationStatus === 'pending_review') {
+              throw new Error(
+                quickReg.verificationStatus === 'rejected'
+                  ? `This candidate was rejected (${quickReg.rejectionReason || quickReg.verificationNotes || 'No reason provided'}) and cannot go to CV generation until edited and approved by Super Admin.`
+                  : 'This rejected candidate has been edited and is awaiting Super Admin review before going to CV generation.'
+              );
+            }
             setQuickRegistrationId(quickReg.id);
             setQuickRegData(quickReg);
             if (quickReg.agency) setCandidateAgency(quickReg.agency);
@@ -719,6 +749,13 @@ function RegistrationContent() {
           const quickRes = await api(`/api/quick-registrations/by-passport/${encodeURIComponent(passportNum)}`);
           if (quickRes.ok) {
             quickReg = await quickRes.json();
+            if (quickReg.verificationStatus === 'rejected' || quickReg.verificationStatus === 'pending_review') {
+              throw new Error(
+                quickReg.verificationStatus === 'rejected'
+                  ? `This candidate was rejected (${quickReg.rejectionReason || quickReg.verificationNotes || 'No reason provided'}) and cannot go to CV generation until edited and approved by Super Admin.`
+                  : 'This rejected candidate has been edited and is awaiting Super Admin review before going to CV generation.'
+              );
+            }
             setQuickRegistrationId(quickReg.id);
             setQuickRegData(quickReg);
             if (quickReg.agency) setCandidateAgency(quickReg.agency);

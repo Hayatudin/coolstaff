@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState, useCallback, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useState, useCallback, useEffect, Suspense } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/auth-client';
@@ -11,7 +11,7 @@ import { filterTemplatesForCountry } from '@/lib/cvCountries';
 import PassportUploader from '@/components/registration/PassportUploader';
 import PassportDataFields from '@/components/registration/PassportDataFields';
 import { PassportData, WorkExperienceEntry, Broker } from '@/types';
-import { Save, Loader2, Trash2, Plus, Phone } from 'lucide-react';
+import { Save, Loader2, Trash2, Plus, Phone, AlertTriangle, ArrowLeft } from 'lucide-react';
 import { allCountries } from '@/data/countries';
 import Select from '@/components/ui/Select';
 import BrokerSelect from '@/components/ui/BrokerSelect';
@@ -81,11 +81,18 @@ const preprocessImageForOcr = (dataUrl: string): Promise<string> => {
   });
 };
 
-export default function QuickRegistrationPage() {
+function QuickRegistrationContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const editId = searchParams.get('edit');
+  const isEditMode = Boolean(editId);
   const queryClient = useQueryClient();
   const { data: session } = useSession();
   const isCalling = (session?.user as any)?.role === 'calling';
+
+  const [loadingEdit, setLoadingEdit] = useState(false);
+  const [editVerificationStatus, setEditVerificationStatus] = useState<string | null>(null);
+  const [editRejectionReason, setEditRejectionReason] = useState<string | null>(null);
 
   // Passport state
   const [passportImage, setPassportImage] = useState<string | null>(null);
@@ -184,6 +191,97 @@ export default function QuickRegistrationPage() {
     };
     fetchBrokers();
   }, []);
+
+  // Pre-fill Entry form when editing an existing Quick Registration (e.g. from Rejected or Records Edit)
+  useEffect(() => {
+    if (!editId) return;
+    let isMounted = true;
+    setLoadingEdit(true);
+    setError(null);
+
+    api(`/api/quick-registrations/${editId}`)
+      .then(async (res) => {
+        const reg = await res.json();
+        if (!res.ok) throw new Error(reg?.error || 'Failed to load registration details');
+        if (!isMounted) return;
+
+        const resolvedFullName = `${reg.givenNames || ''} ${reg.surname || ''}`.trim();
+        setFullName(resolvedFullName);
+        setPassportData({
+          passportNumber: reg.passportNumber || '',
+          surname: reg.surname || '',
+          givenNames: reg.givenNames || '',
+          dateOfBirth: reg.dateOfBirth ? String(reg.dateOfBirth).split('T')[0] : '',
+          gender: reg.gender || '',
+          nationality: reg.nationality || '',
+          issuingCountry: reg.issuingCountry || '',
+          dateOfIssue: '',
+          dateOfExpiry: reg.dateOfExpiry ? String(reg.dateOfExpiry).split('T')[0] : '',
+          placeOfBirth: reg.placeOfBirth || '',
+        });
+        setPassportImage(reg.passportImageUrl || null);
+        setPassportType(reg.passportType || 'original');
+        setMaritalStatus(reg.maritalStatus || '');
+        setNumberOfChildren(Number(reg.numberOfChildren) || 0);
+
+        const rawReligion = String(reg.religion || '').toUpperCase();
+        if (rawReligion.includes('MUSLIM') || rawReligion.includes('ISLAM')) {
+          setReligion(rawReligion.includes('NON') ? 'Non muslim' : 'Muslim');
+        } else if (reg.religion) {
+          setReligion(reg.religion);
+        }
+
+        setSelectedBrokerId(reg.brokerId || reg.broker?.id || '');
+        setCocDocumentUrl(reg.cocDocumentUrl || null);
+        setLabourIdUrl(reg.labourIdUrl || null);
+        setCandidateIdImageUrl(reg.candidateIdImageUrl || null);
+        setRelativeIdImageUrl(reg.relativeIdImageUrl || null);
+        setAllowVideo(Boolean(reg.allowVideo));
+        setLaborID(reg.laborID || '');
+        setAgency(reg.agency || 'daera');
+        setDeploymentCountry(reg.deploymentCountry || '');
+
+        let parsedLangs: string[] = [];
+        if (Array.isArray(reg.languages)) {
+          parsedLangs = reg.languages;
+        } else if (typeof reg.languages === 'string') {
+          try {
+            const tmp = JSON.parse(reg.languages);
+            if (Array.isArray(tmp)) parsedLangs = tmp;
+          } catch (_) {}
+        }
+        setSelectedLanguages(parsedLangs);
+
+        let parsedExp: WorkExperienceEntry[] = [{ experienceStatus: 'New', country: '', yearsOfExperience: '' }];
+        if (reg.jobExperience) {
+          try {
+            const raw = Array.isArray(reg.jobExperience) ? reg.jobExperience : JSON.parse(reg.jobExperience);
+            if (Array.isArray(raw) && raw.length > 0) {
+              parsedExp = raw.map((e: any) => ({
+                experienceStatus: e.experienceStatus || (e.country ? 'Have experience' : 'New'),
+                country: e.country ? String(e.country).toUpperCase() : '',
+                yearsOfExperience: e.yearsOfExperience !== undefined && e.yearsOfExperience !== null ? String(e.yearsOfExperience) : '',
+              }));
+            }
+          } catch (_) {}
+        }
+        setExperiences(parsedExp);
+
+        setEditVerificationStatus(reg.verificationStatus || null);
+        setEditRejectionReason(reg.rejectionReason || reg.verificationNotes || null);
+        setProcessingComplete(true);
+      })
+      .catch((err: any) => {
+        if (isMounted) setError(err?.message || 'Failed to load registration for editing.');
+      })
+      .finally(() => {
+        if (isMounted) setLoadingEdit(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [editId]);
 
   const handleCreateBroker = async (name: string) => {
     const cleanName = name.trim();
@@ -383,7 +481,12 @@ export default function QuickRegistrationPage() {
         relativeIdImageUrl ? compressImage(relativeIdImageUrl, 1200, 0.72) : Promise.resolve(null),
       ]);
 
-      const url = isCalling ? '/api/candidates' : '/api/quick-registrations';
+      const url = isCalling
+        ? '/api/candidates'
+        : isEditMode
+          ? `/api/quick-registrations/${editId}`
+          : '/api/quick-registrations';
+      const method = !isCalling && isEditMode ? 'PUT' : 'POST';
       const bodyPayload = isCalling
         ? {
             passportData: {
@@ -456,23 +559,22 @@ export default function QuickRegistrationPage() {
             passportImageUrl: compressedPassport,
             religion,
             brokerId: selectedBrokerId || null,
-            relativePhones: null,
+            ...(isEditMode ? {} : { relativePhones: null, videoUrl: null }),
             cocDocumentUrl: compressedCoc,
-            labourIdUrl: null,
+            ...(isEditMode ? (labourIdUrl ? { labourIdUrl } : {}) : { labourIdUrl: null }),
             laborID,
             candidateIdImageUrl: compressedCandidateId,
             relativeIdImageUrl: compressedRelativeId,
-            videoUrl: null,
             allowVideo,
             agency,
             deploymentCountry,
             passportType,
-            registeredById: session?.user?.id || null,
+            ...(isEditMode ? {} : { registeredById: session?.user?.id || null }),
             languages: selectedLanguages,
           };
 
       const response = await api(url, {
-        method: 'POST',
+        method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(bodyPayload),
       });
@@ -493,7 +595,15 @@ export default function QuickRegistrationPage() {
       } else {
         queryClient.invalidateQueries({ queryKey: ['quickRegistrations'] });
         queryClient.invalidateQueries({ queryKey: ['quick-registrations'] });
-        router.push(`/quick-registration/preview/${data.id}`);
+        if (isEditMode) {
+          const wasRejected =
+            editVerificationStatus === 'rejected' ||
+            editVerificationStatus === 'pending_review' ||
+            data?.verificationStatus === 'pending_review';
+          router.push(wasRejected ? '/quick-registered?tab=rejected' : `/quick-registration/preview/${data.id}`);
+        } else {
+          router.push(`/quick-registration/preview/${data.id}`);
+        }
       }
     } catch (err: any) {
       setError(err.message || 'Something went wrong');
@@ -503,21 +613,66 @@ export default function QuickRegistrationPage() {
     }
   };
 
+  if (loadingEdit) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
+        <Loader2 size={32} className="animate-spin text-primary" />
+        <p className="text-sm font-medium text-text-secondary">Loading registration details for editing...</p>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-3xl mx-auto space-y-6 pb-24">
       <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="text-2xl sm:text-3xl font-bold text-text-primary tracking-tight">Quick Registration</h1>
+            {isEditMode && (
+              <button
+                type="button"
+                onClick={() => router.push('/quick-registered')}
+                className="p-2 rounded-xl border border-border bg-white hover:bg-gray-50 text-text-secondary transition-colors cursor-pointer"
+                title="Back to Records"
+              >
+                <ArrowLeft size={18} />
+              </button>
+            )}
+            <h1 className="text-2xl sm:text-3xl font-bold text-text-primary tracking-tight">
+              {isEditMode ? 'Edit Quick Registration' : 'Quick Registration'}
+            </h1>
             {((session?.user as any)?.role === 'calling') && (
               <span className="px-3 py-1 bg-teal-500/10 text-teal-600 text-xs font-black rounded-full border border-teal-500/20 uppercase tracking-wider animate-pulse">
                 Calling Portal
               </span>
             )}
           </div>
-          <p className="text-text-tertiary mt-1 text-sm">Scan passport & fill minimal info for Musaned entry.</p>
+          <p className="text-text-tertiary mt-1 text-sm">
+            {isEditMode
+              ? 'Update the candidate details below and submit them back for Super Admin review.'
+              : 'Scan passport & fill minimal info for Musaned entry.'}
+          </p>
         </div>
       </div>
+
+      {isEditMode && (editVerificationStatus === 'rejected' || editVerificationStatus === 'pending_review') && (
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex items-start gap-3">
+          <AlertTriangle size={20} className="text-red-600 shrink-0 mt-0.5" />
+          <div className="text-sm">
+            <p className="font-bold text-red-800">
+              {editVerificationStatus === 'pending_review'
+                ? 'Previously Rejected — Edited & Awaiting Review'
+                : 'Candidate Rejected by Super Admin'}
+            </p>
+            <p className="text-red-700 mt-1">
+              <span className="font-semibold">Reason:</span>{' '}
+              {editRejectionReason || 'No reason recorded.'}
+            </p>
+            <p className="text-xs text-red-600 mt-1">
+              Update the fields below and save. Once saved, Super Admin can review your changes and approve the candidate to continue.
+            </p>
+          </div>
+        </div>
+      )}
 
       {error && (
         <div className="bg-red-50 text-red-600 p-4 rounded-xl border border-red-100 text-sm font-medium flex flex-col gap-2">
@@ -998,6 +1153,8 @@ export default function QuickRegistrationPage() {
           >
             {isSubmitting ? (
               <><Loader2 size={18} className="animate-spin" /> Saving...</>
+            ) : isEditMode ? (
+              <><Save size={18} /> {(editVerificationStatus === 'rejected' || editVerificationStatus === 'pending_review') ? 'Save Changes for Review' : 'Update Registration'}</>
             ) : (
               <><Save size={18} /> Save & View Copy Page</>
             )}
@@ -1005,5 +1162,19 @@ export default function QuickRegistrationPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function QuickRegistrationPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex items-center justify-center min-h-[60vh]">
+          <Loader2 size={32} className="animate-spin text-primary" />
+        </div>
+      }
+    >
+      <QuickRegistrationContent />
+    </Suspense>
   );
 }

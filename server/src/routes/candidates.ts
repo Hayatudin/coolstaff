@@ -401,6 +401,14 @@ router.post('/promote-from-quick', async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'Quick registration not found' });
     }
     const qr = qrRows[0];
+    if (qr.verificationStatus === 'rejected' || qr.verificationStatus === 'pending_review') {
+      return res.status(403).json({
+        error:
+          qr.verificationStatus === 'rejected'
+            ? `This candidate was rejected (${qr.verificationNotes || 'No reason provided'}) and cannot go to CV generation until edited and approved by Super Admin.`
+            : 'This rejected candidate has been edited and is awaiting Super Admin review before going to CV generation.',
+      });
+    }
 
     let videoUrl = qr.videoUrl || null;
     let allowVideo = qr.allowVideo === 1 || qr.allowVideo === true;
@@ -712,6 +720,30 @@ router.post('/', async (req: Request, res: Response) => {
     if (!cleanPassportNumber) {
       return res.status(400).json({ error: 'Passport Number is required.' });
     }
+
+    // Block rejected / pending-review QuickRegistration entries from proceeding to Candidate/CV generation
+    try {
+      const [blockedQrRows]: any = body.quickRegistrationId
+        ? await pool.query(
+            'SELECT `id`, `verificationStatus`, `verificationNotes` FROM `QuickRegistration` WHERE `id` = ? LIMIT 1',
+            [body.quickRegistrationId]
+          )
+        : await pool.query(
+            'SELECT `id`, `verificationStatus`, `verificationNotes` FROM `QuickRegistration` WHERE UPPER(TRIM(`passportNumber`)) = UPPER(TRIM(?)) ORDER BY `createdAt` DESC LIMIT 1',
+            [cleanPassportNumber]
+          );
+      if (blockedQrRows && blockedQrRows.length > 0) {
+        const bQr = blockedQrRows[0];
+        if (bQr.verificationStatus === 'rejected' || bQr.verificationStatus === 'pending_review') {
+          return res.status(403).json({
+            error:
+              bQr.verificationStatus === 'rejected'
+                ? `This candidate was rejected (${bQr.verificationNotes || 'No reason provided'}) and cannot go to CV generation until edited and approved by Super Admin.`
+                : 'This rejected candidate has been edited and is awaiting Super Admin review before going to CV generation.',
+          });
+        }
+      }
+    } catch (_) {}
 
     // Check duplicate passport cleanly before inserting so retries or duplicates return a clear 400
     const [existingPassportRows]: any = await pool.query(
