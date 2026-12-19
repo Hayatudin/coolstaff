@@ -461,9 +461,41 @@ router.put('/:id', async (req: Request, res: Response) => {
     if (body.allowVideo !== undefined) updateFields.allowVideo = Boolean(body.allowVideo);
     if (body.laborID !== undefined) updateFields.laborID = body.laborID || null;
 
-    // If this candidate was rejected (or already edited after rejection), mark as pending_review
-    // and stamp resubmittedAt so Super Admin can easily review the change before verification continues.
-    if (existingQr.verificationStatus === 'rejected' || existingQr.verificationStatus === 'pending_review') {
+    // Support action-based reject / approve fallback via PUT /:id
+    if (body.action === 'reject' || body.action === 'approve') {
+      const session = await getSession(req);
+      const role = String((session?.user as any)?.role || '').toLowerCase();
+      if (role !== 'super_admin') {
+        return res.status(403).json({
+          error:
+            body.action === 'reject'
+              ? 'Only Super Admin can reject quick registration candidates.'
+              : 'Only Super Admin can approve rejected quick registration candidates.',
+        });
+      }
+      if (existingQr.verificationStatus === 'promoted') {
+        return res.status(400).json({ error: 'Candidates already promoted to CV generation cannot be modified here.' });
+      }
+      if (body.action === 'reject') {
+        const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+        if (!reason) {
+          return res.status(400).json({ error: 'Rejection reason is required.' });
+        }
+        updateFields.verificationStatus = 'rejected';
+        updateFields.verificationNotes = reason;
+        updateFields.rejectedAt = new Date();
+        updateFields.rejectedById = session?.user?.id || null;
+        updateFields.resubmittedAt = null;
+      } else {
+        updateFields.verificationStatus = 'pending';
+        updateFields.verificationNotes = null;
+        updateFields.rejectedAt = null;
+        updateFields.rejectedById = null;
+        updateFields.resubmittedAt = null;
+      }
+    } else if (existingQr.verificationStatus === 'rejected' || existingQr.verificationStatus === 'pending_review') {
+      // If this candidate was rejected (or already edited after rejection), mark as pending_review
+      // and stamp resubmittedAt so Super Admin can easily review the change before verification continues.
       updateFields.verificationStatus = 'pending_review';
       updateFields.resubmittedAt = new Date();
     }
@@ -530,8 +562,8 @@ router.get('/:id', async (req: Request, res: Response) => {
   }
 });
 
-// PATCH /api/quick-registrations/:id/reject (Super Admin only)
-router.patch('/:id/reject', async (req: Request, res: Response) => {
+// POST / PATCH /api/quick-registrations/:id/reject (Super Admin only)
+const handleRejectQuickRegistration = async (req: Request, res: Response) => {
   try {
     await ensureQuickRejectionColumns();
     const session = await getSession(req);
@@ -576,10 +608,13 @@ router.patch('/:id/reject', async (req: Request, res: Response) => {
     console.error('Failed to reject quick registration:', error);
     res.status(500).json({ error: formatDbError(error) });
   }
-});
+};
 
-// PATCH /api/quick-registrations/:id/approve (Super Admin only - restore after reviewing edit)
-router.patch('/:id/approve', async (req: Request, res: Response) => {
+router.post('/:id/reject', handleRejectQuickRegistration);
+router.patch('/:id/reject', handleRejectQuickRegistration);
+
+// POST / PATCH /api/quick-registrations/:id/approve (Super Admin only - restore after reviewing edit)
+const handleApproveQuickRegistration = async (req: Request, res: Response) => {
   try {
     await ensureQuickRejectionColumns();
     const session = await getSession(req);
@@ -617,7 +652,10 @@ router.patch('/:id/approve', async (req: Request, res: Response) => {
     console.error('Failed to approve quick registration:', error);
     res.status(500).json({ error: formatDbError(error) });
   }
-});
+};
+
+router.post('/:id/approve', handleApproveQuickRegistration);
+router.patch('/:id/approve', handleApproveQuickRegistration);
 
 // DELETE /api/quick-registrations/:id
 router.delete('/:id', async (req: Request, res: Response) => {

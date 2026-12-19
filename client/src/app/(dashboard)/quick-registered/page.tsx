@@ -631,11 +631,24 @@ export default function QuickRegisteredPage() {
     setIsRejecting(true);
     setRejectError(null);
     try {
-      const res = await api(`/api/quick-registrations/${rejectTarget.id}/reject`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason: trimmed }),
-      });
+      let res: Response;
+      try {
+        res = await api(`/api/quick-registrations/${rejectTarget.id}/reject`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reason: trimmed }),
+        });
+      } catch (primaryErr: any) {
+        if (primaryErr?.data?.isHtml || primaryErr?.status === 404 || primaryErr?.status === 405) {
+          res = await api(`/api/quick-registrations/${rejectTarget.id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'reject', reason: trimmed }),
+          });
+        } else {
+          throw primaryErr;
+        }
+      }
       const updated = await res.json();
       if (!res.ok) throw new Error(updated?.error || 'Failed to reject candidate');
 
@@ -654,10 +667,23 @@ export default function QuickRegisteredPage() {
     if (!isSuperAdmin) return;
     setApprovingId(reg.id);
     try {
-      const res = await api(`/api/quick-registrations/${reg.id}/approve`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-      });
+      let res: Response;
+      try {
+        res = await api(`/api/quick-registrations/${reg.id}/approve`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        });
+      } catch (primaryErr: any) {
+        if (primaryErr?.data?.isHtml || primaryErr?.status === 404 || primaryErr?.status === 405) {
+          res = await api(`/api/quick-registrations/${reg.id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'approve' }),
+          });
+        } else {
+          throw primaryErr;
+        }
+      }
       const updated = await res.json();
       if (!res.ok) throw new Error(updated?.error || 'Failed to approve candidate');
 

@@ -367,6 +367,12 @@ app.get('/api/health', async (_req, res) => {
         });
     }
 });
+// Ensure unmatched /api/* routes always return JSON (never Express default HTML 404)
+app.use('/api/*', (req, res) => {
+    res.status(404).json({
+        error: `API endpoint not found: ${req.method} ${req.originalUrl}`,
+    });
+});
 // --- GLOBAL ERROR HANDLER ---
 app.use((err, req, res, next) => {
     console.error('SERVER ERROR:', err);
