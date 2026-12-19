@@ -249,6 +249,8 @@ function RegistrationContent() {
   const [quickRegistrationId, setQuickRegistrationId] = useState<string | null>(null);
   const [quickRegData, setQuickRegData] = useState<any | null>(null);
   const [candidateAgency, setCandidateAgency] = useState<string>('');
+  const [isEditingCallingCandidate, setIsEditingCallingCandidate] = useState(false);
+  const [editLoadResolved, setEditLoadResolved] = useState(false);
 
   // Musaned drag & drop
   const [isDragOver, setIsDragOver] = useState(false);
@@ -499,6 +501,10 @@ function RegistrationContent() {
             laborID: c.laborID || c.personalInfo?.laborID || '',
             deploymentCountry: c.deploymentCountry || c.personalInfo?.deploymentCountry || '',
           });
+          setIsEditingCallingCandidate(
+            c.broker?.name?.trim().toUpperCase() === 'CALLING' ||
+              c.personalInfo?.job?.trim().toUpperCase() === 'CALLING'
+          );
           if (c.agency) setCandidateAgency(c.agency);
           setPassportImage(c.passportImageUrl || null);
           setFacePhoto(c.facePhotoUrl || null);
@@ -506,6 +512,7 @@ function RegistrationContent() {
           setVideoUrl(c.videoUrl || c.quickVideoUrl || '');
           setAllowVideo(c.allowVideo || Boolean(c.videoUrl || c.quickVideoUrl));
           setProcessingComplete(true);
+          setEditLoadResolved(true);
           initializedRef.current = editId;
           return;
         }
@@ -522,6 +529,10 @@ function RegistrationContent() {
             laborID: c.laborID || c.personalInfo?.laborID || '',
             deploymentCountry: c.deploymentCountry || c.personalInfo?.deploymentCountry || '',
           });
+          setIsEditingCallingCandidate(
+            c.broker?.name?.trim().toUpperCase() === 'CALLING' ||
+              c.personalInfo?.job?.trim().toUpperCase() === 'CALLING'
+          );
           if (c.agency) setCandidateAgency(c.agency);
           setPassportImage(c.passportImageUrl || null);
           setFacePhoto(c.facePhotoUrl || null);
@@ -529,9 +540,12 @@ function RegistrationContent() {
           setVideoUrl(c.videoUrl || c.quickVideoUrl || '');
           setAllowVideo(c.allowVideo || Boolean(c.videoUrl || c.quickVideoUrl));
           setProcessingComplete(true);
+          setEditLoadResolved(true);
           initializedRef.current = editId;
+          return;
         }
       }
+      if (isMounted) setEditLoadResolved(true);
     }
 
     loadCandidateToEdit();
@@ -857,7 +871,11 @@ function RegistrationContent() {
         return;
       }
 
-      if (!facePhoto || !fullBodyPhoto || !videoUrl) {
+      const sessionRole = (session?.user as any)?.role;
+      const allowOptionalMediaForCallingEdit = Boolean(
+        isEditMode && (isEditingCallingCandidate || sessionRole === 'calling')
+      );
+      if (!allowOptionalMediaForCallingEdit && (!facePhoto || !fullBodyPhoto || !videoUrl)) {
         showSubmitError({
           title: 'Required Media Missing',
           message: 'Face Photo, Full Body Photo, and Candidate Video are required before registering.',
@@ -993,6 +1011,44 @@ function RegistrationContent() {
         </div>
       </div>
     );
+  }
+
+  // Restrict Calling role to editing Calling candidates only
+  const userRole = (session?.user as any)?.role;
+  if (!isSessionPending && userRole === 'calling') {
+    if (!isEditMode) {
+      return (
+        <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-6">
+          <div className="max-w-md w-full bg-white rounded-3xl p-8 border border-border shadow-sm space-y-4">
+            <h2 className="text-xl font-black text-gray-900">Access Restricted</h2>
+            <p className="text-sm text-gray-500">
+              Your role (<strong>Calling</strong>) can only edit Calling candidates from the Candidates list.
+            </p>
+            <Button onClick={() => router.push('/candidates')}>Go to Candidates</Button>
+          </div>
+        </div>
+      );
+    }
+    if (!editLoadResolved) {
+      return (
+        <div className="flex items-center justify-center min-h-[60vh]">
+          <div className="w-8 h-8 border-4 border-primary/30 border-t-primary rounded-full animate-spin" />
+        </div>
+      );
+    }
+    if (!isEditingCallingCandidate) {
+      return (
+        <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-6">
+          <div className="max-w-md w-full bg-white rounded-3xl p-8 border border-border shadow-sm space-y-4">
+            <h2 className="text-xl font-black text-gray-900">Access Restricted</h2>
+            <p className="text-sm text-gray-500">
+              Your role (<strong>Calling</strong>) only has permission to edit Calling candidates.
+            </p>
+            <Button onClick={() => router.push('/candidates')}>Back to Candidates</Button>
+          </div>
+        </div>
+      );
+    }
   }
 
   // ── MAIN RENDER ──

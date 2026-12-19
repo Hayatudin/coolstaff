@@ -343,22 +343,34 @@ export default function CandidateDetailPage() {
               </div>
 
               {/* Top Right Actions (Like the 'send message' button) */}
-              {userRole !== 'calling' && (
-                <div className="flex flex-row xl:flex-col items-center xl:items-end justify-center gap-2 mt-4 xl:mt-0">
-                  <button
-                    onClick={() => router.push(`/registration?edit=${c.id}`)}
-                    className="flex items-center justify-center gap-2 px-5 py-2 rounded-md text-xs font-bold shadow-sm transition-all w-full xl:w-auto bg-white text-gray-700 border border-gray-200 hover:bg-gray-50 hover:border-gray-300 cursor-pointer"
-                  >
-                    <Edit3 size={14} /> Edit Profile
-                  </button>
-                  <button
-                    onClick={() => handleDelete()}
-                    className="flex items-center justify-center gap-2 px-5 py-2 bg-white text-red-600 border border-red-100 hover:bg-red-50 hover:border-red-200 rounded-md text-xs font-bold shadow-sm transition-all w-full xl:w-auto cursor-pointer"
-                  >
-                    <Trash2 size={14} /> Delete
-                  </button>
-                </div>
-              )}
+              {(() => {
+                const isCallingCandidate =
+                  c.broker?.name?.trim().toUpperCase() === 'CALLING' ||
+                  pi.job?.trim().toUpperCase() === 'CALLING';
+                const canEdit = userRole !== 'calling' || isCallingCandidate;
+                const canDelete = userRole !== 'calling';
+                if (!canEdit && !canDelete) return null;
+                return (
+                  <div className="flex flex-row xl:flex-col items-center xl:items-end justify-center gap-2 mt-4 xl:mt-0">
+                    {canEdit && (
+                      <button
+                        onClick={() => router.push(`/registration?edit=${c.id}`)}
+                        className="flex items-center justify-center gap-2 px-5 py-2 rounded-md text-xs font-bold shadow-sm transition-all w-full xl:w-auto bg-white text-gray-700 border border-gray-200 hover:bg-gray-50 hover:border-gray-300 cursor-pointer"
+                      >
+                        <Edit3 size={14} /> Edit Profile
+                      </button>
+                    )}
+                    {canDelete && (
+                      <button
+                        onClick={() => handleDelete()}
+                        className="flex items-center justify-center gap-2 px-5 py-2 bg-white text-red-600 border border-red-100 hover:bg-red-50 hover:border-red-200 rounded-md text-xs font-bold shadow-sm transition-all w-full xl:w-auto cursor-pointer"
+                      >
+                        <Trash2 size={14} /> Delete
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>

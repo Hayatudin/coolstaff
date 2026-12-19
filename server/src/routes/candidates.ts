@@ -1190,7 +1190,7 @@ router.put('/:id', async (req: Request, res: Response) => {
     const [existingRows]: any = await pool.query(
       `SELECT c.passportNumber, c.visaDate, c.visaSelected, c.isRequested, c.status, c.visaOrContractNumber,
               c.registeredById, c.Youtube_URL, c.quickVideoUrl, c.facePhotoUrl, c.fullBodyPhotoUrl, c.agency,
-              c.brokerId, c.deploymentCountry, l.name as currentLeaderName
+              c.brokerId, c.deploymentCountry, c.job, b.name as brokerName, l.name as currentLeaderName
        FROM Candidate c
        LEFT JOIN Broker b ON c.brokerId = b.id
        LEFT JOIN Leader l ON b.leaderId = l.id
@@ -1198,6 +1198,20 @@ router.put('/:id', async (req: Request, res: Response) => {
       [id]
     );
     const existingCandidate = existingRows?.[0];
+    if (!existingCandidate) {
+      return res.status(404).json({ error: 'Candidate not found' });
+    }
+
+    const editSession = await getSession(req);
+    const editRole = (editSession?.user as any)?.role;
+    if (editRole === 'calling') {
+      const isExistingCalling =
+        String(existingCandidate.brokerName || '').trim().toUpperCase() === 'CALLING' ||
+        String(existingCandidate.job || '').trim().toUpperCase() === 'CALLING';
+      if (!isExistingCalling) {
+        return res.status(403).json({ error: 'Calling role can only edit Calling candidates.' });
+      }
+    }
 
     const wasVisaSelected = isVisaSelectedFlag(existingCandidate?.visaSelected);
     let nextVisaSelected: boolean;

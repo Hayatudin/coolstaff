@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { useRouter, usePathname } from 'next/navigation';
+import React, { Suspense, useState, useEffect } from 'react';
+import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import Sidebar from './Sidebar';
 import Topbar from './Topbar';
 import { cn } from '@/lib/utils';
@@ -12,12 +12,22 @@ import { ShieldAlert, WifiOff, RefreshCw, LogIn, Eye } from 'lucide-react';
 import ClientErrorBoundary from '@/components/ui/ClientErrorBoundary';
 import { setCurrentRouteViewOnly } from '@/lib/api';
 
+function RegistrationEditParamWatcher({ onChange }: { onChange: (hasEdit: boolean) => void }) {
+  const searchParams = useSearchParams();
+  const hasEdit = Boolean(searchParams?.get('edit')?.trim());
+  useEffect(() => {
+    onChange(hasEdit);
+  }, [hasEdit, onChange]);
+  return null;
+}
+
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isAccessDenied, setIsAccessDenied] = useState(false);
   const [verifyTimedOut, setVerifyTimedOut] = useState(false);
   const [viewOnlyNotice, setViewOnlyNotice] = useState(false);
+  const [hasEditQuery, setHasEditQuery] = useState(false);
 
   const { data: session, isPending, error: sessionError, refetch: refetchSession } = useSession();
   const { data: roleSettings, isLoading: isPermissionsLoading } = useRoleSettingsQuery();
@@ -61,8 +71,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       return;
     }
 
+    const isCallingEditingCandidate =
+      role === 'calling' &&
+      pathname === '/registration' &&
+      (hasEditQuery || (typeof window !== 'undefined' && Boolean(new URLSearchParams(window.location.search).get('edit')?.trim())));
+
     // Role-based route access check
-    if (!canAccess(role, pathname, customPermissions)) {
+    if (!isCallingEditingCandidate && !canAccess(role, pathname, customPermissions)) {
       const allowedHome = getFirstAllowedRoute(role, customPermissions);
 
       // If user landed on /dashboard upon login but doesn't have /dashboard permission:
@@ -76,11 +91,20 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     } else {
       setIsAccessDenied(false);
     }
-  }, [session, isPending, isConnectionError, isPermissionsLoading, customPermissions, dynamicRoles, router, pathname]);
+  }, [session, isPending, isConnectionError, isPermissionsLoading, customPermissions, dynamicRoles, router, pathname, hasEditQuery]);
 
   const currentRole = String((session?.user as any)?.role || 'user');
+  const isCallingEditingCandidateRoute =
+    currentRole === 'calling' &&
+    pathname === '/registration' &&
+    (hasEditQuery || (typeof window !== 'undefined' && Boolean(new URLSearchParams(window.location.search).get('edit')?.trim())));
   const routeAccessMode = session?.user
-    ? getRouteAccessMode(currentRole, pathname, customAccessModes, customPermissions)
+    ? getRouteAccessMode(
+        currentRole,
+        isCallingEditingCandidateRoute ? '/candidates' : pathname,
+        customAccessModes,
+        customPermissions
+      )
     : 'edit';
   const isViewOnly = Boolean(
     session?.user &&
@@ -208,6 +232,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="flex h-screen bg-lavender w-full overflow-hidden">
+      <Suspense fallback={null}>
+        <RegistrationEditParamWatcher onChange={setHasEditQuery} />
+      </Suspense>
       {/* Desktop sidebar — hidden on mobile */}
       <div className="hidden lg:block">
         <Sidebar

@@ -42,7 +42,8 @@ export default function CandidatesPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { data: session } = authClient.useSession();
-  const isSuperAdmin = (session?.user as any)?.role === 'super_admin';
+  const userRole = (session?.user as any)?.role ?? 'user';
+  const isSuperAdmin = userRole === 'super_admin';
   const { candidates, isLoading, error, mutate: setCandidates } = useCandidates();
   const { data: cvCountriesData } = useCvCountriesQuery();
   const deploymentCountries = cvCountriesData?.countries || [];
@@ -1047,10 +1048,14 @@ const normalizeLanguageName = (lang: string): string => {
                                 <span>Visa Selected</span>
                               </button>
                             )}
-                            <button onClick={() => { setOpenMenuId(null); setMenuCoords(null); router.push(`/registration?edit=${candidate.id}`); }} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-gray-50 transition-colors text-left">
-                              <Edit3 size={16} className="text-text-tertiary" />
-                              <span>Edit</span>
-                            </button>
+                            {(userRole !== 'calling' ||
+                              candidate.broker?.name?.trim().toUpperCase() === 'CALLING' ||
+                              candidate.personalInfo?.job?.trim().toUpperCase() === 'CALLING') && (
+                              <button onClick={() => { setOpenMenuId(null); setMenuCoords(null); router.push(`/registration?edit=${candidate.id}`); }} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-gray-50 transition-colors text-left">
+                                <Edit3 size={16} className="text-text-tertiary" />
+                                <span>Edit</span>
+                              </button>
+                            )}
                             <button onClick={(e) => { e.stopPropagation(); setOpenMenuId(null); setMenuCoords(null); setInsertVideoModalId(candidate.id); setInsertVideoInput(candidate.videoUrl || ''); }} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-gray-50 transition-colors text-left">
                               <Video size={16} className="text-text-tertiary" />
                               <span>Insert Video</span>
