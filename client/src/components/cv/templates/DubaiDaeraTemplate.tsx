@@ -30,7 +30,7 @@ export default function DubaiDaeraTemplate({ candidate, facePhoto, fullBodyPhoto
   const resolvedExps = resolveCandidateWorkExperience(candidate);
   const resolvedNationality = resolveCandidateNationality(candidate);
 
-  const { fullBody: resolvedFullBody } = resolveCandidatePhotos(candidate, facePhoto, fullBodyPhoto);
+  const { face: resolvedFace, fullBody: resolvedFullBody } = resolveCandidatePhotos(candidate, facePhoto, fullBodyPhoto);
 
   const calculateAge = (dob: string | undefined) => {
     if (!dob) return '';
@@ -101,56 +101,76 @@ export default function DubaiDaeraTemplate({ candidate, facePhoto, fullBodyPhoto
           />
         </div>
 
-        {/* Full-Width Application for Employment Table (No Face Photo) */}
-        <div className="w-full mb-2 shrink-0">
-          <table className="w-full border-collapse border border-[#b8b0cc] text-[12.5px] leading-tight">
-            <thead>
-              <tr style={HEADER_BAR_STYLE}>
-                <th
-                  colSpan={3}
-                  className="border border-[#b8b0cc] text-center text-[#111827] font-black text-[15.5px] py-1.5 uppercase tracking-wide"
-                  style={HEADER_BAR_STYLE}
-                >
-                  APPLICATION FOR EMPLOYMENT
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-semibold w-[22%]" style={LABEL_CELL_STYLE}>Full Name</td>
-                <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-bold text-center w-[56%] uppercase text-[13.5px]" style={VALUE_CELL_STYLE}>{fullName}</td>
-                <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-right font-bold w-[22%]" style={LABEL_CELL_STYLE} dir="rtl">الاسم الكامل</td>
-              </tr>
-              <tr>
-                <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Telephone</td>
-                <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-center font-semibold" style={VALUE_CELL_STYLE}>
-                  {candidate.personalInfo?.phone} {candidate.personalInfo?.emergencyContactPhone ? `/ ${candidate.personalInfo?.emergencyContactPhone}` : ''}
-                </td>
-                <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">رقم هاتف</td>
-              </tr>
-              <tr>
-                <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Position</td>
-                <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-center uppercase font-bold text-[12.5px]" style={VALUE_CELL_STYLE}>{candidate.personalInfo?.job || 'HOUSE MAID'}</td>
-                <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">موضع</td>
-              </tr>
-              <tr>
-                <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Age</td>
-                <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-center font-bold" style={VALUE_CELL_STYLE}>{age}</td>
-                <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">عمر</td>
-              </tr>
-              <tr>
-                <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Date of Expiry</td>
-                <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-center font-bold" style={VALUE_CELL_STYLE}>{formatDate(candidate.passportData?.dateOfExpiry)}</td>
-                <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">تاريخ الانتهاء</td>
-              </tr>
-            </tbody>
-          </table>
+        {/* Top Section: Face Photo on the left + Application for Employment Table */}
+        <div className="flex gap-1.5 items-stretch mb-1.5 shrink-0">
+          {/* Face Photo */}
+          <div className="w-[156px] shrink-0 flex flex-col">
+            <div className="border border-[#b8b0cc] p-0 bg-white flex-1 relative min-h-[168px] overflow-hidden">
+              {resolvedFace ? (
+                <img
+                  src={resolvedFace}
+                  className="absolute inset-0 w-full h-full object-cover object-center"
+                  alt="Face"
+                />
+              ) : (
+                <div className="w-full h-full bg-[#f3f4f6] flex items-center justify-center text-xs text-[#9ca3af] text-center font-bold">
+                  Face Photo
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Application for Employment Table */}
+          <div className="flex-1 min-w-0">
+            <table className="w-full h-full border-collapse border border-[#b8b0cc] text-[12.5px] leading-tight">
+              <thead>
+                <tr style={HEADER_BAR_STYLE}>
+                  <th
+                    colSpan={3}
+                    className="border border-[#b8b0cc] text-center text-[#111827] font-black text-[15px] py-1 uppercase tracking-wide"
+                    style={HEADER_BAR_STYLE}
+                  >
+                    APPLICATION FOR EMPLOYMENT
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-semibold w-[24%]" style={LABEL_CELL_STYLE}>Full Name</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-bold text-center w-[52%] uppercase text-[13.5px]" style={VALUE_CELL_STYLE}>{fullName}</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-right font-bold w-[24%]" style={LABEL_CELL_STYLE} dir="rtl">الاسم الكامل</td>
+                </tr>
+                <tr>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Telephone</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-center font-semibold" style={VALUE_CELL_STYLE}>
+                    {candidate.personalInfo?.phone} {candidate.personalInfo?.emergencyContactPhone ? `/ ${candidate.personalInfo?.emergencyContactPhone}` : ''}
+                  </td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">رقم هاتف</td>
+                </tr>
+                <tr>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Position</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-center uppercase font-bold text-[12.5px]" style={VALUE_CELL_STYLE}>{candidate.personalInfo?.job || 'HOUSE MAID'}</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">موضع</td>
+                </tr>
+                <tr>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Age</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-center font-bold" style={VALUE_CELL_STYLE}>{age}</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">عمر</td>
+                </tr>
+                <tr>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Date of Expiry</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-center font-bold" style={VALUE_CELL_STYLE}>{formatDate(candidate.passportData?.dateOfExpiry)}</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">تاريخ الانتهاء</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
 
         {/* Middle Section: Full Body Photo (cover) + Details/Languages/Employment Tables */}
-        <div className="flex-1 flex gap-2 items-stretch min-h-0">
+        <div className="flex-1 flex gap-1.5 items-stretch min-h-0">
           {/* Full body photo */}
-          <div className="w-[268px] shrink-0 flex flex-col">
+          <div className="w-[260px] shrink-0 flex flex-col">
             <div className="border border-[#b8b0cc] p-0 bg-white flex-1 relative min-h-0 overflow-hidden">
               {resolvedFullBody ? (
                 <img
@@ -187,7 +207,7 @@ export default function DubaiDaeraTemplate({ candidate, facePhoto, fullBodyPhoto
                   <td className="border border-[#b8b0cc] px-2 py-[3px] font-bold" style={LABEL_CELL_STYLE}>Passport No.</td>
                   <td
                     className="border border-[#b8b0cc] px-2 py-[3px] text-center font-black tracking-wider text-[#111827]"
-                    style={{ ...VALUE_CELL_STYLE, fontFamily: "'Roboto', sans-serif", fontWeight: 900, fontSize: '17px' }}
+                    style={{ ...VALUE_CELL_STYLE, fontFamily: "'Roboto', sans-serif", fontWeight: 900, fontSize: '16.5px' }}
                   >
                     {candidate.passportData?.passportNumber}
                   </td>
@@ -295,7 +315,7 @@ export default function DubaiDaeraTemplate({ candidate, facePhoto, fullBodyPhoto
         </div>
 
         {/* Skills & Experience */}
-        <table className="w-full border-collapse border border-[#b8b0cc] text-[12px] leading-tight mt-2 shrink-0">
+        <table className="w-full border-collapse border border-[#b8b0cc] text-[12px] leading-tight mt-1.5 shrink-0">
           <thead>
             <tr style={HEADER_BAR_STYLE}>
               <th colSpan={6} className="border border-[#b8b0cc] text-center font-black py-1 text-[12.5px]" style={HEADER_BAR_STYLE}>
