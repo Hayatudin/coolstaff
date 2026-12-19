@@ -28,7 +28,7 @@ export const DEFAULT_CV_COUNTRIES_DATA: CvCountriesResponse = {
       id: 'dubai',
       name: 'Dubai',
       sortOrder: 3,
-      templateIds: [],
+      templateIds: ['dubai-daera'],
     },
   ],
   templateCountryMap: {
@@ -46,6 +46,7 @@ export const DEFAULT_CV_COUNTRIES_DATA: CvCountriesResponse = {
     'vision': { countryId: 'saudi-arabia', countryName: 'Saudi Arabia' },
     'darbasel': { countryId: 'kuwait', countryName: 'Kuwait' },
     'kuwait-daera': { countryId: 'kuwait', countryName: 'Kuwait' },
+    'dubai-daera': { countryId: 'dubai', countryName: 'Dubai' },
   },
 };
 

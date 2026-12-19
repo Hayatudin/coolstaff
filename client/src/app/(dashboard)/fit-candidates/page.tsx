@@ -38,6 +38,7 @@ import ALMTemplate from '@/components/cv/templates/ALMTemplate';
 import AlmalaTemplate from '@/components/cv/templates/AlmalaTemplate';
 import ArousTemplate from '@/components/cv/templates/ArousTemplate';
 import DarbaselTemplate from '@/components/cv/templates/DarbaselTemplate';
+import DubaiDaeraTemplate from '@/components/cv/templates/DubaiDaeraTemplate';
 import KuwaitDaeraTemplate from '@/components/cv/templates/KuwaitDaeraTemplate';
 import KA7Template from '@/components/cv/templates/KA7Template';
 import KU2Template from '@/components/cv/templates/KU2Template';
@@ -57,6 +58,7 @@ const TEMPLATES = [
   { id: 'almala', name: 'ALMALA', category: 'Classic', color: 'bg-teal-500', textColor: 'text-teal-600', bgLight: 'bg-teal-50', component: AlmalaTemplate },
   { id: 'arous', name: 'AROUS', category: 'Classic', color: 'bg-amber-600', textColor: 'text-amber-700', bgLight: 'bg-amber-50', component: ArousTemplate },
   { id: 'darbasel', name: 'Darbasel', category: 'Classic', color: 'bg-yellow-600', textColor: 'text-yellow-700', bgLight: 'bg-yellow-50', component: DarbaselTemplate },
+  { id: 'dubai-daera', name: 'Dubai Daera', category: 'Classic', color: 'bg-purple-600', textColor: 'text-purple-700', bgLight: 'bg-purple-50', component: DubaiDaeraTemplate },
   { id: 'kuwait-daera', name: 'Kuwait Daera', category: 'Classic', color: 'bg-sky-600', textColor: 'text-sky-700', bgLight: 'bg-sky-50', component: KuwaitDaeraTemplate },
   { id: 'ka7', name: 'KAAFAAT', category: 'Professional', color: 'bg-emerald-500', textColor: 'text-emerald-600', bgLight: 'bg-emerald-50', component: KA7Template },
   { id: 'ku2', name: 'KHUZAM', category: 'Minimal', color: 'bg-indigo-500', textColor: 'text-indigo-600', bgLight: 'bg-indigo-50', component: KU2Template },
@@ -75,6 +77,7 @@ const AGENCIES = [
   { id: 'almala', name: 'ALMALA' },
   { id: 'arous', name: 'AROUS' },
   { id: 'darbasel', name: 'Darbasel' },
+  { id: 'dubai-daera', name: 'Dubai Daera' },
   { id: 'kuwait-daera', name: 'Kuwait Daera' },
   { id: 'al-shablan', name: 'AL-Shablan' },
   { id: 'al-shablan-2', name: 'AL-Shablan 2' },

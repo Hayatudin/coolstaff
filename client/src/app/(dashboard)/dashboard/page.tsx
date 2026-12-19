@@ -270,6 +270,7 @@ export default function DashboardPage() {
       { id: 'almala', name: 'ALMALA', color: '#14b8a6' },
       { id: 'arous', name: 'AROUS', color: '#b45309' },
       { id: 'darbasel', name: 'Darbasel', color: '#ca8a04' },
+      { id: 'dubai-daera', name: 'Dubai Daera', color: '#9333ea' },
       { id: 'kuwait-daera', name: 'Kuwait Daera', color: '#0284c7' },
       { id: 'ka7', name: 'KAAFAAT', color: '#10b981' },
       { id: 'ku2', name: 'KHUZAM', color: '#6366f1' },

@@ -1,6 +1,5 @@
 import React from 'react';
 import { Candidate } from '@/types';
-import CVVideoFooter from '../CVVideoFooter';
 import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
 
 interface CVTemplateProps {
@@ -9,13 +8,30 @@ interface CVTemplateProps {
   fullBodyPhoto: string | null;
 }
 
+const HEADER_BAR_STYLE: React.CSSProperties = {
+  backgroundColor: '#e2ddf3',
+  WebkitPrintColorAdjust: 'exact',
+  printColorAdjust: 'exact',
+};
+
+const LABEL_CELL_STYLE: React.CSSProperties = {
+  backgroundColor: '#f2f0fa',
+  WebkitPrintColorAdjust: 'exact',
+  printColorAdjust: 'exact',
+};
+
+const VALUE_CELL_STYLE: React.CSSProperties = {
+  backgroundColor: '#ffffff',
+  WebkitPrintColorAdjust: 'exact',
+  printColorAdjust: 'exact',
+};
+
 export default function AlmalaTemplate({ candidate, facePhoto, fullBodyPhoto }: CVTemplateProps) {
   const resolvedExps = resolveCandidateWorkExperience(candidate);
   const resolvedNationality = resolveCandidateNationality(candidate);
 
   const { face: resolvedFace, fullBody: resolvedFullBody } = resolveCandidatePhotos(candidate, facePhoto, fullBodyPhoto);
 
-  // Helper functions for data mapping
   const calculateAge = (dob: string | undefined) => {
     if (!dob) return '';
     const birthDate = new Date(dob);
@@ -50,7 +66,6 @@ export default function AlmalaTemplate({ candidate, facePhoto, fullBodyPhoto }: 
   const fullName = `${candidate.passportData?.givenNames || ''} ${candidate.passportData?.surname || ''}`.trim();
   const age = calculateAge(candidate.passportData?.dateOfBirth);
 
-  // Format dates cleanly
   const formatDate = (dateString: string | undefined) => {
     if (!dateString) return '';
     try {
@@ -61,7 +76,6 @@ export default function AlmalaTemplate({ candidate, facePhoto, fullBodyPhoto }: 
     }
   };
 
-  // Get experience summary
   let expPeriod = '-';
   let expCountry = '-';
   let expPosition = '-';
@@ -72,81 +86,99 @@ export default function AlmalaTemplate({ candidate, facePhoto, fullBodyPhoto }: 
   }
 
   return (
-    <div className="w-full max-w-[210mm] mx-auto bg-white text-black font-sans shadow-lg print:shadow-none" dir="ltr">
-
+    <div className="w-full max-w-[210mm] mx-auto bg-white text-[#111827] font-sans shadow-lg print:shadow-none" dir="ltr">
       {/* PAGE 1: Profile Sheet */}
-      <div className="p-[10mm] min-h-[297mm] box-border relative">
-
+      <div className="p-[7mm] box-border relative bg-white">
         {/* Header Image */}
-        <div className="w-full h-[120px] mb-4 border border-gray-200">
-          <img src="/header.png" alt="Coolstaff Foreign Employment Agency" className="w-full h-full object-contain object-center" />
+        <div className="w-full h-[108px] mb-2 overflow-hidden bg-white">
+          <img
+            src="/AlmalaNew.jpeg"
+            alt="Daera Foreign Employment Agency - ALMALA"
+            className="w-full h-full object-contain object-center"
+          />
         </div>
 
-        {/* Top Section: Photo + Application Details */}
-        <div className="flex gap-2 mb-2">
+        {/* Top Section: Face Photo on the left + Application for Employment Table */}
+        <div className="flex gap-2 items-stretch mb-2">
           {/* Face Photo */}
-          <div className="w-[160px] shrink-0">
-            <div className="border-[1.5px] border-black h-[190px] w-full p-1 bg-white">
+          <div className="w-[156px] shrink-0 flex flex-col">
+            <div className="border border-[#b8b0cc] p-0 bg-white flex-1 relative min-h-[155px] overflow-hidden">
               {resolvedFace ? (
-                <img src={resolvedFace} className="w-full h-full object-cover border border-gray-200" alt="Face" />
+                <img
+                  src={resolvedFace}
+                  className="absolute inset-0 w-full h-full object-cover object-center"
+                  alt="Face"
+                />
               ) : (
-                <div className="w-full h-full bg-[#f3f4f6] flex items-center justify-center text-xs text-[#9ca3af] text-center">Face Photo<br />(160x190)</div>
+                <div className="w-full h-full bg-[#f3f4f6] flex items-center justify-center text-xs text-[#9ca3af] text-center font-bold">
+                  Face Photo
+                </div>
               )}
             </div>
           </div>
 
           {/* Application for Employment Table */}
-          <div className="flex-1">
-            <table className="w-full border-collapse border-[1.5px] border-black text-[13.5px] leading-tight">
+          <div className="flex-1 min-w-0">
+            <table className="w-full h-full border-collapse border border-[#b8b0cc] text-[12px] leading-tight">
               <thead>
-                <tr>
-                  <th colSpan={3} className="border-[1.5px] border-black text-center text-[#0066cc] font-black text-[19px] py-1.5 uppercase">
+                <tr style={HEADER_BAR_STYLE}>
+                  <th
+                    colSpan={3}
+                    className="border border-[#b8b0cc] text-center text-[#111827] font-black text-[15.5px] py-1 uppercase tracking-wide"
+                    style={HEADER_BAR_STYLE}
+                  >
                     APPLICATION FOR EMPLOYMENT
                   </th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold w-[25%]">Full Name</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 font-black text-center w-[50%] uppercase text-[15px]">{fullName}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold w-[25%]" dir="rtl">الاسم الكامل</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-semibold w-[24%]" style={LABEL_CELL_STYLE}>Full Name</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-bold text-center w-[52%] uppercase text-[13px]" style={VALUE_CELL_STYLE}>{fullName}</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-right font-bold w-[24%]" style={LABEL_CELL_STYLE} dir="rtl">الاسم الكامل</td>
                 </tr>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Telephone</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center font-bold">
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Telephone</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>
                     {candidate.personalInfo?.phone} {candidate.personalInfo?.emergencyContactPhone ? `/ ${candidate.personalInfo?.emergencyContactPhone}` : ''}
                   </td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">رقم هاتف</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">رقم هاتف</td>
                 </tr>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Position</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center uppercase font-black text-[14px]">{candidate.personalInfo?.job || 'HOUSE MAID'}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">موضع</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Position</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-center uppercase font-bold text-[12.5px]" style={VALUE_CELL_STYLE}>{candidate.personalInfo?.job || 'HOUSE MAID'}</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">موضع</td>
                 </tr>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Age</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center font-bold">{age}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">عمر</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Age</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-center font-bold" style={VALUE_CELL_STYLE}>{age}</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">عمر</td>
                 </tr>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Date of Expiry</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center font-bold">{formatDate(candidate.passportData?.dateOfExpiry)}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">تاريخ الانتهاء</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Date of Expiry</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-center font-bold" style={VALUE_CELL_STYLE}>{formatDate(candidate.passportData?.dateOfExpiry)}</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">تاريخ الانتهاء</td>
                 </tr>
               </tbody>
             </table>
           </div>
         </div>
 
-        {/* Bottom Section: Full body photo + Remaining Tables */}
+        {/* Middle Section: Full Body Photo (cover) + Details/Languages/Employment Tables */}
         <div className="flex gap-2 items-stretch">
           {/* Full body photo */}
-          <div className="w-[270px] shrink-0 flex flex-col">
-            <div className="border-[1.5px] border-black p-0 bg-white flex-1 relative min-h-0 overflow-hidden">
+          <div className="w-[268px] shrink-0 flex flex-col">
+            <div className="border border-[#b8b0cc] p-0 bg-white flex-1 relative min-h-0 overflow-hidden">
               {resolvedFullBody ? (
-                <img src={resolvedFullBody} className="w-full h-full object-cover object-center" alt="Full Body" />
+                <img
+                  src={resolvedFullBody}
+                  className="absolute inset-0 w-full h-full object-cover object-center"
+                  alt="Full Body"
+                />
               ) : (
-                <div className="w-full h-full bg-[#f3f4f6] flex items-center justify-center text-xs text-[#9ca3af] text-center font-bold">Full Body Photo<br />(190x565)</div>
+                <div className="w-full h-full bg-[#f3f4f6] flex items-center justify-center text-xs text-[#9ca3af] text-center font-bold">
+                  Full Body Photo
+                </div>
               )}
             </div>
           </div>
@@ -154,120 +186,125 @@ export default function AlmalaTemplate({ candidate, facePhoto, fullBodyPhoto }: 
           {/* Right column tables */}
           <div className="flex-1 flex flex-col gap-0">
             {/* Details of Applicant */}
-            <table className="w-full border-collapse border-[1.5px] border-black text-[13.5px] leading-tight mb-[-1.5px]">
+            <table className="w-full border-collapse border border-[#b8b0cc] text-[12px] leading-tight mb-[-1px]">
               <thead>
-                <tr className="bg-[#b0c4de] !print:color-adjust-exact">
-                  <th colSpan={3} className="border-[1.5px] border-black text-center font-black py-1.5 text-[14px]">
+                <tr style={HEADER_BAR_STYLE}>
+                  <th colSpan={3} className="border border-[#b8b0cc] text-center font-black py-1 text-[12.5px]" style={HEADER_BAR_STYLE}>
                     Details of Applicant <span dir="rtl" className="ml-2 font-black">بيانات مقدم الطلب</span>
                   </th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold w-[30%]">Nationality</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center w-[45%] uppercase font-bold">{resolvedNationality}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold w-[25%]" dir="rtl">الجنسيه</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold w-[30%]" style={LABEL_CELL_STYLE}>Nationality</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center w-[45%] uppercase font-semibold" style={VALUE_CELL_STYLE}>{resolvedNationality}</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold w-[25%]" style={LABEL_CELL_STYLE} dir="rtl">الجنسيه</td>
                 </tr>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1 text-[#0066cc] font-black">Passport No.</td>
-                  <td className="border-[1.5px] border-black px-2 py-1 text-center font-black font-roboto text-[21px] tracking-wider text-[#d32f2f]" style={{ fontFamily: "'Roboto', sans-serif", fontWeight: '900', fontSize: '21px' }}>{candidate.passportData?.passportNumber}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1 text-right font-black" dir="rtl">رقم جواز السفر</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3px] font-bold" style={LABEL_CELL_STYLE}>Passport No.</td>
+                  <td
+                    className="border border-[#b8b0cc] px-2 py-[3px] text-center font-black tracking-wider text-[#111827]"
+                    style={{ ...VALUE_CELL_STYLE, fontFamily: "'Roboto', sans-serif", fontWeight: 900, fontSize: '17px' }}
+                  >
+                    {candidate.passportData?.passportNumber}
+                  </td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">رقم جواز السفر</td>
                 </tr>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Religion</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center uppercase font-bold">{candidate.personalInfo?.religion}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">الديانة</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Religion</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center uppercase font-semibold" style={VALUE_CELL_STYLE}>{candidate.personalInfo?.religion}</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">الديانة</td>
                 </tr>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Date of Birth</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center font-bold">{formatDate(candidate.passportData?.dateOfBirth)}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">تاريخ الولادة</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Date of Birth</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{formatDate(candidate.passportData?.dateOfBirth)}</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">تاريخ الولادة</td>
                 </tr>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Place of Birth</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center uppercase font-bold">{candidate.passportData?.placeOfBirth}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">مكان الولادة</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Place of Birth</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center uppercase font-semibold" style={VALUE_CELL_STYLE}>{candidate.passportData?.placeOfBirth}</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">مكان الولادة</td>
                 </tr>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Complete Address</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center uppercase text-[12px] font-bold">{candidate.personalInfo?.city ? `${candidate.personalInfo.city}, ${candidate.personalInfo.city}` : ''}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">العنوان الكامل</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Complete Address</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center uppercase text-[11px] font-semibold" style={VALUE_CELL_STYLE}>{candidate.personalInfo?.city ? `${candidate.personalInfo.city}, ${candidate.personalInfo.city}` : ''}</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">العنوان الكامل</td>
                 </tr>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Marital Status</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center uppercase font-bold">{candidate.personalInfo?.maritalStatus}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">الحاله الزوجية</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Marital Status</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center uppercase font-semibold" style={VALUE_CELL_STYLE}>{candidate.personalInfo?.maritalStatus}</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">الحاله الزوجية</td>
                 </tr>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">No. of Children</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center font-bold">{candidate.personalInfo?.numberOfChildren}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">عدد الاطفال</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>No. of Children</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{candidate.personalInfo?.numberOfChildren}</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">عدد الاطفال</td>
                 </tr>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Height</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center font-bold">{candidate.personalInfo?.height ? `${candidate.personalInfo.height} CM` : ''}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">ارتفاع</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Height</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{candidate.personalInfo?.height ? `${candidate.personalInfo.height} CM` : ''}</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">ارتفاع</td>
                 </tr>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Weight</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center font-bold">{candidate.personalInfo?.weight ? `${candidate.personalInfo.weight} KG` : ''}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">وزن</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Weight</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{candidate.personalInfo?.weight ? `${candidate.personalInfo.weight} KG` : ''}</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">وزن</td>
                 </tr>
               </tbody>
             </table>
 
             {/* Languages & Education */}
-            <table className="w-full border-collapse border-[1.5px] border-black text-[13.5px] leading-tight mb-[-1.5px]">
+            <table className="w-full border-collapse border border-[#b8b0cc] text-[12px] leading-tight mb-[-1px]">
               <thead>
-                <tr className="bg-[#b0c4de] !print:color-adjust-exact">
-                  <th colSpan={3} className="border-[1.5px] border-black text-center font-black py-1.5 text-[14px]">
-                    Languages & Education <span dir="rtl" className="ml-2 font-black">اللغة والتعليم</span>
+                <tr style={HEADER_BAR_STYLE}>
+                  <th colSpan={3} className="border border-[#b8b0cc] text-center font-black py-1 text-[12.5px]" style={HEADER_BAR_STYLE}>
+                    Languages &amp; Education <span dir="rtl" className="ml-2 font-black">اللغة والتعليم</span>
                   </th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold w-[30%]">English</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center w-[45%] font-bold">{hasLang('ENGLISH')}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold w-[25%]" dir="rtl">الإنجليزيه</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold w-[30%]" style={LABEL_CELL_STYLE}>English</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center w-[45%] font-semibold" style={VALUE_CELL_STYLE}>{hasLang('ENGLISH')}</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold w-[25%]" style={LABEL_CELL_STYLE} dir="rtl">الإنجليزيه</td>
                 </tr>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Arabic</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center font-bold">{hasLang('ARABIC')}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">العربيه</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Arabic</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasLang('ARABIC')}</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">العربيه</td>
                 </tr>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Education</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center uppercase text-[12px] font-bold">{candidate.personalInfo?.educationLevel}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">المستوي</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Education</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center uppercase text-[11px] font-semibold" style={VALUE_CELL_STYLE}>{candidate.personalInfo?.educationLevel}</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">المستوي</td>
                 </tr>
               </tbody>
             </table>
 
             {/* Previous Employment Abroad */}
-            <table className="w-full border-collapse border-[1.5px] border-black text-[13.5px] leading-tight">
+            <table className="w-full border-collapse border border-[#b8b0cc] text-[12px] leading-tight">
               <thead>
-                <tr className="bg-[#b0c4de] !print:color-adjust-exact">
-                  <th colSpan={3} className="border-[1.5px] border-black text-center font-black py-1.5 text-[14px]">
+                <tr style={HEADER_BAR_STYLE}>
+                  <th colSpan={3} className="border border-[#b8b0cc] text-center font-black py-1 text-[12.5px]" style={HEADER_BAR_STYLE}>
                     Previous Employment Abroad <span dir="rtl" className="ml-2 font-black">خبره خارج البلاد</span>
                   </th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold w-[30%]">Period</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center w-[45%] uppercase font-bold">{expPeriod}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold w-[25%]" dir="rtl">المده</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold w-[30%]" style={LABEL_CELL_STYLE}>Period</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center w-[45%] uppercase font-semibold" style={VALUE_CELL_STYLE}>{expPeriod}</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold w-[25%]" style={LABEL_CELL_STYLE} dir="rtl">المده</td>
                 </tr>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Country</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center uppercase font-bold">{expCountry}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">البلد</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Country</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center uppercase font-semibold" style={VALUE_CELL_STYLE}>{expCountry}</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">البلد</td>
                 </tr>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Position</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center uppercase font-bold">{expPosition}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">المهنة</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Position</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center uppercase font-semibold" style={VALUE_CELL_STYLE}>{expPosition}</td>
+                  <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">المهنة</td>
                 </tr>
               </tbody>
             </table>
@@ -275,76 +312,69 @@ export default function AlmalaTemplate({ candidate, facePhoto, fullBodyPhoto }: 
         </div>
 
         {/* Skills & Experience */}
-        <table className="w-full border-collapse border-[1.5px] border-black text-[12.5px] mt-2">
+        <table className="w-full border-collapse border border-[#b8b0cc] text-[12px] leading-tight mt-2">
           <thead>
-            <tr className="bg-[#b0c4de] !print:color-adjust-exact">
-              <th colSpan={6} className="border-[1.5px] border-black text-center font-black py-1 text-[13.5px]">
-                Skills & Experience <span dir="rtl" className="ml-2 font-black">خبرة العمل</span>
+            <tr style={HEADER_BAR_STYLE}>
+              <th colSpan={6} className="border border-[#b8b0cc] text-center font-black py-1 text-[12.5px]" style={HEADER_BAR_STYLE}>
+                Skills &amp; Experience <span dir="rtl" className="ml-2 font-black">خبرة العمل</span>
               </th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-[#0066cc] font-extrabold w-[16.6%]">Ironing</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-center font-bold w-[16.6%]">{hasSkill('IRONING')}</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-right font-extrabold w-[16.6%]" dir="rtl">الكوي</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-[#0066cc] font-extrabold w-[16.6%]">Baby Sitting</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-center font-bold w-[16.6%]">{hasSkill('BABY SITTING')}</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-right font-extrabold w-[16.6%]" dir="rtl">عناية الرضيع</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold w-[16.6%]" style={LABEL_CELL_STYLE}>Ironing</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold w-[16.6%]" style={VALUE_CELL_STYLE}>{hasSkill('IRONING')}</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold w-[16.6%]" style={LABEL_CELL_STYLE} dir="rtl">الكوي</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold w-[16.6%]" style={LABEL_CELL_STYLE}>Baby Sitting</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold w-[16.6%]" style={VALUE_CELL_STYLE}>{hasSkill('BABY SITTING')}</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold w-[16.6%]" style={LABEL_CELL_STYLE} dir="rtl">عناية الرضيع</td>
             </tr>
             <tr>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-[#0066cc] font-extrabold">Cooking</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-center font-bold">{hasSkill('COOKING')}</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-right font-extrabold" dir="rtl">الطبخ</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-[#0066cc] font-extrabold">Children Care</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-center font-bold">{hasSkill('CHILDREN CARE')}</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-right font-extrabold" dir="rtl">عناية الاطفال</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Cooking</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('COOKING')}</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">الطبخ</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Children Care</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('CHILDREN CARE')}</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">عناية الأطفال</td>
             </tr>
             <tr>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-[#0066cc] font-extrabold">Arabic Cooking</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-center font-bold">{hasSkill('ARABIC COOKING')}</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-right font-extrabold" dir="rtl">الطبخ العربي</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-[#0066cc] font-extrabold">Tutoring</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-center font-bold">{hasSkill('TUTORING')}</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-right font-extrabold" dir="rtl">تعليم الأطفال</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Arabic Cooking</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('ARABIC COOKING')}</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">الطبخ العربي</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Tutoring</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('TUTORING')}</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">تعليم الأطفال</td>
             </tr>
             <tr>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-[#0066cc] font-extrabold">Sewing</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-center font-bold">{hasSkill('SEWING')}</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-right font-extrabold" dir="rtl">خياطة</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-[#0066cc] font-extrabold">Cleaning</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-center font-bold">{hasSkill('CLEANING')}</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-right font-extrabold" dir="rtl">التنظيف</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Sewing</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('SEWING')}</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">خياطة</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Cleaning</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('CLEANING')}</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">التنظيف</td>
             </tr>
             <tr>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-[#0066cc] font-extrabold">Computer</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-center font-bold">{hasSkill('COMPUTER')}</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-right font-extrabold" dir="rtl">استخدام الكمبيوتر</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-[#0066cc] font-extrabold">Washing</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-center font-bold">{hasSkill('WASHING')}</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-right font-extrabold" dir="rtl">الغسيل</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Computer</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('COMPUTER')}</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">استخدام الكمبيوتر</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Washing</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>{hasSkill('WASHING')}</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">الغسيل</td>
             </tr>
             <tr>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-[#0066cc] font-extrabold">Other skills</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-center font-bold">NO</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-right font-extrabold" dir="rtl">خبرات أخري</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-[#0066cc] font-extrabold"></td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-center"></td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-right font-extrabold" dir="rtl"></td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Other skills</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>NO</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">خبرات أخري</td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px]" style={VALUE_CELL_STYLE}></td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-center" style={VALUE_CELL_STYLE}></td>
+              <td className="border border-[#b8b0cc] px-2 py-[3.5px] text-right" style={VALUE_CELL_STYLE} dir="rtl"></td>
             </tr>
             <tr>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-[#0066cc] font-bold">Remarks</td>
-              <td className="border-[1.5px] border-black px-1.5 py-1 text-center" colSpan={5}></td>
+              <td className="border border-[#b8b0cc] px-2 py-1 font-semibold" style={LABEL_CELL_STYLE}>Remarks</td>
+              <td className="border border-[#b8b0cc] px-2 py-1 text-center" style={VALUE_CELL_STYLE} colSpan={5}></td>
             </tr>
           </tbody>
         </table>
-
-        {candidate.videoUrl && (
-          <div className="mt-4">
-            <CVVideoFooter videoUrl={candidate.videoUrl} />
-          </div>
-        )}
-
       </div>
     </div>
   );

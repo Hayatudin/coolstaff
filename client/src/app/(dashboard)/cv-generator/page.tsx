@@ -12,6 +12,7 @@ import ALMTemplate from '@/components/cv/templates/ALMTemplate';
 import AlmalaTemplate from '@/components/cv/templates/AlmalaTemplate';
 import ArousTemplate from '@/components/cv/templates/ArousTemplate';
 import DarbaselTemplate from '@/components/cv/templates/DarbaselTemplate';
+import DubaiDaeraTemplate from '@/components/cv/templates/DubaiDaeraTemplate';
 import KuwaitDaeraTemplate from '@/components/cv/templates/KuwaitDaeraTemplate';
 import KA7Template from '@/components/cv/templates/KA7Template';
 import KU2Template from '@/components/cv/templates/KU2Template';
@@ -30,9 +31,10 @@ const TEMPLATES: any[] = [
   { id: 'al-shablan', name: 'AL-Shablan', category: 'elegant', description: 'AL-Shablan template layout', thumbnail: '/Al-shablan.png' },
   { id: 'al-shablan-2', name: 'AL-Shablan 2', category: 'classic', description: 'AL-Shablan second CV layout', thumbnail: '/Alshablan-2.jpeg' },
   { id: 'alm', name: 'ALMERSAH', category: 'classic', description: 'Standard ALMERSAH CV layout', thumbnail: '/Almersah-header.png' },
-  { id: 'almala', name: 'ALMALA', category: 'classic', description: 'Standard ALMALA CV layout', thumbnail: '/almala-header.png' },
+  { id: 'almala', name: 'ALMALA', category: 'classic', description: 'Standard ALMALA CV layout', thumbnail: '/AlmalaNew.jpeg' },
   { id: 'arous', name: 'AROUS', category: 'classic', description: 'Standard AROUS CV layout', thumbnail: '/AROUS-Header.jpg' },
   { id: 'darbasel', name: 'Darbasel', category: 'classic', description: 'Standard Dar Basel CV layout', thumbnail: '/Derbasil-Background.png' },
+  { id: 'dubai-daera', name: 'Dubai Daera', category: 'classic', description: 'Dubai Daera CV layout', thumbnail: '/DubaiDaera.jpeg' },
   { id: 'kuwait-daera', name: 'Kuwait Daera', category: 'classic', description: 'Standard Kuwait Daera CV layout', thumbnail: '/header.png' },
   { id: 'ka7', name: 'KA-7 Layout', category: 'professional', description: 'KA-7 template format', thumbnail: '/KA-7.png' },
   { id: 'ku2', name: 'KU-2 Format', category: 'minimal', description: 'Clean KU-2 design', thumbnail: '/KU2.png' },
@@ -871,6 +873,7 @@ function CVGeneratorContent() {
                           {selectedTemplateId === 'almala' && <AlmalaTemplate candidate={candidateWithFullUrls as any} facePhoto={facePhotoB64} fullBodyPhoto={fullBodyPhotoB64} />}
                           {selectedTemplateId === 'arous' && <ArousTemplate candidate={candidateWithFullUrls as any} facePhoto={facePhotoB64} fullBodyPhoto={fullBodyPhotoB64} />}
                           {selectedTemplateId === 'darbasel' && <DarbaselTemplate candidate={candidateWithFullUrls as any} facePhoto={facePhotoB64} fullBodyPhoto={fullBodyPhotoB64} />}
+                          {selectedTemplateId === 'dubai-daera' && <DubaiDaeraTemplate candidate={candidateWithFullUrls as any} facePhoto={facePhotoB64} fullBodyPhoto={fullBodyPhotoB64} />}
                           {selectedTemplateId === 'kuwait-daera' && <KuwaitDaeraTemplate candidate={candidateWithFullUrls as any} facePhoto={facePhotoB64} fullBodyPhoto={fullBodyPhotoB64} />}
                           {selectedTemplateId === 'ka7' && <KA7Template candidate={candidateWithFullUrls as any} facePhoto={facePhotoB64} fullBodyPhoto={fullBodyPhotoB64} />}
                           {selectedTemplateId === 'ku2' && <KU2Template candidate={candidateWithFullUrls as any} facePhoto={facePhotoB64} fullBodyPhoto={fullBodyPhotoB64} />}

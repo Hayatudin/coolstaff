@@ -40,6 +40,7 @@ import ALMTemplate from '@/components/cv/templates/ALMTemplate';
 import AlmalaTemplate from '@/components/cv/templates/AlmalaTemplate';
 import ArousTemplate from '@/components/cv/templates/ArousTemplate';
 import DarbaselTemplate from '@/components/cv/templates/DarbaselTemplate';
+import DubaiDaeraTemplate from '@/components/cv/templates/DubaiDaeraTemplate';
 import KuwaitDaeraTemplate from '@/components/cv/templates/KuwaitDaeraTemplate';
 import KA7Template from '@/components/cv/templates/KA7Template';
 import KU2Template from '@/components/cv/templates/KU2Template';
@@ -59,6 +60,7 @@ const TEMPLATES = [
   { id: 'almala', name: 'ALMALA', component: AlmalaTemplate },
   { id: 'arous', name: 'AROUS', component: ArousTemplate },
   { id: 'darbasel', name: 'Darbasel', component: DarbaselTemplate },
+  { id: 'dubai-daera', name: 'Dubai Daera', component: DubaiDaeraTemplate },
   { id: 'kuwait-daera', name: 'Kuwait Daera', component: KuwaitDaeraTemplate },
   { id: 'ka7', name: 'KAAFAAT', component: KA7Template },
   { id: 'ku2', name: 'KHUZAM', component: KU2Template },
@@ -78,6 +80,7 @@ const AGENCIES = [
   { id: 'almala', name: 'ALMALA' },
   { id: 'arous', name: 'AROUS' },
   { id: 'darbasel', name: 'Darbasel' },
+  { id: 'dubai-daera', name: 'Dubai Daera' },
   { id: 'kuwait-daera', name: 'Kuwait Daera' },
   { id: 'ka7', name: 'KAAFAAT' },
   { id: 'ku2', name: 'KHUZAM' },
@@ -95,6 +98,7 @@ const AGENCY_MAP: Record<string, string> = {
   'almala': 'ALMALA',
   'arous': 'AROUS',
   'darbasel': 'Darbasel',
+  'dubai-daera': 'Dubai Daera',
   'kuwait-daera': 'Kuwait Daera',
   'ka7': 'KAAFAAT',
   'ku2': 'KHUZAM',

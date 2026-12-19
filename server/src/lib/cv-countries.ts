@@ -21,6 +21,7 @@ export const DEFAULT_TEMPLATE_COUNTRIES: Record<string, string> = {
   'vision': 'saudi-arabia',
   'darbasel': 'kuwait',
   'kuwait-daera': 'kuwait',
+  'dubai-daera': 'dubai',
 };
 
 let initialized = false;
@@ -63,12 +64,17 @@ export async function ensureCvCountriesInitialized(): Promise<void> {
   }
 
   // Ensure every known template has a country mapping without overwriting existing super_admin moves
-  const [countryRows]: any = await pool.query('SELECT id FROM `DeploymentCountry` ORDER BY sortOrder ASC, name ASC');
+  const [countryRows]: any = await pool.query('SELECT id, name FROM `DeploymentCountry` ORDER BY sortOrder ASC, name ASC');
   const validCountryIds = new Set((countryRows || []).map((r: any) => r.id));
+  const countryIdByLowerName = new Map<string, string>(
+    (countryRows || []).map((r: any) => [String(r.name || '').trim().toLowerCase(), r.id])
+  );
   const fallbackCountryId = countryRows?.[0]?.id || 'saudi-arabia';
 
   for (const [templateId, defaultCountryId] of Object.entries(DEFAULT_TEMPLATE_COUNTRIES)) {
-    const targetCountryId = validCountryIds.has(defaultCountryId) ? defaultCountryId : fallbackCountryId;
+    const targetCountryId = validCountryIds.has(defaultCountryId)
+      ? defaultCountryId
+      : countryIdByLowerName.get(defaultCountryId.toLowerCase()) || fallbackCountryId;
     await pool.query(
       'INSERT IGNORE INTO `CvTemplateCountry` (`templateId`, `countryId`, `updatedAt`) VALUES (?, ?, NOW(3))',
       [templateId, targetCountryId]

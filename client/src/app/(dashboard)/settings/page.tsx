@@ -162,6 +162,7 @@ export default function SettingsPage() {
     { id: 'almala', name: 'ALMALA Template' },
     { id: 'arous', name: 'AROUS Template' },
     { id: 'darbasel', name: 'Darbasel Template' },
+    { id: 'dubai-daera', name: 'Dubai Daera Template' },
     { id: 'kuwait-daera', name: 'Kuwait Daera Template' },
     { id: 'alshablan', name: 'Al Shablan Template' },
     { id: 'alshablan2', name: 'Al Shablan 2 Template' },

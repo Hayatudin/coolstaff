@@ -53,6 +53,7 @@ function inferAgencyFromEmail(email: string): string | null {
   if (e.includes('ussus')) return 'ussus';
   if (e.includes('arous')) return 'arous';
   if (e.includes('darbasel') || e.includes('derbasil')) return 'darbasel';
+  if (e.includes('dubai-daera') || e.includes('dubaidaera') || e.includes('dubai-daira') || e.includes('dubaidaira') || e.includes('dubai')) return 'dubai-daera';
   if (e.includes('kuwait-daera') || e.includes('kuwaitdaera') || e.includes('kuwait-daira') || e.includes('kuwaitdaira') || e.includes('kuwait')) return 'kuwait-daera';
   if (e.includes('khuzam') || e.includes('ku2')) return 'ku2';
   if (e.includes('kafaat') || e.includes('ka7')) return 'ka7';
