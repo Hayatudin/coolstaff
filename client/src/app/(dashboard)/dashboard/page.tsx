@@ -23,7 +23,7 @@ import {
   useGeneratedCVsQuery, 
   useNotificationsQuery,
   useInvalidateQueries,
-  invalidateCandidateStateQueries,
+  syncCandidatePatchAcrossCaches,
 } from '@/hooks/useQueryHooks';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -357,7 +357,11 @@ export default function DashboardPage() {
         bodyPayload.cancelVisa = true;
       }
 
-      await queryClient.cancelQueries({ queryKey: ['candidates'] });
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: ['candidates'] }),
+        queryClient.cancelQueries({ queryKey: ['generatedCVs'] }),
+        queryClient.cancelQueries({ queryKey: ['broker-candidates'] }),
+      ]);
 
       const res = await api(`/api/candidates/${id}`, {
         method: 'PATCH',
@@ -374,15 +378,13 @@ export default function DashboardPage() {
           ? updatedCandidate.visaOrContractNumber
           : bodyPayload.visaOrContractNumber;
 
-      setAllCandidates(prev => prev.map(c => c.id === id ? { 
-        ...c, 
-        isRequested: nextIsRequested, 
+      await syncCandidatePatchAcrossCaches(queryClient, id, {
+        isRequested: nextIsRequested,
         visaSelected: nextVisaSelected,
         status: nextStatus,
-        visaDate: updatedCandidate?.visaDate ?? c.visaDate,
-        visaOrContractNumber: nextVisaNum
-      } : c));
-      await invalidateCandidateStateQueries(queryClient, id);
+        visaDate: updatedCandidate?.visaDate ?? (nextVisaSelected ? new Date().toISOString() : null),
+        visaOrContractNumber: nextVisaNum,
+      });
     } catch { alert('Failed to update status'); }
   };
 

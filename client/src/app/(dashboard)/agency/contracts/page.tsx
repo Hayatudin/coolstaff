@@ -489,15 +489,15 @@ export default function AgencyContractsPage() {
     }
     setUpdatingField({ candidateId: id, fieldName: 'deselect' });
     try {
-      const res = await api(`/api/agency/candidates/${id}/deselect`, {
-        method: 'POST'
-      });
-      if (!res.ok) throw new Error('Failed to deselect candidate');
-
       await Promise.all([
         queryClient.cancelQueries({ queryKey: ['agency-contracts'] }),
         queryClient.cancelQueries({ queryKey: ['agency-available-candidates'] }),
       ]);
+
+      const res = await api(`/api/agency/candidates/${id}/deselect`, {
+        method: 'POST'
+      });
+      if (!res.ok) throw new Error('Failed to deselect candidate');
 
       queryClient.setQueriesData({ queryKey: ['agency-contracts'] }, (old: any) =>
         Array.isArray(old) ? old.filter((c: any) => c.id !== id) : old
@@ -506,13 +506,10 @@ export default function AgencyContractsPage() {
       setCandidates(prev => prev.filter(c => c.id !== id));
       setSelectedIds(prev => prev.filter(item => item !== id));
 
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['agency-contracts'] }),
-        queryClient.invalidateQueries({ queryKey: ['agency-available-candidates'] }),
-      ]);
+      // Mark Available Candidates stale so it loads fresh when visited without congesting slow links now
+      await queryClient.invalidateQueries({ queryKey: ['agency-available-candidates'], refetchType: 'none' });
 
       alert('Candidate successfully returned to Available Candidates.');
-      window.dispatchEvent(new Event('app-refresh'));
     } catch (err: any) {
       console.error('[REMOVE CANDIDATE FAILED ERROR DETAIL]:', {
         candidateId: id,

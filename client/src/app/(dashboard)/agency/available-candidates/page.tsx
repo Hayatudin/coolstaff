@@ -779,15 +779,15 @@ export default function AvailableCandidatesPage() {
     if (!confirm('Are you sure you want to select this candidate? This will notify the super admin.')) return;
     setIsSelectingId(id);
     try {
-      const res = await api(`/api/agency/candidates/${id}/select`, {
-        method: 'POST'
-      });
-      if (!res.ok) throw new Error('Failed to select candidate');
-
       await Promise.all([
         queryClient.cancelQueries({ queryKey: ['agency-available-candidates'] }),
         queryClient.cancelQueries({ queryKey: ['agency-contracts'] }),
       ]);
+
+      const res = await api(`/api/agency/candidates/${id}/select`, {
+        method: 'POST'
+      });
+      if (!res.ok) throw new Error('Failed to select candidate');
 
       queryClient.setQueriesData({ queryKey: ['agency-available-candidates'] }, (old: any) =>
         Array.isArray(old) ? old.filter((c: any) => c.id !== id) : old
@@ -801,10 +801,8 @@ export default function AvailableCandidatesPage() {
         return next;
       });
 
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['agency-available-candidates'] }),
-        queryClient.invalidateQueries({ queryKey: ['agency-contracts'] }),
-      ]);
+      // Mark Contracts stale so it refreshes lazily when opened without hammering slow networks now
+      await queryClient.invalidateQueries({ queryKey: ['agency-contracts'], refetchType: 'none' });
 
       alert('Candidate successfully selected! The candidate has been moved to the Contracts page.');
     } catch (err: any) {

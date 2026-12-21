@@ -4,6 +4,7 @@ import cookieParser from 'cookie-parser';
 import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
+import zlib from 'zlib';
 
 // Preserve Passenger's injected port before loading dotenv
 const PASSENGER_PORT = process.env.PORT;
@@ -247,6 +248,44 @@ app.all('/api/auth/*', async (req: Request, res: Response) => {
 app.use(express.json({ limit: '80mb' }));
 app.use(express.urlencoded({ extended: true, limit: '80mb' }));
 
+// Zero-dependency async Gzip compression for JSON API responses (> 1 KB)
+// Reduces multi-MB candidate & CV lists by ~85-90% for low-bandwidth / high-latency networks.
+app.use((req: Request, res: Response, next: NextFunction) => {
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (!acceptEncoding.includes('gzip')) {
+    return next();
+  }
+
+  const originalJson = res.json.bind(res);
+  res.json = ((body: any) => {
+    if (res.headersSent) {
+      return res;
+    }
+    try {
+      const jsonStr = JSON.stringify(body);
+      if (!jsonStr || jsonStr.length < 1024) {
+        return originalJson(body);
+      }
+      zlib.gzip(Buffer.from(jsonStr, 'utf8'), { level: 6 }, (err, compressed) => {
+        if (err || res.headersSent) {
+          if (!res.headersSent) originalJson(body);
+          return;
+        }
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.setHeader('Content-Length', String(compressed.length));
+        res.end(compressed);
+      });
+      return res;
+    } catch {
+      return originalJson(body);
+    }
+  }) as any;
+
+  next();
+});
+
 import { decryptPath } from './lib/crypto';
 
 // Static files
@@ -297,6 +336,20 @@ app.get('/api/assets/*', (req: Request, res: Response) => {
     res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('Cache-Control', 'public, max-age=31536000');
+
+    const rawDownloadName = typeof req.query.downloadName === 'string' ? req.query.downloadName.trim() : '';
+    if (rawDownloadName) {
+      const actualExt = path.extname(existingPath);
+      const baseSanitized = rawDownloadName.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '');
+      let safeDownloadName = baseSanitized || path.basename(existingPath);
+      if (actualExt && !safeDownloadName.toLowerCase().endsWith(actualExt.toLowerCase())) {
+        const stem = safeDownloadName.replace(/\.[a-zA-Z0-9]{2,5}$/, '');
+        safeDownloadName = `${stem || path.basename(existingPath, actualExt)}${actualExt}`;
+      }
+      res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName}"`);
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+    }
+
     return res.sendFile(existingPath);
   }
   res.status(404).send('Asset not found');

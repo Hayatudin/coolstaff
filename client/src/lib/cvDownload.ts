@@ -1,4 +1,4 @@
-import { convertImageToBase64, getFileUrl } from '@/lib/utils';
+import { convertImageToBase64, getDirectApiBaseUrl, getFileUrl } from '@/lib/utils';
 
 export const FAST_ZIP_FILE_OPTIONS = { compression: 'STORE' as const };
 export const FAST_ZIP_GENERATE_OPTIONS = { type: 'blob' as const, compression: 'STORE' as const };
@@ -231,60 +231,169 @@ export interface VideoAsset {
   ext: string;
 }
 
+// Shared concurrency limiter so bulk downloads never flood slow networks with parallel video streams
+const MAX_CONCURRENT_VIDEO_FETCHES = 2;
+let activeVideoFetches = 0;
+const videoFetchQueue: Array<() => void> = [];
+
+async function withVideoFetchSlot<T>(task: () => Promise<T>): Promise<T> {
+  if (activeVideoFetches >= MAX_CONCURRENT_VIDEO_FETCHES) {
+    await new Promise<void>((resolve) => videoFetchQueue.push(resolve));
+  }
+  activeVideoFetches++;
+  try {
+    return await task();
+  } finally {
+    activeVideoFetches--;
+    const next = videoFetchQueue.shift();
+    if (next) next();
+  }
+}
+
 /**
- * Fetches a candidate's downloadable video as a Blob + inferred extension.
- * Returns null if the candidate has no direct video file or if fetching fails.
+ * Checks whether a resolved URL points to our own backend asset/file streamer,
+ * which supports native Content-Disposition `downloadName` streaming directly to disk.
+ */
+function buildBackendDirectVideoDownloadUrl(targetUrl: string, desiredFileName: string): string | null {
+  if (!targetUrl || targetUrl.startsWith('data:') || targetUrl.startsWith('blob:')) {
+    return null;
+  }
+  try {
+    const parsed = new URL(targetUrl, typeof window !== 'undefined' ? window.location.origin : getDirectApiBaseUrl());
+    const directHost = new URL(getDirectApiBaseUrl()).hostname.toLowerCase();
+    const host = parsed.hostname.toLowerCase();
+    const isOurBackend =
+      host === directHost ||
+      (typeof window !== 'undefined' && host === window.location.hostname.toLowerCase());
+    const isStreamRoute =
+      parsed.pathname.startsWith('/api/assets/') || parsed.pathname.startsWith('/api/files/');
+    if (!isOurBackend || !isStreamRoute) {
+      return null;
+    }
+    parsed.searchParams.set('downloadName', desiredFileName);
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Triggers a native browser download for a direct URL (streams directly to disk with native
+ * progress bar & resume support — ideal for slow networks).
+ */
+function triggerNativeUrlDownload(url: string, filename: string): void {
+  const a = document.createElement('a');
+  a.style.display = 'none';
+  a.href = url;
+  a.download = filename;
+  a.rel = 'noopener noreferrer';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    if (a.parentNode) {
+      a.parentNode.removeChild(a);
+    }
+  }, 2000);
+}
+
+/**
+ * Fetches a candidate's downloadable video as a Blob + inferred extension (used for ZIP bundling
+ * and cross-origin fallbacks). Uses concurrency throttling + retries for low-bandwidth reliability.
  */
 export async function fetchCandidateVideoAsset(candidate: any): Promise<VideoAsset | null> {
   const candidates = resolveCandidateVideoUrls(candidate);
-  for (const rawUrl of candidates) {
-    const targetUrl = getFileUrl(rawUrl);
-    if (!targetUrl) continue;
+  if (candidates.length === 0) return null;
 
-    try {
+  return withVideoFetchSlot(async () => {
+    for (const rawUrl of candidates) {
+      const targetUrl = getFileUrl(rawUrl);
+      if (!targetUrl) continue;
+
       if (targetUrl.startsWith('data:')) {
-        const blob = dataUrlToBlob(targetUrl);
-        if (blob.size > 0) {
-          return { blob, ext: inferVideoExtension(targetUrl, blob.type) };
-        }
-        continue;
-      }
-
-      let res = await fetch(targetUrl, { mode: 'cors', credentials: 'omit' });
-      if (!res.ok && typeof window !== 'undefined') {
         try {
-          const parsed = new URL(targetUrl);
-          if (parsed.origin !== window.location.origin && parsed.pathname.startsWith('/api/')) {
-            res = await fetch(`${window.location.origin}${parsed.pathname}${parsed.search}`, { credentials: 'include' });
+          const blob = dataUrlToBlob(targetUrl);
+          if (blob.size > 0) {
+            return { blob, ext: inferVideoExtension(targetUrl, blob.type) };
           }
         } catch {}
-      }
-      if (!res.ok) continue;
-
-      const contentType = (res.headers.get('content-type') || '').toLowerCase();
-      if (contentType.includes('text/html') || contentType.includes('application/json')) {
         continue;
       }
 
-      const blob = await res.blob();
-      if (!blob || blob.size === 0) continue;
+      const maxAttempts = 3;
+      let retryDelay = 1000;
 
-      const ext = inferVideoExtension(
-        targetUrl,
-        blob.type || contentType,
-        res.headers.get('content-disposition')
-      );
-      return { blob, ext };
-    } catch (err) {
-      console.warn('[CV_DOWNLOAD] Failed to fetch candidate video:', targetUrl, err);
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timeoutId = controller ? setTimeout(() => controller.abort(new Error('Video fetch timed out')), 120000) : null;
+
+        try {
+          let res = await fetch(targetUrl, {
+            mode: 'cors',
+            credentials: 'omit',
+            ...(controller ? { signal: controller.signal } : {}),
+          });
+
+          if (!res.ok && typeof window !== 'undefined') {
+            try {
+              const parsed = new URL(targetUrl);
+              if (parsed.origin !== window.location.origin && parsed.pathname.startsWith('/api/')) {
+                res = await fetch(`${window.location.origin}${parsed.pathname}${parsed.search}`, {
+                  credentials: 'include',
+                  ...(controller ? { signal: controller.signal } : {}),
+                });
+              }
+            } catch {}
+          }
+
+          if (!res.ok) {
+            if (res.status >= 500 && attempt < maxAttempts) {
+              await new Promise((r) => setTimeout(r, retryDelay));
+              retryDelay *= 2;
+              continue;
+            }
+            break;
+          }
+
+          const contentType = (res.headers.get('content-type') || '').toLowerCase();
+          if (contentType.includes('text/html') || contentType.includes('application/json')) {
+            if (attempt < maxAttempts) {
+              await new Promise((r) => setTimeout(r, retryDelay));
+              retryDelay *= 2;
+              continue;
+            }
+            break;
+          }
+
+          const blob = await res.blob();
+          if (!blob || blob.size === 0) break;
+
+          const ext = inferVideoExtension(
+            targetUrl,
+            blob.type || contentType,
+            res.headers.get('content-disposition')
+          );
+          return { blob, ext };
+        } catch (err) {
+          console.warn(`[CV_DOWNLOAD] Attempt ${attempt}/${maxAttempts} failed fetching candidate video:`, targetUrl, err);
+          if (attempt < maxAttempts) {
+            await new Promise((r) => setTimeout(r, retryDelay));
+            retryDelay *= 2;
+          }
+        } finally {
+          if (timeoutId) clearTimeout(timeoutId);
+        }
+      }
     }
-  }
-  return null;
+    return null;
+  });
 }
 
 /**
  * Downloads a single candidate CV along with the candidate's video (if available),
  * naming the video identically with `<baseFileName>.<videoExt>`.
+ *
+ * Downloads the CV immediately and streams backend-hosted videos natively to disk so slow
+ * networks never time out or exhaust browser memory before starting the download.
  */
 export async function downloadCvWithVideo({
   cvBlob,
@@ -301,25 +410,56 @@ export async function downloadCvWithVideo({
   includeVideo?: boolean;
   isCancelled?: () => boolean;
 }): Promise<{ downloadedVideo: boolean }> {
+  if (isCancelled?.()) {
+    throw new Error('Cancelled');
+  }
+
+  // Always trigger the CV download immediately without blocking on video transfer
+  downloadBlob(cvBlob, `${baseFileName}.${cvExtension}`);
+
   if (!includeVideo) {
-    if (isCancelled?.()) {
-      throw new Error('Cancelled');
-    }
-    downloadBlob(cvBlob, `${baseFileName}.${cvExtension}`);
     return { downloadedVideo: false };
   }
 
+  const videoUrls = resolveCandidateVideoUrls(candidate);
+  if (videoUrls.length === 0) {
+    return { downloadedVideo: false };
+  }
+
+  // Prefer native direct streaming for our backend-hosted videos (supports resume & native progress on slow networks)
+  for (const rawUrl of videoUrls) {
+    const targetUrl = getFileUrl(rawUrl);
+    if (!targetUrl) continue;
+    const ext = inferVideoExtension(targetUrl);
+    const desiredName = `${baseFileName}.${ext}`;
+    const directStreamUrl = buildBackendDirectVideoDownloadUrl(targetUrl, desiredName);
+    if (directStreamUrl) {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      if (!isCancelled?.()) {
+        triggerNativeUrlDownload(directStreamUrl, desiredName);
+        return { downloadedVideo: true };
+      }
+      return { downloadedVideo: false };
+    }
+  }
+
+  // Fallback for external (e.g. Cloudinary) or data: URLs — fetch with retries, then fall back to native link
   const videoAsset = await fetchCandidateVideoAsset(candidate);
   if (isCancelled?.()) {
     throw new Error('Cancelled');
   }
 
-  downloadBlob(cvBlob, `${baseFileName}.${cvExtension}`);
-
   if (videoAsset) {
     await new Promise((resolve) => setTimeout(resolve, 350));
     if (!isCancelled?.()) {
       downloadBlob(videoAsset.blob, `${baseFileName}.${videoAsset.ext}`);
+      return { downloadedVideo: true };
+    }
+  } else {
+    const fallbackUrl = getFileUrl(videoUrls[0]);
+    if (fallbackUrl && !isCancelled?.()) {
+      const ext = inferVideoExtension(fallbackUrl);
+      triggerNativeUrlDownload(fallbackUrl, `${baseFileName}.${ext}`);
       return { downloadedVideo: true };
     }
   }

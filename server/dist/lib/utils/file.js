@@ -14,14 +14,23 @@ const mime_types_1 = __importDefault(require("mime-types"));
  * @param res Express response object
  * @param filePath Absolute path to the file to be streamed
  */
-function streamFile(res, filePath) {
+function streamFile(res, filePath, downloadName) {
     if (!fs_1.default.existsSync(filePath)) {
         res.status(404).send('File not found');
         return;
     }
     const mimeType = mime_types_1.default.lookup(filePath) || 'application/octet-stream';
-    const fileName = path_1.default.basename(filePath);
+    const fallbackName = path_1.default.basename(filePath);
+    const actualExt = path_1.default.extname(filePath);
+    let safeName = downloadName
+        ? downloadName.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '') || fallbackName
+        : fallbackName;
+    if (downloadName && actualExt && !safeName.toLowerCase().endsWith(actualExt.toLowerCase())) {
+        const stem = safeName.replace(/\.[a-zA-Z0-9]{2,5}$/, '');
+        safeName = `${stem || path_1.default.basename(filePath, actualExt)}${actualExt}`;
+    }
     res.setHeader('Content-Type', mimeType);
-    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
     res.sendFile(filePath);
 }

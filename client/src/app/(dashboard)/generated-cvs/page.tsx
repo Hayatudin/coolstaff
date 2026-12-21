@@ -396,7 +396,7 @@ function DeleteModal({
   );
 }
 
-import { useGeneratedCVsQuery, useLeadersQuery, useInvalidateQueries, useCvCountriesQuery, QUERY_KEYS } from '@/hooks/useQueryHooks';
+import { useGeneratedCVsQuery, useLeadersQuery, useInvalidateQueries, useCvCountriesQuery, QUERY_KEYS, syncCandidatePatchAcrossCaches } from '@/hooks/useQueryHooks';
 import { filterTemplatesForCountry, DeploymentCountryItem } from '@/lib/cvCountries';
 
 // ── Main Content ──────────────────────────────────────────────────────────────
@@ -593,6 +593,7 @@ const normalizeLanguageName = (lang: string): string => {
         body: JSON.stringify({ cvDownloaded: true }),
       });
       if (!res.ok) throw new Error();
+      await syncCandidatePatchAcrossCaches(queryClient, candidateId, { cvDownloaded: true });
       setCvs(prev => prev.map(c =>
         c.candidateId === candidateId
           ? { ...c, candidate: { ...c.candidate, cvDownloaded: true } }
@@ -612,6 +613,7 @@ const normalizeLanguageName = (lang: string): string => {
         body: JSON.stringify({ cvDownloaded: false }),
       });
       if (!res.ok) throw new Error();
+      await syncCandidatePatchAcrossCaches(queryClient, candidateId, { cvDownloaded: false });
       setCvs(prev => prev.map(c =>
         c.candidateId === candidateId
           ? { ...c, candidate: { ...c.candidate, cvDownloaded: false } }
@@ -1063,22 +1065,32 @@ const normalizeLanguageName = (lang: string): string => {
   // ── Toggle Flag ────────────────────────────────────────────────────────────
   const toggleFlag = async (cvId: string, candidateId: string, currentFlagStatus: boolean) => {
     try {
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: QUERY_KEYS.generatedCVs }),
+        queryClient.cancelQueries({ queryKey: QUERY_KEYS.candidates }),
+      ]);
       const res = await api(`/api/candidates/${candidateId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ isFlagged: !currentFlagStatus }),
       });
       if (!res.ok) throw new Error('Failed');
-      
-      // Clear global candidates cache so the Candidates page will refetch
-      clearCandidatesCache();
-      
-      // Update local state by finding all CVs with this candidateId and toggling them
-      setCvs(prev => prev.map(c => 
-        c.candidateId === candidateId 
-          ? { ...c, candidate: { ...c.candidate, isFlagged: !currentFlagStatus } } 
-          : c
-      ));
+
+      await syncCandidatePatchAcrossCaches(queryClient, candidateId, {
+        isFlagged: !currentFlagStatus,
+        flaggedAt: !currentFlagStatus ? new Date().toISOString() : null,
+      });
+
+      // Update local state immediately (removing flagged candidate from active Generated CVs view)
+      setCvs(prev =>
+        !currentFlagStatus
+          ? prev.filter(c => c.candidateId !== candidateId)
+          : prev.map(c =>
+              c.candidateId === candidateId
+                ? { ...c, candidate: { ...c.candidate, isFlagged: false } }
+                : c
+            )
+      );
       showToast(currentFlagStatus ? 'Candidate Unflagged' : 'Candidate Flagged');
     } catch {
       showToast('Failed to update flag status', 'error');

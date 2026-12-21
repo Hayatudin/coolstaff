@@ -25,8 +25,7 @@ export function useCandidates() {
     queryFn: fetchCandidatesApi,
     staleTime: 1000 * 60 * 5, // Keep cached data fresh for 5 minutes
     gcTime: 1000 * 60 * 30, // 30 minutes garbage collection
-    refetchOnMount: 'always', // Always fetch newly registered candidates when opening pages
-    refetchInterval: 15000, // Background poll every 15s for updates
+    refetchOnMount: 'always', // Refresh when navigating to pages without saturating slow networks via 15s polling
   });
 
   const mutate = (updater?: Candidate[] | ((prev: Candidate[]) => Candidate[])) => {

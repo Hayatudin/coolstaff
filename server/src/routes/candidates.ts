@@ -264,6 +264,14 @@ router.get('/', async (req: Request, res: Response) => {
       }
       
       let fullBodyPhotoUrlVal = profile ? (profile.fullBodyPhotoUrl || c.fullBodyPhotoUrl) : c.fullBodyPhotoUrl;
+      if (fullBodyPhotoUrlVal && fullBodyPhotoUrlVal.startsWith('data:') && fullBodyPhotoUrlVal.length > 50000) {
+        fullBodyPhotoUrlVal = '';
+      }
+
+      let passportImageUrlVal = c.passportImageUrl;
+      if (passportImageUrlVal && passportImageUrlVal.startsWith('data:') && passportImageUrlVal.length > 50000) {
+        passportImageUrlVal = '';
+      }
       let videoUrlVal = (c as any).Youtube_URL || c.videoUrl || (profile ? profile.videoUrl : null);
       
       let laborIdText = c.laborID || qrData?.laborID || null;
@@ -344,7 +352,7 @@ router.get('/', async (req: Request, res: Response) => {
           laborID: laborIdText || null,
           salary: resolveCandidateSalary(c, 'SR'),
         },
-        passportImageUrl: encryptPath(c.passportImageUrl),
+        passportImageUrl: encryptPath(passportImageUrlVal),
         facePhotoUrl: encryptPath(facePhotoUrlVal),
         fullBodyPhotoUrl: encryptPath(fullBodyPhotoUrlVal),
         cocDocumentUrl: encryptPath(sanitizeDataUrl(c.cocDocumentUrl)),

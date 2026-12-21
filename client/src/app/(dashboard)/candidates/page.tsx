@@ -17,7 +17,7 @@ import { authClient } from '@/lib/auth-client';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { useCandidates } from '@/hooks/useCandidates';
-import { invalidateCandidateStateQueries, useCvCountriesQuery } from '@/hooks/useQueryHooks';
+import { syncCandidatePatchAcrossCaches, useCvCountriesQuery } from '@/hooks/useQueryHooks';
 import { matchesCountryFilter } from '@/lib/cvCountries';
 
 const TEMPLATES = [
@@ -351,15 +351,17 @@ const normalizeLanguageName = (lang: string): string => {
         bodyPayload.cancelVisa = true;
       }
 
-      await queryClient.cancelQueries({ queryKey: ['candidates'] });
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: ['candidates'] }),
+        queryClient.cancelQueries({ queryKey: ['generatedCVs'] }),
+        queryClient.cancelQueries({ queryKey: ['broker-candidates'] }),
+      ]);
 
-      console.log('Sending toggleRequested payload:', bodyPayload);
       const res = await api(`/api/candidates/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(bodyPayload),
       });
-      console.log('toggleRequested response status:', res.status);
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}));
         throw new Error(errorData.error || 'Failed to update status');
@@ -373,15 +375,13 @@ const normalizeLanguageName = (lang: string): string => {
           ? updatedCandidate.visaOrContractNumber
           : bodyPayload.visaOrContractNumber;
 
-      setCandidates(prev => prev.map(c => c.id === id ? { 
-        ...c, 
-        isRequested: nextIsRequested, 
+      await syncCandidatePatchAcrossCaches(queryClient, id, {
+        isRequested: nextIsRequested,
         visaSelected: nextVisaSelected,
         status: nextStatus,
-        visaDate: updatedCandidate?.visaDate ?? c.visaDate,
-        visaOrContractNumber: nextVisaNum
-      } : c));
-      await invalidateCandidateStateQueries(queryClient, id);
+        visaDate: updatedCandidate?.visaDate ?? (nextVisaSelected ? new Date().toISOString() : null),
+        visaOrContractNumber: nextVisaNum,
+      });
     } catch (err: any) { 
       console.error(err);
       alert(err.message || 'Failed to update status'); 
@@ -414,6 +414,11 @@ const normalizeLanguageName = (lang: string): string => {
   const toggleFlag = async (id: string, current: boolean) => {
     setOpenMenuId(null);
     try {
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: ['candidates'] }),
+        queryClient.cancelQueries({ queryKey: ['generatedCVs'] }),
+        queryClient.cancelQueries({ queryKey: ['broker-candidates'] }),
+      ]);
       const res = await api(`/api/candidates/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -423,7 +428,10 @@ const normalizeLanguageName = (lang: string): string => {
         const errorData = await res.json().catch(() => ({}));
         throw new Error(errorData.error || 'Failed to update flag status');
       }
-      setCandidates(prev => prev.map(c => c.id === id ? { ...c, isFlagged: !current } : c));
+      await syncCandidatePatchAcrossCaches(queryClient, id, {
+        isFlagged: !current,
+        flaggedAt: !current ? new Date().toISOString() : null,
+      });
     } catch (err: any) {
       console.error(err);
       alert(err.message || 'Failed to update flag status');

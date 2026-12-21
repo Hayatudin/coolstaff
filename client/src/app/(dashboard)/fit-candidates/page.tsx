@@ -15,8 +15,9 @@ import Select from '@/components/ui/Select';
 import MultiSelect from '@/components/ui/MultiSelect';
 import { Candidate } from '@/types';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { useCandidates, clearCandidatesCache } from '@/hooks/useCandidates';
-import { useCvCountriesQuery } from '@/hooks/useQueryHooks';
+import { syncCandidatePatchAcrossCaches, useCvCountriesQuery } from '@/hooks/useQueryHooks';
 import { filterTemplatesForCountry, matchesCountryFilter } from '@/lib/cvCountries';
 import { cn, getFileUrl, convertImageToBase64 } from '@/lib/utils';
 import {
@@ -89,6 +90,7 @@ const AGENCIES = [
 
 export default function FitCandidatesPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { data: session } = authClient.useSession();
   const isSuperAdmin = (session?.user as any)?.role === 'super_admin';
   const { candidates: allCandidates, isLoading, mutate } = useCandidates();
@@ -471,13 +473,21 @@ const normalizeLanguageName = (lang: string): string => {
   const toggleFlag = async (id: string, current: boolean) => {
     setOpenMenuId(null);
     try {
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: ['candidates'] }),
+        queryClient.cancelQueries({ queryKey: ['generatedCVs'] }),
+        queryClient.cancelQueries({ queryKey: ['broker-candidates'] }),
+      ]);
       const res = await api(`/api/candidates/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ isFlagged: !current }),
       });
       if (!res.ok) throw new Error();
-      mutate(prev => prev.map(c => c.id === id ? { ...c, isFlagged: !current } : c));
+      await syncCandidatePatchAcrossCaches(queryClient, id, {
+        isFlagged: !current,
+        flaggedAt: !current ? new Date().toISOString() : null,
+      });
       showToast(!current ? 'Candidate Flagged' : 'Candidate Unflagged');
     } catch {
       showToast('Failed to update flag status', 'error');

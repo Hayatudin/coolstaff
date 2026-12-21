@@ -13,6 +13,12 @@ import { resolveCandidateSalary } from '../lib/cvHelpers';
 
 const router = Router();
 
+const sanitizeListMedia = (val: any, maxLen = 50000): string => {
+  if (!val || typeof val !== 'string') return '';
+  if (val.startsWith('data:') && val.length > maxLen) return '';
+  return val;
+};
+
 const formatCandidate = (c: any) => {
   if (!c) return null;
   const formatDate = (date: Date | null | undefined) => date ? new Date(date).toISOString().split('T')[0] : '';
@@ -21,6 +27,16 @@ const formatCandidate = (c: any) => {
     if (typeof val === 'object') return val;
     try { return JSON.parse(val); } catch (_) { return []; }
   };
+  const safePassportImg = sanitizeListMedia(c.passportImageUrl, 50000);
+  const safeFacePhoto = sanitizeListMedia(c.facePhotoUrl, 50000);
+  const safeFullBodyPhoto = sanitizeListMedia(c.fullBodyPhotoUrl, 50000);
+  const safeCoc = sanitizeListMedia(c.cocDocumentUrl, 20000);
+  const safeMedical = sanitizeListMedia(c.medicalDocumentUrl, 20000);
+  const safeCandId = sanitizeListMedia(c.candidateIdImageUrl, 20000);
+  const safeRelId = sanitizeListMedia(c.relativeIdImageUrl, 20000);
+  const safeLabourId = sanitizeListMedia(c.labourIdUrl, 20000);
+  const safeVideo = sanitizeListMedia(c.videoUrl || (c as any).Youtube_URL || c.quickVideoUrl, 20000) || null;
+  const safeQuickVideo = sanitizeListMedia(c.quickVideoUrl, 10000) || null;
   return {
     id: c.id,
     shelfId: c.shelfId,
@@ -67,29 +83,29 @@ const formatCandidate = (c: any) => {
       emergencyContactAddress: c.emergencyContactAddress,
       additionalPhones: parseJson(c.additionalPhones),
       brokerId: c.brokerId || '',
-      cocDocumentUrl: c.cocDocumentUrl || '',
-      medicalDocumentUrl: c.medicalDocumentUrl || '',
-      candidateIdImageUrl: c.candidateIdImageUrl || '',
-      relativeIdImageUrl: c.relativeIdImageUrl || '',
-      labourIdUrl: c.labourIdUrl || '',
+      cocDocumentUrl: safeCoc,
+      medicalDocumentUrl: safeMedical,
+      candidateIdImageUrl: safeCandId,
+      relativeIdImageUrl: safeRelId,
+      labourIdUrl: safeLabourId,
       salary: resolveCandidateSalary(c, 'SR'),
     },
     brokerId: c.brokerId,
     broker: c.broker,
-    passportImageUrl: c.passportImageUrl || '',
-    facePhotoUrl: c.facePhotoUrl || '',
-    fullBodyPhotoUrl: c.fullBodyPhotoUrl || '',
-    cocDocumentUrl: c.cocDocumentUrl || '',
-    medicalDocumentUrl: c.medicalDocumentUrl || '',
-    candidateIdImageUrl: c.candidateIdImageUrl || '',
-    relativeIdImageUrl: c.relativeIdImageUrl || '',
-    labourIdUrl: c.labourIdUrl || '',
+    passportImageUrl: safePassportImg,
+    facePhotoUrl: safeFacePhoto,
+    fullBodyPhotoUrl: safeFullBodyPhoto,
+    cocDocumentUrl: safeCoc,
+    medicalDocumentUrl: safeMedical,
+    candidateIdImageUrl: safeCandId,
+    relativeIdImageUrl: safeRelId,
+    labourIdUrl: safeLabourId,
     isRequested: c.isRequested || false,
     visaOrContractNumber: c.visaOrContractNumber || null,
     isFlagged: c.isFlagged || false,
-    videoUrl: c.videoUrl || (c as any).Youtube_URL || c.quickVideoUrl || null,
-    quickVideoUrl: c.quickVideoUrl || null,
-    allowVideo: Boolean(c.allowVideo || c.videoUrl || (c as any).Youtube_URL || c.quickVideoUrl),
+    videoUrl: safeVideo,
+    quickVideoUrl: safeQuickVideo,
+    allowVideo: Boolean(c.allowVideo || safeVideo || safeQuickVideo),
     registeredAt: c.registeredAt ? new Date(c.registeredAt).toISOString() : new Date().toISOString(),
     status: c.status,
     visaSelected: c.visaSelected,
@@ -311,6 +327,8 @@ export async function buildGeneratedCvsList(): Promise<any[]> {
         }
         return {
           ...cv,
+          facePhotoUrl: sanitizeListMedia(cv.facePhotoUrl, 50000) || null,
+          fullBodyPhotoUrl: sanitizeListMedia(cv.fullBodyPhotoUrl, 50000) || null,
           candidate: formattedCandidateObj
         };
       });

@@ -14,7 +14,7 @@ import { TableSkeleton } from '@/components/ui/TableSkeleton';
 import { cn, getFileUrl, getApiBaseUrl } from '@/lib/utils';
 
 import { useCandidates } from '@/hooks/useCandidates';
-import { invalidateCandidateStateQueries, useCvCountriesQuery } from '@/hooks/useQueryHooks';
+import { syncCandidatePatchAcrossCaches, useCvCountriesQuery } from '@/hooks/useQueryHooks';
 import { matchesCountryFilter } from '@/lib/cvCountries';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -413,7 +413,11 @@ export default function RequestedPage() {
 
   const cancelVisa = async (id: string) => {
     try {
-      await queryClient.cancelQueries({ queryKey: ['candidates'] });
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: ['candidates'] }),
+        queryClient.cancelQueries({ queryKey: ['generatedCVs'] }),
+        queryClient.cancelQueries({ queryKey: ['broker-candidates'] }),
+      ]);
       const res = await api(`/api/candidates/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -426,15 +430,13 @@ export default function RequestedPage() {
         }),
       });
       if (!res.ok) throw new Error();
-      mutate(prev => prev.map(cand => cand.id === id ? {
-        ...cand,
+      await syncCandidatePatchAcrossCaches(queryClient, id, {
         isRequested: false,
         visaSelected: false,
         visaOrContractNumber: null,
         visaDate: null,
-        status: 'pending'
-      } : cand));
-      await invalidateCandidateStateQueries(queryClient, id);
+        status: 'pending',
+      });
       setCancelVisaModalId(null);
       setCancelVisaReason('');
     } catch { alert('Failed to update status'); }

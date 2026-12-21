@@ -9,7 +9,9 @@ import { api } from '@/lib/api';
 import { Candidate } from '@/types';
 import { TableSkeleton } from '@/components/ui/TableSkeleton';
 import { cn, getApiBaseUrl } from '@/lib/utils';
+import { useQueryClient } from '@tanstack/react-query';
 import { useCandidates } from '@/hooks/useCandidates';
+import { syncCandidatePatchAcrossCaches } from '@/hooks/useQueryHooks';
 
 const TEMPLATES = [
   { id: 'ussus', name: 'USSUS' },
@@ -38,7 +40,8 @@ const getFileUrl = (path: string | null | undefined): string => {
 
 export default function FlaggedCandidatesPage() {
   const router = useRouter();
-  const { candidates: allCandidates, isLoading, mutate } = useCandidates();
+  const queryClient = useQueryClient();
+  const { candidates: allCandidates, isLoading } = useCandidates();
   const [searchQuery, setSearchQuery] = useState('');
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -110,6 +113,11 @@ export default function FlaggedCandidatesPage() {
     setOpenMenuId(null);
     setMenuCoords(null);
     try {
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: ['candidates'] }),
+        queryClient.cancelQueries({ queryKey: ['generatedCVs'] }),
+        queryClient.cancelQueries({ queryKey: ['broker-candidates'] }),
+      ]);
       const res = await api(`/api/candidates/${candidateId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -120,9 +128,10 @@ export default function FlaggedCandidatesPage() {
         throw new Error(errorData.error || 'Failed to unflag candidate');
       }
 
-      // Update useCandidates cache
-      mutate((prev: any) => prev?.map((c: any) => c.id === candidateId ? { ...c, isFlagged: false } : c));
-      window.dispatchEvent(new Event('app-refresh'));
+      await syncCandidatePatchAcrossCaches(queryClient, candidateId, {
+        isFlagged: false,
+        flaggedAt: null,
+      });
     } catch (err: any) {
       alert(err.message || 'Error unflagging candidate');
     } finally {

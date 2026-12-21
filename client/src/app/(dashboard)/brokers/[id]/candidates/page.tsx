@@ -30,7 +30,7 @@ import {
 } from '@/lib/cvDownload';
 import CvDownloadOptionModal, { CvDownloadPromptState } from '@/components/modals/CvDownloadOptionModal';
 import { useSession } from '@/lib/auth-client';
-import { useLeadersQuery, useInvalidateQueries, invalidateCandidateStateQueries, useCvCountriesQuery } from '@/hooks/useQueryHooks';
+import { useLeadersQuery, useInvalidateQueries, invalidateCandidateStateQueries, syncCandidatePatchAcrossCaches, useCvCountriesQuery } from '@/hooks/useQueryHooks';
 import { filterTemplatesForCountry } from '@/lib/cvCountries';
 
 // Import CV templates
@@ -561,16 +561,17 @@ export default function BrokerCandidatesPage() {
         bodyPayload.cancelVisa = true;
       }
 
-      await queryClient.cancelQueries({ queryKey: ['broker-candidates', brokerId] });
-      await queryClient.cancelQueries({ queryKey: ['candidates'] });
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: ['broker-candidates', brokerId] }),
+        queryClient.cancelQueries({ queryKey: ['candidates'] }),
+        queryClient.cancelQueries({ queryKey: ['generatedCVs'] }),
+      ]);
 
-      console.log('Sending toggleRequested payload:', bodyPayload);
       const res = await api(`/api/candidates/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(bodyPayload),
       });
-      console.log('toggleRequested response status:', res.status);
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}));
         throw new Error(errorData.error || 'Failed to update status');
@@ -596,7 +597,13 @@ export default function BrokerCandidatesPage() {
           : c;
 
       syncBrokerCandidates(prev => prev.map(patchRow));
-      await invalidateCandidateStateQueries(queryClient, id);
+      await syncCandidatePatchAcrossCaches(queryClient, id, {
+        isRequested: nextIsRequested,
+        visaSelected: nextVisaSelected,
+        status: nextStatus,
+        visaDate: updatedCandidate?.visaDate ?? (nextVisaSelected ? new Date().toISOString() : null),
+        visaOrContractNumber: nextVisaNum,
+      });
       showToast(nextVisaSelected ? 'Visa Selected status updated!' : 'Visa Selection cancelled!');
     } catch (err: any) { 
       console.error(err);
@@ -634,6 +641,11 @@ export default function BrokerCandidatesPage() {
   const handleToggleFlag = async (candidateId: string, currentFlagged: boolean) => {
     setOpenMenuId(null);
     try {
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: ['broker-candidates', brokerId] }),
+        queryClient.cancelQueries({ queryKey: ['candidates'] }),
+        queryClient.cancelQueries({ queryKey: ['generatedCVs'] }),
+      ]);
       const res = await api(`/api/candidates/${candidateId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -643,7 +655,10 @@ export default function BrokerCandidatesPage() {
       syncBrokerCandidates(prev => prev.map(c =>
         c.id === candidateId ? { ...c, isFlagged: !currentFlagged } : c
       ));
-      await invalidateCandidateStateQueries(queryClient, candidateId);
+      await syncCandidatePatchAcrossCaches(queryClient, candidateId, {
+        isFlagged: !currentFlagged,
+        flaggedAt: !currentFlagged ? new Date().toISOString() : null,
+      });
       showToast(!currentFlagged ? 'Candidate Flagged' : 'Candidate Unflagged');
     } catch {
       showToast('Failed to update flag status', 'error');

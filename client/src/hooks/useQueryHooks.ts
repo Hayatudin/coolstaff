@@ -248,6 +248,65 @@ export function useCvCountriesQuery() {
   });
 }
 
+// --- Global Candidate Patch Sync Helper (Prevents Stale-Fetch Rollbacks on Slow Networks) ---
+export async function syncCandidatePatchAcrossCaches(
+  queryClient: QueryClient,
+  candidateId: string,
+  patch: Record<string, any>
+) {
+  await Promise.all([
+    queryClient.cancelQueries({ queryKey: QUERY_KEYS.candidates }),
+    queryClient.cancelQueries({ queryKey: QUERY_KEYS.generatedCVs }),
+    queryClient.cancelQueries({ queryKey: QUERY_KEYS.brokerCandidates }),
+    queryClient.cancelQueries({ queryKey: ['candidate', candidateId] }),
+  ]);
+
+  queryClient.setQueryData<any[]>(QUERY_KEYS.candidates, (old) =>
+    Array.isArray(old)
+      ? old.map((c) => (c?.id === candidateId ? { ...c, ...patch } : c))
+      : old
+  );
+
+  queryClient.setQueryData<any[]>(QUERY_KEYS.generatedCVs, (old) =>
+    Array.isArray(old)
+      ? old.map((cv) =>
+          cv?.candidateId === candidateId || cv?.candidate?.id === candidateId
+            ? {
+                ...cv,
+                candidate: cv.candidate ? { ...cv.candidate, ...patch } : cv.candidate,
+              }
+            : cv
+        )
+      : old
+  );
+
+  queryClient.setQueriesData<any>({ queryKey: QUERY_KEYS.brokerCandidates }, (old: any) => {
+    if (Array.isArray(old)) {
+      return old.map((c) => (c?.id === candidateId ? { ...c, ...patch } : c));
+    }
+    if (old && Array.isArray(old.candidates)) {
+      return {
+        ...old,
+        candidates: old.candidates.map((c: any) =>
+          c?.id === candidateId ? { ...c, ...patch } : c
+        ),
+      };
+    }
+    return old;
+  });
+
+  queryClient.setQueryData<any>(['candidate', candidateId], (old: any) =>
+    old && typeof old === 'object' ? { ...old, ...patch } : old
+  );
+
+  // Mark secondary aggregate views stale without firing simultaneous heavy downloads right now
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.deployments, refetchType: 'none' }),
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.brokers, refetchType: 'none' }),
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.leaders, refetchType: 'none' }),
+  ]);
+}
+
 // --- Global Query Cache Invalidation Helper Hook ---
 export async function invalidateCandidateStateQueries(
   queryClient: QueryClient,
@@ -259,14 +318,14 @@ export async function invalidateCandidateStateQueries(
     queryClient.cancelQueries({ queryKey: QUERY_KEYS.generatedCVs }),
   ]);
   await Promise.all([
-    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.candidates }),
-    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.generatedCVs }),
-    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.deployments }),
-    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.brokers }),
-    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.leaders }),
-    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.brokerCandidates }),
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.candidates, refetchType: 'active' }),
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.generatedCVs, refetchType: 'active' }),
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.deployments, refetchType: 'none' }),
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.brokers, refetchType: 'none' }),
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.leaders, refetchType: 'none' }),
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.brokerCandidates, refetchType: 'active' }),
     ...(candidateId
-      ? [queryClient.invalidateQueries({ queryKey: ['candidate', candidateId] })]
+      ? [queryClient.invalidateQueries({ queryKey: ['candidate', candidateId], refetchType: 'active' })]
       : []),
   ]);
 }
