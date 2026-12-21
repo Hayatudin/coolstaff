@@ -10,7 +10,7 @@ import Select from '@/components/ui/Select';
 import { useSession } from '@/lib/auth-client';
 import { getFileUrl } from '@/lib/utils';
 import BrokerSelect from '@/components/ui/BrokerSelect';
-import { Loader2, ClipboardList, Search, Eye, Calendar, User, ShieldCheck, X, Upload, CheckCircle2, XCircle, ArrowRight, FileText, Trash2, MoreVertical, Edit2, Plus, Phone, Briefcase, GraduationCap, Heart, Baby, Globe, ChevronLeft, ChevronRight, Download, Video, AlertTriangle, RotateCcw } from 'lucide-react';
+import { Loader2, ClipboardList, Search, Eye, Calendar, User, ShieldCheck, X, Upload, CheckCircle2, XCircle, ArrowRight, FileText, Trash2, MoreVertical, Edit2, Plus, Phone, Briefcase, GraduationCap, Heart, Baby, Globe, ChevronLeft, ChevronRight, Download, Video, AlertTriangle, RotateCcw, PauseCircle, PlayCircle } from 'lucide-react';
 
 const getVisiblePages = (current: number, total: number) => {
   if (total <= 5) return Array.from({ length: total }, (_, i) => i + 1);
@@ -81,6 +81,9 @@ export default function QuickRegisteredPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [countryFilter, setCountryFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [docFilter, setDocFilter] = useState('');
+  const [holdingId, setHoldingId] = useState<string | null>(null);
   const { data: session, isPending: isSessionPending } = useSession();
   const userRole = String((session?.user as any)?.role || 'user').trim().toLowerCase();
   const isSuperAdmin = !isSessionPending && userRole === 'super_admin';
@@ -305,10 +308,26 @@ export default function QuickRegisteredPage() {
     setLoading(isRegLoading || isBrokersLoading);
   }, [isRegLoading, isBrokersLoading]);
 
-  const isRejectedStatus = (status?: string | null) => status === 'rejected' || status === 'pending_review';
+  const normalizeStatusValue = (status?: string | null): string => {
+    const lower = String(status || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+    if (!lower || lower === 'pending') return 'pending';
+    if (lower === 'musaned_hold' || lower === 'hold' || lower === 'on_hold' || lower === 'musanedhold') {
+      return 'musaned_hold';
+    }
+    return lower;
+  };
+
+  const hasDocValue = (val: unknown): boolean =>
+    typeof val === 'string' ? val.trim().length > 0 : Boolean(val);
+
+  const isRejectedStatus = (status?: string | null) => {
+    const norm = normalizeStatusValue(status);
+    return norm === 'rejected' || norm === 'pending_review';
+  };
+
   const activeRegistrations = registrations.filter(r => !isRejectedStatus(r.verificationStatus));
   const rejectedRegistrations = registrations.filter(r => isRejectedStatus(r.verificationStatus));
-  const editedForReviewCount = rejectedRegistrations.filter(r => r.verificationStatus === 'pending_review').length;
+  const editedForReviewCount = rejectedRegistrations.filter(r => normalizeStatusValue(r.verificationStatus) === 'pending_review').length;
 
   const tabSourceRegistrations = statusTab === 'rejected' ? rejectedRegistrations : activeRegistrations;
 
@@ -320,12 +339,31 @@ export default function QuickRegisteredPage() {
       r.passportNumber?.toLowerCase().includes(q)
     );
     const matchesCountry = matchesCountryFilter(r.deploymentCountry, countryFilter, deploymentCountries);
-    return matchesSearch && matchesCountry;
+
+    const normalizedStatus = normalizeStatusValue(r.verificationStatus);
+    const matchesStatus = !statusFilter || normalizedStatus === statusFilter;
+
+    let matchesDoc = true;
+    if (docFilter === 'passport') matchesDoc = !hasDocValue(r.passportImageUrl);
+    else if (docFilter === 'coc') matchesDoc = !hasDocValue(r.cocDocumentUrl);
+    else if (docFilter === 'candidateId') matchesDoc = !hasDocValue(r.candidateIdImageUrl);
+    else if (docFilter === 'relativeId') matchesDoc = !hasDocValue(r.relativeIdImageUrl);
+    else if (docFilter === 'video') matchesDoc = !hasDocValue(r.videoUrl);
+    else if (docFilter === 'labourId') matchesDoc = !hasDocValue(r.laborID) && !hasDocValue(r.labourIdUrl);
+
+    return matchesSearch && matchesCountry && matchesStatus && matchesDoc;
   });
 
   const sorted = [...filtered].sort((a, b) => {
-    const aPriority = a.verificationStatus === 'pending_review' ? 2 : a.verificationStatus === 'pending' ? 1 : 0;
-    const bPriority = b.verificationStatus === 'pending_review' ? 2 : b.verificationStatus === 'pending' ? 1 : 0;
+    const getPriority = (status?: string | null) => {
+      const norm = normalizeStatusValue(status);
+      if (norm === 'pending_review') return 3;
+      if (norm === 'pending') return 2;
+      if (norm === 'musaned_hold') return 1;
+      return 0;
+    };
+    const aPriority = getPriority(a.verificationStatus);
+    const bPriority = getPriority(b.verificationStatus);
     if (aPriority !== bPriority) return bPriority - aPriority;
     return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
   });
@@ -337,7 +375,7 @@ export default function QuickRegisteredPage() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, countryFilter, statusTab]);
+  }, [search, countryFilter, statusFilter, docFilter, statusTab]);
 
   // Handle Musaned PDF upload for verification
   const handleMusanedUpload = async (file: File) => {
@@ -754,8 +792,64 @@ export default function QuickRegisteredPage() {
     }
   };
 
+  const handleToggleMusanedHold = async (reg: QuickReg) => {
+    if (reg.verificationStatus === 'promoted' || isRejectedStatus(reg.verificationStatus)) return;
+    const isCurrentlyHold = normalizeStatusValue(reg.verificationStatus) === 'musaned_hold';
+    const nextStatus = isCurrentlyHold ? 'pending' : 'musaned_hold';
+
+    const previousState = registrations;
+    const previousCached = queryClient.getQueryData<QuickReg[]>(QUERY_KEYS.quickRegistrations);
+
+    const applyPatchToList = (list: QuickReg[], status: string) =>
+      list.map(r => (r.id === reg.id ? { ...r, verificationStatus: status } : r));
+
+    setHoldingId(reg.id);
+    setRegistrations(prev => applyPatchToList(prev, nextStatus));
+    queryClient.setQueryData<QuickReg[]>(QUERY_KEYS.quickRegistrations, old =>
+      Array.isArray(old) ? applyPatchToList(old, nextStatus) : old
+    );
+
+    try {
+      let res: Response;
+      try {
+        res = await api(`/api/quick-registrations/${reg.id}/hold`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ hold: !isCurrentlyHold }),
+        });
+      } catch (primaryErr: any) {
+        if (primaryErr?.data?.isHtml || primaryErr?.status === 404 || primaryErr?.status === 405) {
+          res = await api(`/api/quick-registrations/${reg.id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: isCurrentlyHold ? 'unhold' : 'musaned_hold' }),
+          });
+        } else {
+          throw primaryErr;
+        }
+      }
+      const updated = await res.json();
+      if (!res.ok) throw new Error(updated?.error || 'Failed to update Musaned Hold status');
+
+      const confirmedStatus = normalizeStatusValue(updated?.verificationStatus || nextStatus);
+      setRegistrations(prev => applyPatchToList(prev, confirmedStatus));
+      queryClient.setQueryData<QuickReg[]>(QUERY_KEYS.quickRegistrations, old =>
+        Array.isArray(old) ? applyPatchToList(old, confirmedStatus) : old
+      );
+    } catch (err: any) {
+      setRegistrations(previousState);
+      if (previousCached !== undefined) {
+        queryClient.setQueryData(QUERY_KEYS.quickRegistrations, previousCached);
+      }
+      alert(err?.message || 'Failed to update Musaned Hold status.');
+    } finally {
+      setHoldingId(null);
+    }
+  };
+
   const getStatusBadge = (status: string) => {
-    if (status === 'promoted') {
+    const norm = normalizeStatusValue(status);
+    if (norm === 'promoted') {
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-100">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -763,7 +857,15 @@ export default function QuickRegisteredPage() {
         </span>
       );
     }
-    if (status === 'verified') {
+    if (norm === 'musaned_hold') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full bg-orange-50 text-orange-700 border border-orange-200">
+          <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
+          Musaned Hold
+        </span>
+      );
+    }
+    if (norm === 'verified') {
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full bg-blue-50 text-blue-700 border border-blue-100">
           <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
@@ -771,7 +873,7 @@ export default function QuickRegisteredPage() {
         </span>
       );
     }
-    if (status === 'pending_review') {
+    if (norm === 'pending_review') {
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-50 text-amber-800 border border-amber-200">
           <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
@@ -779,7 +881,7 @@ export default function QuickRegisteredPage() {
         </span>
       );
     }
-    if (status === 'rejected') {
+    if (norm === 'rejected') {
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full bg-red-50 text-red-700 border border-red-200">
           <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
@@ -818,7 +920,7 @@ export default function QuickRegisteredPage() {
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          onClick={() => setStatusTab('active')}
+          onClick={() => { setStatusTab('active'); setStatusFilter(''); }}
           className={`px-4 py-2 rounded-xl text-sm font-bold border transition-all flex items-center gap-2 cursor-pointer ${
             statusTab === 'active'
               ? 'bg-primary text-white border-primary shadow-sm'
@@ -837,7 +939,7 @@ export default function QuickRegisteredPage() {
 
         <button
           type="button"
-          onClick={() => setStatusTab('rejected')}
+          onClick={() => { setStatusTab('rejected'); setStatusFilter(''); }}
           className={`px-4 py-2 rounded-xl text-sm font-bold border transition-all flex items-center gap-2 cursor-pointer ${
             statusTab === 'rejected'
               ? 'bg-red-600 text-white border-red-600 shadow-sm'
@@ -861,9 +963,9 @@ export default function QuickRegisteredPage() {
         </button>
       </div>
 
-      {/* Search & Country Filter */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-        <div className="relative flex-1 max-w-md">
+      {/* Search, Country, Status & Document Filters */}
+      <div className="flex flex-col lg:flex-row flex-wrap items-stretch lg:items-center gap-3">
+        <div className="relative flex-1 min-w-[220px] max-w-md">
           <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-text-tertiary" />
           <input
             type="text"
@@ -873,7 +975,7 @@ export default function QuickRegisteredPage() {
             className="w-full pl-11 pr-4 py-2.5 text-sm rounded-xl border border-border bg-white text-text-primary placeholder:text-text-tertiary/50 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50"
           />
         </div>
-        <div className="w-full sm:w-52">
+        <div className="w-full sm:w-48">
           <Select
             placeholder="All Countries"
             value={countryFilter}
@@ -884,10 +986,45 @@ export default function QuickRegisteredPage() {
             ]}
           />
         </div>
-        {(search || countryFilter) && (
+        <select
+          aria-label="Filter by status"
+          value={statusFilter}
+          onChange={e => setStatusFilter(e.target.value)}
+          className="px-4 py-2.5 text-sm rounded-xl border border-border bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 cursor-pointer"
+        >
+          <option value="">All Statuses</option>
+          {statusTab === 'rejected' ? (
+            <>
+              <option value="rejected">Rejected</option>
+              <option value="pending_review">Edited — Needs Review</option>
+            </>
+          ) : (
+            <>
+              <option value="pending">Pending</option>
+              <option value="promoted">Promoted</option>
+              <option value="musaned_hold">Musaned Hold</option>
+              <option value="verified">Verified</option>
+            </>
+          )}
+        </select>
+        <select
+          aria-label="Filter by missing documents"
+          value={docFilter}
+          onChange={e => setDocFilter(e.target.value)}
+          className="px-4 py-2.5 text-sm rounded-xl border border-border bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 cursor-pointer"
+        >
+          <option value="">All Documents</option>
+          <option value="passport">Missing Passport</option>
+          <option value="coc">Missing COC</option>
+          <option value="candidateId">Missing Candidate ID</option>
+          <option value="relativeId">Missing Relative ID</option>
+          <option value="video">Missing Video</option>
+          <option value="labourId">Missing Labour ID</option>
+        </select>
+        {(search || countryFilter || statusFilter || docFilter) && (
           <button
             type="button"
-            onClick={() => { setSearch(''); setCountryFilter(''); }}
+            onClick={() => { setSearch(''); setCountryFilter(''); setStatusFilter(''); setDocFilter(''); }}
             className="text-xs font-bold text-red-500 hover:text-red-700 px-3 py-2.5 rounded-xl hover:bg-red-50 transition-colors border border-red-200 cursor-pointer shrink-0"
           >
             Clear Filters
@@ -1072,6 +1209,27 @@ export default function QuickRegisteredPage() {
                                       <ShieldCheck size={14} className="text-emerald-600" /> Verify with CV
                                     </button>
                                   </>
+                                )}
+
+                                {r.verificationStatus !== 'promoted' && !isRejectedStatus(r.verificationStatus) && (
+                                  <button
+                                    onClick={() => {
+                                      setActiveDropdownId(null);
+                                      handleToggleMusanedHold(r);
+                                    }}
+                                    disabled={holdingId === r.id}
+                                    className="w-full px-4 py-2.5 text-sm text-orange-700 hover:bg-orange-50 transition-colors flex items-center gap-2 font-semibold disabled:opacity-50"
+                                  >
+                                    {normalizeStatusValue(r.verificationStatus) === 'musaned_hold' ? (
+                                      <>
+                                        <PlayCircle size={14} className="text-emerald-600" /> Remove Musaned Hold
+                                      </>
+                                    ) : (
+                                      <>
+                                        <PauseCircle size={14} className="text-orange-600" /> Musaned Hold
+                                      </>
+                                    )}
+                                  </button>
                                 )}
 
                                 {r.verificationStatus !== 'promoted' && (

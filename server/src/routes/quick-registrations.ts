@@ -53,6 +53,14 @@ const parseJsonField = (val: any) => {
   try { return JSON.parse(val); } catch (_) { return null; }
 };
 
+const normalizeQuickStatus = (status: unknown): string => {
+  const lower = String(status || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (lower === 'musaned_hold' || lower === 'hold' || lower === 'on_hold' || lower === 'musanedhold') {
+    return 'musaned_hold';
+  }
+  return lower || 'pending';
+};
+
 let quickRejectionColsEnsured = false;
 let quickRejectionColsPromise: Promise<void> | null = null;
 
@@ -85,6 +93,10 @@ const QUICK_REG_SELECT = `
   SELECT qr.*,
          b.name as brokerName,
          c.brokerId as candidateBrokerId,
+         c.quickVideoUrl as candidateQuickVideoUrl,
+         c.Youtube_URL as candidateYoutubeUrl,
+         c.laborID as candidateLaborID,
+         c.labourIdUrl as candidateLabourIdUrl,
          cb.name as candidateBrokerName,
          u.name as registeredByName,
          ru.name as rejectedByName
@@ -129,13 +141,13 @@ function formatQuickRegistrationRow(r: any, fallbackRegisteredBy = 'Walk-in') {
     brokerId: resolvedBrokerId,
     broker: resolvedBrokerId ? { id: resolvedBrokerId, name: resolvedBrokerName } : null,
     cocDocumentUrl: r.cocDocumentUrl,
-    labourIdUrl: r.labourIdUrl,
-    laborID: r.laborID,
+    labourIdUrl: r.labourIdUrl || r.candidateLabourIdUrl || null,
+    laborID: r.laborID || r.candidateLaborID || null,
     candidateIdImageUrl: r.candidateIdImageUrl,
     relativeIdImageUrl: r.relativeIdImageUrl,
-    videoUrl: r.videoUrl,
+    videoUrl: r.videoUrl || r.uploadedVideoUrl || r.candidateQuickVideoUrl || r.candidateYoutubeUrl || null,
     relativePhones: parseJsonField(r.relativePhones),
-    verificationStatus: r.verificationStatus,
+    verificationStatus: normalizeQuickStatus(r.verificationStatus),
     verificationNotes: r.verificationNotes || null,
     rejectionReason:
       r.verificationStatus === 'rejected' || r.verificationStatus === 'pending_review'
@@ -172,16 +184,32 @@ router.get('/generate-client', (req: Request, res: Response) => {
 router.get('/', async (req: Request, res: Response) => {
   try {
     await ensureQuickRejectionColumns();
-    const [rows]: any = await pool.query(`
-      ${QUICK_REG_SELECT}
-      ORDER BY qr.createdAt DESC
-    `);
+    const [[rows], [uploadedVideos]]: any = await Promise.all([
+      pool.query(`
+        ${QUICK_REG_SELECT}
+        ORDER BY qr.createdAt DESC
+      `),
+      pool
+        .query('SELECT UPPER(TRIM(`passportNumber`)) AS pNo, `videoUrl` FROM `UploadedVideoProfile` WHERE `videoUrl` IS NOT NULL AND TRIM(`videoUrl`) != ""')
+        .catch(() => [[]]),
+    ]);
+
+    const uploadedVideoMap = new Map<string, string>();
+    for (const uv of uploadedVideos || []) {
+      if (uv?.pNo && uv?.videoUrl) {
+        uploadedVideoMap.set(uv.pNo, uv.videoUrl);
+      }
+    }
 
     const uniqueRows: any[] = [];
     const seenIds = new Set<string>();
     for (const r of rows || []) {
       if (!r?.id || seenIds.has(r.id)) continue;
       seenIds.add(r.id);
+      const pKey = String(r.passportNumber || '').trim().toUpperCase();
+      if (!r.videoUrl && pKey && uploadedVideoMap.has(pKey)) {
+        r.uploadedVideoUrl = uploadedVideoMap.get(pKey);
+      }
       uniqueRows.push(r);
 
       // Auto-heal any QuickRegistration row whose brokerId was orphaned/null while a matching Candidate still has a brokerId
@@ -461,7 +489,25 @@ router.put('/:id', async (req: Request, res: Response) => {
     if (body.allowVideo !== undefined) updateFields.allowVideo = Boolean(body.allowVideo);
     if (body.laborID !== undefined) updateFields.laborID = body.laborID || null;
 
-    if (body.action === 'reject' || body.action === 'approve') {
+    if (body.action === 'musaned_hold' || body.action === 'unhold') {
+      const session = await getSession(req);
+      const role = String((session?.user as any)?.role || '').trim().toLowerCase();
+      if (!session?.user || role === 'user' || role === 'agency') {
+        return res.status(403).json({ error: 'Not authorized to change status.' });
+      }
+      if (existingQr.verificationStatus === 'promoted') {
+        return res.status(400).json({ error: 'Promoted candidates cannot be put on Musaned hold.' });
+      }
+      if (existingQr.verificationStatus === 'rejected' || existingQr.verificationStatus === 'pending_review') {
+        return res.status(400).json({ error: 'Rejected candidates cannot be modified here.' });
+      }
+      const nextStatus = body.action === 'musaned_hold' ? 'musaned_hold' : 'pending';
+      await pool.query(
+        'UPDATE `QuickRegistration` SET `verificationStatus` = ? WHERE `id` = ?',
+        [nextStatus, id]
+      );
+      return res.json({ id, verificationStatus: nextStatus });
+    } else if (body.action === 'reject' || body.action === 'approve') {
       const session = await getSession(req);
       const role = String((session?.user as any)?.role || '').trim().toLowerCase();
       if (role !== 'super_admin') {
@@ -528,6 +574,14 @@ router.put('/:id', async (req: Request, res: Response) => {
       // and stamp resubmittedAt so Super Admin can easily review the change before verification continues.
       updateFields.verificationStatus = 'pending_review';
       updateFields.resubmittedAt = new Date();
+    } else if (
+      body.verificationStatus !== undefined &&
+      existingQr.verificationStatus !== 'promoted'
+    ) {
+      const normalized = normalizeQuickStatus(body.verificationStatus);
+      if (normalized === 'pending' || normalized === 'musaned_hold') {
+        updateFields.verificationStatus = normalized;
+      }
     }
 
     if (Object.keys(updateFields).length > 0) {
@@ -703,6 +757,56 @@ const handleApproveQuickRegistration = async (req: Request, res: Response) => {
 
 router.post('/:id/approve', handleApproveQuickRegistration);
 router.patch('/:id/approve', handleApproveQuickRegistration);
+
+// POST / PATCH /api/quick-registrations/:id/hold (Toggle or set Musaned Hold status)
+const handleHoldQuickRegistration = async (req: Request, res: Response) => {
+  try {
+    await ensureQuickRejectionColumns();
+    const session = await getSession(req);
+    const role = String((session?.user as any)?.role || '').trim().toLowerCase();
+    if (!session?.user || role === 'user' || role === 'agency') {
+      return res.status(403).json({ error: 'Not authorized to update status.' });
+    }
+
+    const { id } = req.params;
+    const [existingRows]: any = await pool.query(
+      'SELECT id, verificationStatus, promotedCandidateId FROM QuickRegistration WHERE id = ? LIMIT 1',
+      [id]
+    );
+    if (!existingRows || existingRows.length === 0) {
+      return res.status(404).json({ error: 'Quick registration not found.' });
+    }
+    const existing = existingRows[0];
+    if (existing.verificationStatus === 'promoted' || existing.promotedCandidateId) {
+      return res.status(400).json({ error: 'Promoted candidates cannot be put on Musaned hold.' });
+    }
+    if (existing.verificationStatus === 'rejected' || existing.verificationStatus === 'pending_review') {
+      return res.status(400).json({ error: 'Rejected candidates cannot be put on Musaned hold.' });
+    }
+
+    const currentNormalized = normalizeQuickStatus(existing.verificationStatus);
+    const requestedHold =
+      typeof req.body?.hold === 'boolean'
+        ? req.body.hold
+        : req.body?.verificationStatus !== undefined
+        ? normalizeQuickStatus(req.body.verificationStatus) === 'musaned_hold'
+        : currentNormalized !== 'musaned_hold';
+
+    const nextStatus = requestedHold ? 'musaned_hold' : 'pending';
+    await pool.query('UPDATE `QuickRegistration` SET `verificationStatus` = ? WHERE `id` = ?', [
+      nextStatus,
+      id,
+    ]);
+
+    res.json({ id, verificationStatus: nextStatus });
+  } catch (error: any) {
+    console.error('Failed to update Musaned hold status:', error);
+    res.status(500).json({ error: formatDbError(error) });
+  }
+};
+
+router.post('/:id/hold', handleHoldQuickRegistration);
+router.patch('/:id/hold', handleHoldQuickRegistration);
 
 // DELETE /api/quick-registrations/:id
 router.delete('/:id', async (req: Request, res: Response) => {
