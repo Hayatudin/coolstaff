@@ -99,23 +99,19 @@ export default function HomePage() {
       )}>
         <div className="flex items-center justify-between">
           {/* Logo */}
-          <a href="#home" className="flex items-center gap-2.5 pl-3" onClick={() => setMobileMenu(false)}>
-            <div className={cn(
-              "w-9 h-9 rounded-xl flex items-center justify-center font-black text-base transition-colors",
-              mobileMenu ? "bg-white text-[#2A276C]" : "text-white"
-            )} style={!mobileMenu ? { background: BRAND } : {}}>
-              C
-            </div>
-            <div className="leading-none">
-              <span className={cn(
-                "font-black text-[17px] tracking-tight transition-colors",
-                mobileMenu ? "text-white" : "text-[#2A276C]"
-              )}>COOLSTAFF</span>
-              <p className={cn(
-                "text-[8px] font-bold uppercase tracking-[0.18em] mt-0.5 transition-colors",
-                mobileMenu ? "text-white/40" : "text-gray-400"
-              )}>Foreign Employment</p>
-            </div>
+          <a
+            href="#home"
+            className={cn(
+              "flex items-center transition-all shrink-0",
+              mobileMenu ? "bg-white/95 rounded-2xl px-2.5 py-1 shadow-sm" : "pl-2"
+            )}
+            onClick={() => setMobileMenu(false)}
+          >
+            <img
+              src="/coolstaffLogo.png"
+              alt="CoolStaff Foreign Employment Agency"
+              className="h-9 sm:h-10 w-auto object-contain"
+            />
           </a>
 
           {/* Desktop Links */}
@@ -583,9 +579,12 @@ export default function HomePage() {
         <div className="max-w-7xl mx-auto px-6">
           <div className="grid md:grid-cols-4 gap-10 mb-16">
             <div className="md:col-span-2">
-              <div className="flex items-center gap-2.5 mb-5">
-                <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white font-black text-base" style={{ background: BRAND }}>C</div>
-                <div><span className="font-black text-[17px]">COOLSTAFF</span><p className="text-[8px] text-purple-300 font-bold uppercase tracking-[0.18em] mt-0.5">Foreign Employment Agency</p></div>
+              <div className="inline-flex items-center bg-white/95 rounded-2xl px-3 py-1.5 mb-5 shadow-sm">
+                <img
+                  src="/coolstaffLogo.png"
+                  alt="CoolStaff Foreign Employment Agency"
+                  className="h-9 sm:h-10 w-auto object-contain"
+                />
               </div>
               <p className="text-gray-500 text-sm leading-relaxed max-w-sm">COOLSTAFF connects Ethiopian talent with Gulf opportunities through ethical, reliable and professional recruitment services.</p>
             </div>

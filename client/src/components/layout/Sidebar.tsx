@@ -115,18 +115,27 @@ export default function Sidebar({ isCollapsed, setIsCollapsed, isMobile, onNavig
     >
       {/* Header Branding & Collapse Button */}
       <div className={cn(
-        "w-full flex items-center justify-between transition-all duration-300 relative shrink-0 border-b border-white/10",
-        isCollapsed && !isMobile ? "py-4 px-3 justify-center" : "py-4 px-4"
+        "w-full flex items-center transition-all duration-300 relative shrink-0 border-b border-white/10",
+        isCollapsed && !isMobile ? "flex-col gap-2 py-3 px-2 justify-center" : "py-3.5 px-3.5 justify-between gap-2"
       )}>
-        <div className="flex items-center gap-3">
-          {/* Logo Box with "C" emblem */}
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-primary text-white flex items-center justify-center font-black text-lg shadow-sm border border-white/20 shrink-0">
-            C
-          </div>
-          {(!isCollapsed || isMobile) && (
-            <span className="text-base font-extrabold text-white tracking-tight leading-none whitespace-nowrap">
-              Coolstaff
-            </span>
+        <div
+          className={cn(
+            "flex items-center justify-center bg-white/95 rounded-xl shadow-sm shrink-0 overflow-hidden",
+            isCollapsed && !isMobile ? "p-1" : "px-2.5 py-1.5"
+          )}
+        >
+          {isCollapsed && !isMobile ? (
+            <img
+              src="/coolstaffLogo.png"
+              alt="CoolStaff"
+              className="h-7 w-7 object-cover object-left"
+            />
+          ) : (
+            <img
+              src="/coolstaffLogo.png"
+              alt="CoolStaff International Manpower Solutions"
+              className="h-8 w-auto object-contain"
+            />
           )}
         </div>
 
