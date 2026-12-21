@@ -7,6 +7,26 @@ import path from 'path';
 
 const router = Router();
 
+let passportBrokerColEnsured = false;
+let passportBrokerColPromise: Promise<void> | null = null;
+
+async function ensurePassportBrokerColumn(): Promise<void> {
+  if (passportBrokerColEnsured) return;
+  if (!passportBrokerColPromise) {
+    passportBrokerColPromise = (async () => {
+      try {
+        await pool.query('ALTER TABLE `Passport` ADD COLUMN `brokerName` VARCHAR(255) NULL');
+      } catch (_) {
+        // Ignore duplicate column error if already present
+      }
+      passportBrokerColEnsured = true;
+    })().finally(() => {
+      passportBrokerColPromise = null;
+    });
+  }
+  await passportBrokerColPromise;
+}
+
 const getNextShelfNo = async (isRegisteredInSystem: boolean): Promise<string> => {
   const counterFileName = isRegisteredInSystem
     ? 'passport_shelf_counter.json'
@@ -55,31 +75,55 @@ const getNextShelfNo = async (isRegisteredInSystem: boolean): Promise<string> =>
 
 const PLACEHOLDER_NAMES = new Set(['', 'PASSPORT ONLY', 'UNREGISTERED', 'UNREGISTERED PASSPORT']);
 
-async function loadSystemRegisteredMap(): Promise<
-  Map<string, { fullName: string; source: 'candidate' }>
-> {
-  const registeredMap = new Map<string, { fullName: string; source: 'candidate' }>();
+async function loadSystemRegisteredMap(): Promise<{
+  registeredMap: Map<string, { fullName: string; brokerName: string; source: 'candidate' }>;
+  quickBrokerMap: Map<string, string>;
+}> {
+  const registeredMap = new Map<string, { fullName: string; brokerName: string; source: 'candidate' }>();
+  const quickBrokerMap = new Map<string, string>();
 
-  // Only check the Candidate table (QuickRegistration pending records stay in Passport Only)
-  const [candRows]: any = await pool.query(
-    'SELECT UPPER(TRIM(passportNumber)) AS pNo, surname, givenNames FROM `Candidate` WHERE passportNumber IS NOT NULL AND TRIM(passportNumber) != ""'
-  );
+  // Only check the Candidate table for system registration (QuickRegistration pending records stay in Passport Only)
+  const [[candRows], [qrRows]]: any = await Promise.all([
+    pool.query(
+      `SELECT UPPER(TRIM(c.passportNumber)) AS pNo, c.surname, c.givenNames, b.name AS brokerName
+       FROM \`Candidate\` c
+       LEFT JOIN \`Broker\` b ON c.brokerId = b.id
+       WHERE c.passportNumber IS NOT NULL AND TRIM(c.passportNumber) != ""`
+    ),
+    pool.query(
+      `SELECT UPPER(TRIM(qr.passportNumber)) AS pNo, b.name AS brokerName
+       FROM \`QuickRegistration\` qr
+       LEFT JOIN \`Broker\` b ON qr.brokerId = b.id
+       WHERE qr.passportNumber IS NOT NULL AND TRIM(qr.passportNumber) != "" AND b.name IS NOT NULL AND TRIM(b.name) != ""`
+    ).catch(() => [[]]),
+  ]);
+
   for (const r of candRows || []) {
     if (!r.pNo) continue;
     const fullName = `${r.surname || ''} ${r.givenNames || ''}`.trim().toUpperCase();
-    registeredMap.set(r.pNo, { fullName, source: 'candidate' });
+    const brokerName = String(r.brokerName || '').trim();
+    registeredMap.set(r.pNo, { fullName, brokerName, source: 'candidate' });
   }
 
-  return registeredMap;
+  for (const r of qrRows || []) {
+    if (!r.pNo || !r.brokerName) continue;
+    quickBrokerMap.set(r.pNo, String(r.brokerName).trim());
+  }
+
+  return { registeredMap, quickBrokerMap };
 }
 
 async function lookupSystemPassport(cleanPassportNumber: string): Promise<{
   foundInSystem: boolean;
   source: 'candidate' | null;
   fullName: string;
+  brokerName: string;
 }> {
   const [candRows]: any = await pool.query(
-    'SELECT surname, givenNames FROM `Candidate` WHERE UPPER(TRIM(passportNumber)) = ? LIMIT 1',
+    `SELECT c.surname, c.givenNames, b.name AS brokerName
+     FROM \`Candidate\` c
+     LEFT JOIN \`Broker\` b ON c.brokerId = b.id
+     WHERE UPPER(TRIM(c.passportNumber)) = ? LIMIT 1`,
     [cleanPassportNumber]
   );
   if (candRows && candRows.length > 0) {
@@ -88,22 +132,44 @@ async function lookupSystemPassport(cleanPassportNumber: string): Promise<{
       foundInSystem: true,
       source: 'candidate',
       fullName: `${c.surname || ''} ${c.givenNames || ''}`.trim().toUpperCase(),
+      brokerName: String(c.brokerName || '').trim(),
     };
   }
 
-  return { foundInSystem: false, source: null, fullName: '' };
+  // Not in Candidate table (Passport Only), but still check QuickRegistration for broker autofill convenience
+  try {
+    const [qrRows]: any = await pool.query(
+      `SELECT b.name AS brokerName
+       FROM \`QuickRegistration\` qr
+       LEFT JOIN \`Broker\` b ON qr.brokerId = b.id
+       WHERE UPPER(TRIM(qr.passportNumber)) = ?
+       ORDER BY qr.createdAt DESC LIMIT 1`,
+      [cleanPassportNumber]
+    );
+    if (qrRows && qrRows.length > 0 && qrRows[0].brokerName) {
+      return {
+        foundInSystem: false,
+        source: null,
+        fullName: '',
+        brokerName: String(qrRows[0].brokerName).trim(),
+      };
+    }
+  } catch (_) {}
+
+  return { foundInSystem: false, source: null, fullName: '', brokerName: '' };
 }
 
 // GET /api/passports/lookup/:passportNumber
 router.get('/lookup/:passportNumber', async (req: Request, res: Response) => {
   try {
+    await ensurePassportBrokerColumn();
     const cleanPassportNumber = String(req.params.passportNumber || '').trim().toUpperCase();
     if (!cleanPassportNumber) {
       return res.status(400).json({ error: 'Passport number is required' });
     }
 
     const [existingPassportRows]: any = await pool.query(
-      'SELECT id, shelfNo, status, fullName FROM `Passport` WHERE UPPER(TRIM(passportNumber)) = ? LIMIT 1',
+      'SELECT id, shelfNo, status, fullName, brokerName FROM `Passport` WHERE UPPER(TRIM(passportNumber)) = ? LIMIT 1',
       [cleanPassportNumber]
     );
     const existingPassport = existingPassportRows?.[0] || null;
@@ -116,11 +182,13 @@ router.get('/lookup/:passportNumber', async (req: Request, res: Response) => {
             shelfNo: existingPassport.shelfNo,
             status: existingPassport.status,
             fullName: existingPassport.fullName || systemInfo.fullName || '',
+            brokerName: existingPassport.brokerName || systemInfo.brokerName || '',
           }
         : null,
       foundInSystem: systemInfo.foundInSystem,
       source: systemInfo.source,
       fullName: systemInfo.fullName,
+      brokerName: systemInfo.brokerName,
     });
   } catch (error: any) {
     console.error('Failed to lookup passport:', error);
@@ -131,7 +199,8 @@ router.get('/lookup/:passportNumber', async (req: Request, res: Response) => {
 // GET /api/passports
 router.get('/', async (req: Request, res: Response) => {
   try {
-    const [passports, registeredMap] = await Promise.all([
+    await ensurePassportBrokerColumn();
+    const [passports, { registeredMap, quickBrokerMap }] = await Promise.all([
       db.select().from(passportTable).orderBy(desc(passportTable.createdAt)),
       loadSystemRegisteredMap(),
     ]);
@@ -155,6 +224,10 @@ router.get('/', async (req: Request, res: Response) => {
       const resolvedFullName =
         !isPlaceholder ? currentName : regInfo?.fullName || '';
 
+      const storedBroker = String(p.brokerName || '').trim();
+      const fallbackBroker = regInfo?.brokerName || (normalizedNumber ? quickBrokerMap.get(normalizedNumber) || '' : '');
+      const resolvedBrokerName = storedBroker || fallbackBroker || null;
+
       if (isPlaceholder && regInfo?.fullName && regInfo.fullName !== currentName) {
         pool
           .query('UPDATE `Passport` SET `fullName` = ? WHERE `id` = ?', [regInfo.fullName, p.id])
@@ -165,6 +238,7 @@ router.get('/', async (req: Request, res: Response) => {
         ...p,
         passportNumber: normalizedNumber || p.passportNumber,
         fullName: resolvedFullName,
+        brokerName: resolvedBrokerName,
         isRegisteredInSystem,
         registeredSource: regInfo?.source || null,
       });
@@ -180,10 +254,16 @@ router.get('/', async (req: Request, res: Response) => {
 // POST /api/passports
 router.post('/', async (req: Request, res: Response) => {
   try {
-    const { passportNumber, fullName, passportImageUrl } = req.body;
+    await ensurePassportBrokerColumn();
+    const { passportNumber, fullName, passportImageUrl, brokerName } = req.body;
 
     if (!passportNumber || !passportNumber.trim()) {
       return res.status(400).json({ error: 'Passport number is required' });
+    }
+
+    const cleanBrokerName = typeof brokerName === 'string' ? brokerName.trim() : '';
+    if (!cleanBrokerName) {
+      return res.status(400).json({ error: 'Broker is required' });
     }
 
     const cleanPassportNumber = passportNumber.trim().toUpperCase();
@@ -212,6 +292,7 @@ router.post('/', async (req: Request, res: Response) => {
         shelfNo,
         fullName: cleanFullName,
         passportNumber: cleanPassportNumber,
+        brokerName: cleanBrokerName,
         passportImageUrl: savedImageUrl,
         status: 'Available',
       });
@@ -233,6 +314,36 @@ router.post('/', async (req: Request, res: Response) => {
     res.status(500).json({ error: 'Failed to create passport: ' + error.message });
   }
 });
+
+// PATCH / POST /api/passports/:id/broker
+const handleUpdatePassportBroker = async (req: Request, res: Response) => {
+  try {
+    await ensurePassportBrokerColumn();
+    const { id } = req.params;
+    const cleanBrokerName = typeof req.body?.brokerName === 'string' ? req.body.brokerName.trim() : '';
+    if (!cleanBrokerName) {
+      return res.status(400).json({ error: 'Broker name is required.' });
+    }
+
+    const [existing]: any = await pool.query('SELECT id FROM `Passport` WHERE `id` = ? LIMIT 1', [id]);
+    if (!existing || existing.length === 0) {
+      return res.status(404).json({ error: 'Passport record not found.' });
+    }
+
+    await pool.query('UPDATE `Passport` SET `brokerName` = ?, `updatedAt` = NOW() WHERE `id` = ?', [
+      cleanBrokerName,
+      id,
+    ]);
+
+    res.json({ success: true, id, brokerName: cleanBrokerName });
+  } catch (error: any) {
+    console.error('Failed to update passport broker:', error);
+    res.status(500).json({ error: 'Failed to update broker: ' + error.message });
+  }
+};
+
+router.patch('/:id/broker', handleUpdatePassportBroker);
+router.post('/:id/broker', handleUpdatePassportBroker);
 
 // PATCH /api/passports/:id/taken
 router.patch('/:id/taken', async (req: Request, res: Response) => {

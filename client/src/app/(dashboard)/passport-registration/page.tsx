@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
-import { useInvalidateQueries } from '@/hooks/useQueryHooks';
+import { useBrokersQuery, useInvalidateQueries } from '@/hooks/useQueryHooks';
 import FileUpload from '@/components/ui/FileUpload';
 import { Save, Loader2, CheckCircle2, Info, AlertTriangle } from 'lucide-react';
 import Input from '@/components/ui/Input';
@@ -11,21 +11,34 @@ import Input from '@/components/ui/Input';
 interface PassportForm {
   passportNumber: string;
   fullName: string;
+  brokerName: string;
   passportImageUrl: string;
 }
 
 const emptyForm: PassportForm = {
   passportNumber: '',
   fullName: '',
+  brokerName: '',
   passportImageUrl: '',
 };
 
 export default function PassportRegistrationPage() {
   const router = useRouter();
   const invalidateQueries = useInvalidateQueries();
+  const { data: brokersData = [] } = useBrokersQuery();
+  const brokerSuggestions = useMemo(() => {
+    const unique = new Set<string>();
+    (Array.isArray(brokersData) ? brokersData : []).forEach((b: any) => {
+      const name = String(b?.name || '').trim();
+      if (name) unique.add(name);
+    });
+    return Array.from(unique).sort((a, b) => a.localeCompare(b));
+  }, [brokersData]);
+
   const [form, setForm] = useState<PassportForm>(emptyForm);
   const [passportImage, setPassportImage] = useState<string | null>(null);
   const autoFilledNameRef = React.useRef<string | null>(null);
+  const autoFilledBrokerRef = React.useRef<string | null>(null);
   const [lookupInfo, setLookupInfo] = useState<{
     status: 'idle' | 'checking' | 'registered' | 'unregistered' | 'already_passport';
     source?: 'candidate' | 'quickRegistration' | null;
@@ -37,11 +50,15 @@ export default function PassportRegistrationPage() {
   const [error, setError] = useState<string | null>(null);
   const [successShelfNo, setSuccessShelfNo] = useState<string | null>(null);
 
-  const handleFieldChange = (field: 'passportNumber' | 'fullName', value: string) => {
-    const cleanValue = value.toUpperCase();
+  const handleFieldChange = (field: 'passportNumber' | 'fullName' | 'brokerName', value: string) => {
+    const cleanValue = field === 'brokerName' ? value : value.toUpperCase();
     setForm(prev => ({ ...prev, [field]: cleanValue }));
     if (field === 'fullName') {
       autoFilledNameRef.current = null;
+    }
+    if (field === 'brokerName') {
+      autoFilledBrokerRef.current = null;
+      setError(null);
     }
     if (field === 'passportNumber') {
       setError(null);
@@ -75,34 +92,42 @@ export default function PassportRegistrationPage() {
             shelfNo: data.alreadyRegisteredPassport.shelfNo,
             passportStatus: data.alreadyRegisteredPassport.status,
           });
-          if (data.alreadyRegisteredPassport.fullName) {
-            setForm(prev => ({
-              ...prev,
-              fullName: prev.fullName.trim() || data.alreadyRegisteredPassport.fullName,
-            }));
-          }
+          setForm(prev => ({
+            ...prev,
+            fullName: prev.fullName.trim() || data.alreadyRegisteredPassport.fullName || '',
+            brokerName: prev.brokerName.trim() || data.alreadyRegisteredPassport.brokerName || '',
+          }));
           return;
         }
 
+        const staleAutoName = autoFilledNameRef.current;
+        const staleAutoBroker = autoFilledBrokerRef.current;
+
         if (data.foundInSystem) {
           setLookupInfo({ status: 'registered', source: data.source });
-          if (data.fullName) {
-            autoFilledNameRef.current = data.fullName;
-            setForm(prev => ({
-              ...prev,
-              fullName: data.fullName,
-            }));
-          }
+          const nextName = data.fullName || null;
+          const nextBroker = data.brokerName ? String(data.brokerName).trim() : null;
+          autoFilledNameRef.current = nextName;
+          autoFilledBrokerRef.current = nextBroker;
+          setForm(prev => ({
+            ...prev,
+            fullName: nextName || prev.fullName,
+            brokerName: nextBroker
+              ? nextBroker
+              : (staleAutoBroker !== null && prev.brokerName === staleAutoBroker ? '' : prev.brokerName),
+          }));
         } else {
           setLookupInfo({ status: 'unregistered', source: null });
-          if (autoFilledNameRef.current !== null) {
-            const staleAutoName = autoFilledNameRef.current;
-            autoFilledNameRef.current = null;
-            setForm(prev => ({
-              ...prev,
-              fullName: prev.fullName === staleAutoName ? '' : prev.fullName,
-            }));
-          }
+          const nextBroker = data.brokerName ? String(data.brokerName).trim() : null;
+          autoFilledNameRef.current = null;
+          autoFilledBrokerRef.current = nextBroker;
+          setForm(prev => ({
+            ...prev,
+            fullName: staleAutoName !== null && prev.fullName === staleAutoName ? '' : prev.fullName,
+            brokerName: nextBroker
+              ? nextBroker
+              : (staleAutoBroker !== null && prev.brokerName === staleAutoBroker ? '' : prev.brokerName),
+          }));
         }
       } catch (err) {
         console.error('Failed to lookup candidate name:', err);
@@ -153,6 +178,10 @@ export default function PassportRegistrationPage() {
       setError('Passport Number is required.');
       return;
     }
+    if (!form.brokerName.trim()) {
+      setError('Broker is required.');
+      return;
+    }
 
     setIsSubmitting(true);
     setError(null);
@@ -165,6 +194,7 @@ export default function PassportRegistrationPage() {
         body: JSON.stringify({
           passportNumber: form.passportNumber.trim(),
           fullName: form.fullName.trim(),
+          brokerName: form.brokerName.trim(),
           passportImageUrl: passportImage,
         }),
       });
@@ -177,6 +207,8 @@ export default function PassportRegistrationPage() {
       const created = await response.json();
       invalidateQueries('passports');
       setSuccessShelfNo(created?.shelfNo || '');
+      autoFilledNameRef.current = null;
+      autoFilledBrokerRef.current = null;
       setForm(emptyForm);
       setPassportImage(null);
       setLookupInfo({ status: 'idle' });
@@ -229,12 +261,30 @@ export default function PassportRegistrationPage() {
               required
             />
 
-            <Input
-              label="Full Name (Optional for Passport Only)"
-              value={form.fullName}
-              onChange={(e) => handleFieldChange('fullName', e.target.value)}
-              placeholder="Auto-filled if registered, or enter manually (optional)"
-            />
+            <div>
+              <Input
+                label="Broker"
+                value={form.brokerName}
+                onChange={(e) => handleFieldChange('brokerName', e.target.value)}
+                placeholder="Select or enter broker name"
+                list="passport-reg-brokers"
+                required
+              />
+              <datalist id="passport-reg-brokers">
+                {brokerSuggestions.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+            </div>
+
+            <div className="sm:col-span-2">
+              <Input
+                label="Full Name (Optional for Passport Only)"
+                value={form.fullName}
+                onChange={(e) => handleFieldChange('fullName', e.target.value)}
+                placeholder="Auto-filled if registered, or enter manually (optional)"
+              />
+            </div>
 
             {lookupInfo.status !== 'idle' && (
               <div className="sm:col-span-2">

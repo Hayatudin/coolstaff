@@ -363,6 +363,7 @@ export const passport = mysqlTable('Passport', {
   shelfNo: varchar('shelfNo', { length: 255 }).notNull(),
   fullName: varchar('fullName', { length: 255 }).notNull(),
   passportNumber: varchar('passportNumber', { length: 255 }).notNull().unique(),
+  brokerName: varchar('brokerName', { length: 255 }),
   passportImageUrl: text('passportImageUrl'),
   status: varchar('status', { length: 255 }).notNull().default('Available'),
   takenReason: text('takenReason'),

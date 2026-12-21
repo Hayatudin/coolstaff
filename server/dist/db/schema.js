@@ -336,6 +336,7 @@ exports.passport = (0, mysql_core_1.mysqlTable)('Passport', {
     shelfNo: (0, mysql_core_1.varchar)('shelfNo', { length: 255 }).notNull(),
     fullName: (0, mysql_core_1.varchar)('fullName', { length: 255 }).notNull(),
     passportNumber: (0, mysql_core_1.varchar)('passportNumber', { length: 255 }).notNull().unique(),
+    brokerName: (0, mysql_core_1.varchar)('brokerName', { length: 255 }),
     passportImageUrl: (0, mysql_core_1.text)('passportImageUrl'),
     status: (0, mysql_core_1.varchar)('status', { length: 255 }).notNull().default('Available'),
     takenReason: (0, mysql_core_1.text)('takenReason'),

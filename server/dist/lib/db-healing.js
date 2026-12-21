@@ -565,6 +565,7 @@ async function ensureDatabaseSchema() {
         \`shelfNo\` VARCHAR(191) NOT NULL,
         \`fullName\` VARCHAR(191) NOT NULL,
         \`passportNumber\` VARCHAR(191) NOT NULL,
+        \`brokerName\` VARCHAR(255) NULL,
         \`passportImageUrl\` LONGTEXT NULL,
         \`status\` VARCHAR(191) NOT NULL DEFAULT 'Available',
         \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -667,6 +668,21 @@ async function ensureDatabaseSchema() {
             const msg = e.message || String(e);
             if (!msg.includes('Duplicate column') && !msg.includes('already exists')) {
                 console.warn(`⚠️ QuickRegistration column fallback update warning for '${col.name}':`, msg);
+            }
+        }
+    }
+    const passportColumns = [
+        { name: 'brokerName', type: 'VARCHAR(255) NULL' },
+    ];
+    for (const col of passportColumns) {
+        try {
+            await executeRaw(`ALTER TABLE \`Passport\` ADD COLUMN \`${col.name}\` ${col.type}`);
+            console.log(`✅ Successfully added column '${col.name}' to Passport table.`);
+        }
+        catch (e) {
+            const msg = e.message || String(e);
+            if (!msg.includes('Duplicate column') && !msg.includes('already exists')) {
+                console.warn(`⚠️ Passport column fallback update warning for '${col.name}':`, msg);
             }
         }
     }

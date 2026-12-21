@@ -104,6 +104,23 @@ export default function FitCandidatesPage() {
   const [flaggedFilter, setFlaggedFilter] = useState('unflagged');
   const [agencyFilter, setAgencyFilter] = useState('all');
   const [visaFilter, setVisaFilter] = useState<'visa-selected' | 'pending'>('pending');
+  const [officeCategory, setOfficeCategory] = useState<'new' | 'old'>('new');
+
+  // Same Old/New classification logic as Generated CVs
+  const isOldLeaderName = (name?: string | null): boolean => {
+    const upper = (name || '').toUpperCase().trim();
+    if (!upper) return false;
+    return (
+      upper === 'DAERA OFFICE' ||
+      upper === 'DAIRA OFFICE' ||
+      upper.startsWith('OLD') ||
+      /\bOLD\b/.test(upper)
+    );
+  };
+
+  const isNewActiveCandidate = (c: Candidate): boolean => {
+    return !isOldLeaderName((c as any).broker?.leader?.name);
+  };
 
 const normalizeLanguageName = (lang: string): string => {
   if (!lang) return '';
@@ -318,6 +335,16 @@ const normalizeLanguageName = (lang: string): string => {
     return allCandidates.filter(c => c.personalInfo.medicalStatus === 'Fit');
   }, [allCandidates]);
 
+  const newFitCount = useMemo(
+    () => fitCandidates.filter(c => isNewActiveCandidate(c)).length,
+    [fitCandidates]
+  );
+
+  const oldFitCount = useMemo(
+    () => fitCandidates.filter(c => !isNewActiveCandidate(c)).length,
+    [fitCandidates]
+  );
+
   // Helper to extract candidate template ID
   const getNormalizedTemplateId = (c: Candidate) => {
     const cvs = c.generatedCVs || [];
@@ -422,15 +449,20 @@ const normalizeLanguageName = (lang: string): string => {
         deploymentCountries
       );
 
-      return matchesSearch && matchesReligion && matchesExperience && matchesLanguage && matchesFlagged && matchesAgency && matchesVisa && matchesCountry;
+      // 9. Office Category (New / Old) Filter — matches Generated CVs logic
+      const matchesCategory = officeCategory === 'new'
+        ? isNewActiveCandidate(c)
+        : !isNewActiveCandidate(c);
+
+      return matchesSearch && matchesReligion && matchesExperience && matchesLanguage && matchesFlagged && matchesAgency && matchesVisa && matchesCountry && matchesCategory;
     });
-  }, [fitCandidates, searchQuery, religionFilter, experienceFilter, selectedLanguages, flaggedFilter, agencyFilter, visaFilter, countryFilter, deploymentCountries]);
+  }, [fitCandidates, searchQuery, religionFilter, experienceFilter, selectedLanguages, flaggedFilter, agencyFilter, visaFilter, countryFilter, deploymentCountries, officeCategory]);
 
   // Reset to page 1 on filter changes
   useEffect(() => {
     setCurrentPage(1);
     setSelectedIds([]);
-  }, [searchQuery, religionFilter, experienceFilter, selectedLanguages, flaggedFilter, agencyFilter, visaFilter, countryFilter]);
+  }, [searchQuery, religionFilter, experienceFilter, selectedLanguages, flaggedFilter, agencyFilter, visaFilter, countryFilter, officeCategory]);
 
   const deleteCandidate = async (id: string) => {
     setOpenMenuId(null);
@@ -1102,6 +1134,46 @@ const normalizeLanguageName = (lang: string): string => {
           </div>
 
           <div className="flex flex-wrap items-center gap-3 shrink-0 w-full md:w-auto">
+            {/* New / Old Office Category Toggle (matches Generated CVs) */}
+            <div className="bg-gray-100 p-1.5 rounded-2xl flex items-center gap-1 shadow-inner">
+              <button
+                type="button"
+                onClick={() => setOfficeCategory('new')}
+                className={cn(
+                  "px-4 py-2.5 rounded-xl text-xs font-black transition-all uppercase tracking-widest cursor-pointer flex items-center gap-1.5",
+                  officeCategory === 'new'
+                    ? "bg-white text-primary shadow-md"
+                    : "text-text-tertiary hover:bg-white/50"
+                )}
+              >
+                <span>New</span>
+                <span className={cn(
+                  "px-1.5 py-0.5 rounded-full text-[10px] font-bold",
+                  officeCategory === 'new' ? "bg-primary/10 text-primary" : "bg-gray-200/80 text-text-secondary"
+                )}>
+                  {newFitCount}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setOfficeCategory('old')}
+                className={cn(
+                  "px-4 py-2.5 rounded-xl text-xs font-black transition-all uppercase tracking-widest cursor-pointer flex items-center gap-1.5",
+                  officeCategory === 'old'
+                    ? "bg-white text-text-primary shadow-md"
+                    : "text-text-tertiary hover:bg-white/50"
+                )}
+              >
+                <span>Old</span>
+                <span className={cn(
+                  "px-1.5 py-0.5 rounded-full text-[10px] font-bold",
+                  officeCategory === 'old' ? "bg-gray-200 text-text-primary" : "bg-gray-200/80 text-text-secondary"
+                )}>
+                  {oldFitCount}
+                </span>
+              </button>
+            </div>
+
             {/* Visa Status Filter Tabs */}
             <div className="bg-gray-100 p-1.5 rounded-2xl flex items-center gap-1 shadow-inner">
               <button

@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import {
   Search,
@@ -15,15 +16,18 @@ import {
   AlertTriangle,
   Undo2,
   BookOpen,
+  Check,
+  Plus,
 } from 'lucide-react';
 import { cn, getFileUrl } from '@/lib/utils';
-import { usePassportsQuery, useInvalidateQueries } from '@/hooks/useQueryHooks';
+import { usePassportsQuery, useBrokersQuery, useInvalidateQueries, QUERY_KEYS } from '@/hooks/useQueryHooks';
 
 interface Passport {
   id: string;
   shelfNo: string;
   fullName: string;
   passportNumber: string;
+  brokerName?: string | null;
   passportImageUrl: string | null;
   status: string;
   isRegisteredInSystem?: boolean;
@@ -36,9 +40,25 @@ interface Passport {
 }
 
 export default function AvailablePassportPage() {
+  const queryClient = useQueryClient();
   const { data: fetchedPassports = [], isLoading: isQueryLoading, refetch: refetchPassports } = usePassportsQuery();
+  const { data: brokersData = [] } = useBrokersQuery();
   const invalidateQueries = useInvalidateQueries();
   const [passports, setPassports] = useState<Passport[]>([]);
+
+  const brokerSuggestions = useMemo(() => {
+    const unique = new Set<string>();
+    (Array.isArray(brokersData) ? brokersData : []).forEach((b: any) => {
+      const name = String(b?.name || '').trim();
+      if (name) unique.add(name);
+    });
+    return Array.from(unique).sort((a, b) => a.localeCompare(b));
+  }, [brokersData]);
+
+  // Inline Broker Insert State
+  const [editingBrokerId, setEditingBrokerId] = useState<string | null>(null);
+  const [brokerInputValue, setBrokerInputValue] = useState('');
+  const [savingBrokerId, setSavingBrokerId] = useState<string | null>(null);
 
   useEffect(() => {
     if (fetchedPassports) {
@@ -172,6 +192,55 @@ export default function AvailablePassportPage() {
     }
   };
 
+  // Inline Broker Insert Handlers
+  const handleStartInsertBroker = (passport: Passport) => {
+    setEditingBrokerId(passport.id);
+    setBrokerInputValue(passport.brokerName || '');
+  };
+
+  const handleCancelInsertBroker = () => {
+    setEditingBrokerId(null);
+    setBrokerInputValue('');
+  };
+
+  const handleSaveBroker = async (passportId: string) => {
+    const trimmed = brokerInputValue.trim();
+    if (!trimmed) return;
+
+    setSavingBrokerId(passportId);
+    try {
+      const res = await api(`/api/passports/${passportId}/broker`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ brokerName: trimmed }),
+      });
+
+      if (res.ok) {
+        const saved = await res.json();
+        const savedName = saved?.brokerName || trimmed;
+        setPassports(prev =>
+          prev.map(p => (p.id === passportId ? { ...p, brokerName: savedName } : p))
+        );
+        queryClient.setQueryData(QUERY_KEYS.passports, (old: any) =>
+          Array.isArray(old)
+            ? old.map((p: any) => (p.id === passportId ? { ...p, brokerName: savedName } : p))
+            : old
+        );
+        invalidateQueries('passports');
+        setEditingBrokerId(null);
+        setBrokerInputValue('');
+      } else {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error || 'Failed to save broker');
+      }
+    } catch (err) {
+      console.error('Failed to save broker:', err);
+      alert('Error saving broker');
+    } finally {
+      setSavingBrokerId(null);
+    }
+  };
+
   // Deduplicate by normalized passportNumber so a registered candidate never duplicates
   const uniquePassports = React.useMemo(() => {
     const seen = new Set<string>();
@@ -200,6 +269,7 @@ export default function AvailablePassportPage() {
       p =>
         p.passportNumber.toLowerCase().includes(q) ||
         (p.fullName || '').toLowerCase().includes(q) ||
+        (p.brokerName || '').toLowerCase().includes(q) ||
         p.shelfNo.toLowerCase().includes(q)
     );
   };
@@ -323,13 +393,18 @@ export default function AvailablePassportPage() {
           <div className="relative w-full md:max-w-md">
             <input
               type="text"
-              placeholder="Search by shelf no, passport number, or name..."
+              placeholder="Search by shelf no, passport number, broker, or name..."
               value={search}
               onChange={e => setSearch(e.target.value)}
               className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-border bg-white text-text-primary placeholder-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-sm"
             />
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary" size={16} />
           </div>
+          <datalist id="available-passport-brokers">
+            {brokerSuggestions.map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
         </div>
       </div>
 
@@ -348,6 +423,7 @@ export default function AvailablePassportPage() {
                   <th className="px-6 py-4">Shelf No</th>
                   <th className="px-6 py-4">Full Name</th>
                   <th className="px-6 py-4">Passport Number</th>
+                  <th className="px-6 py-4">Broker</th>
                   {isTakenTab && <th className="px-6 py-4">Reason</th>}
                   {isTakenTab && <th className="px-6 py-4">Taken By</th>}
                   <th className="px-6 py-4">Image</th>
@@ -357,7 +433,7 @@ export default function AvailablePassportPage() {
               <tbody className="divide-y divide-border text-sm text-text-primary">
                 {filteredList.length === 0 ? (
                   <tr>
-                    <td colSpan={isTakenTab ? 7 : 5} className="px-6 py-12 text-center text-text-tertiary">
+                    <td colSpan={isTakenTab ? 8 : 6} className="px-6 py-12 text-center text-text-tertiary">
                       <div className="max-w-md mx-auto space-y-2">
                         <AlertCircle className="w-8 h-8 text-text-tertiary mx-auto mb-2" />
                         <p className="font-semibold text-text-secondary">No passports found</p>
@@ -424,6 +500,68 @@ export default function AvailablePassportPage() {
                         {/* Passport Number */}
                         <td className="px-6 py-4 font-semibold text-primary tracking-wide">
                           {passport.passportNumber}
+                        </td>
+
+                        {/* Broker */}
+                        <td className="px-6 py-4">
+                          {editingBrokerId === passport.id ? (
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                list="available-passport-brokers"
+                                autoFocus
+                                value={brokerInputValue}
+                                onChange={(e) => setBrokerInputValue(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    handleSaveBroker(passport.id);
+                                  } else if (e.key === 'Escape') {
+                                    handleCancelInsertBroker();
+                                  }
+                                }}
+                                placeholder="Broker name..."
+                                disabled={savingBrokerId === passport.id}
+                                className="w-36 px-2.5 py-1.5 text-xs rounded-lg border border-primary/40 bg-white text-text-primary placeholder-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleSaveBroker(passport.id)}
+                                disabled={!brokerInputValue.trim() || savingBrokerId === passport.id}
+                                title="Save Broker"
+                                className="p-1.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                {savingBrokerId === passport.id ? (
+                                  <Loader2 size={14} className="animate-spin" />
+                                ) : (
+                                  <Check size={14} />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleCancelInsertBroker}
+                                disabled={savingBrokerId === passport.id}
+                                title="Cancel"
+                                className="p-1.5 text-text-tertiary hover:text-text-primary hover:bg-gray-100 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                <X size={14} />
+                              </button>
+                            </div>
+                          ) : passport.brokerName && passport.brokerName.trim() ? (
+                            <span className="font-medium text-text-primary">
+                              {passport.brokerName}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleStartInsertBroker(passport)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 transition-colors cursor-pointer"
+                              title="Insert Broker"
+                            >
+                              <Plus size={12} />
+                              <span>Insert</span>
+                            </button>
+                          )}
                         </td>
 
                         {/* Reason Column — only in Taken tab */}
