@@ -66,6 +66,50 @@ const TEMPLATES = [
   { id: 'vision', name: 'Vision Layout', category: 'Premium', color: 'bg-[#0a5c4e]', textColor: 'text-[#0a5c4e]', bgLight: 'bg-[#e8f5e9]', component: VisionTemplate },
 ];
 
+type ExcelColumnDef = {
+  id: string;
+  label: string;
+  header: string;
+  defaultSelected: boolean;
+  minWidth: number;
+};
+
+const EXCEL_EXPORT_COLUMNS: ExcelColumnDef[] = [
+  // 7 Default Columns matching the Excel layout
+  { id: 'name', label: 'Full Name', header: 'NAME', defaultSelected: true, minWidth: 28 },
+  { id: 'passportNumber', label: 'Passport Number (EP NO)', header: 'EP NO', defaultSelected: true, minWidth: 15 },
+  { id: 'laborID', label: 'Labour ID', header: 'LABOUR ID', defaultSelected: true, minWidth: 16 },
+  { id: 'religion', label: 'Religion', header: 'RELIGION', defaultSelected: true, minWidth: 14 },
+  { id: 'maritalStatus', label: 'Marital Status', header: 'MARITAL STATUS', defaultSelected: true, minWidth: 18 },
+  { id: 'age', label: 'Age', header: 'AGE', defaultSelected: true, minWidth: 8 },
+  { id: 'language', label: 'Language', header: 'LANGUAGE', defaultSelected: true, minWidth: 18 },
+
+  // Additional Selectable Candidate Columns
+  { id: 'broker', label: 'Broker', header: 'BROKER', defaultSelected: false, minWidth: 18 },
+  { id: 'experience', label: 'Experience', header: 'EXPERIENCE', defaultSelected: false, minWidth: 20 },
+  { id: 'phone', label: 'Phone Number', header: 'PHONE', defaultSelected: false, minWidth: 16 },
+  { id: 'deploymentCountry', label: 'Deployment Country', header: 'COUNTRY', defaultSelected: false, minWidth: 16 },
+  { id: 'cvAgency', label: 'CV Agency', header: 'CV AGENCY', defaultSelected: false, minWidth: 16 },
+  { id: 'dateOfBirth', label: 'Date of Birth', header: 'DATE OF BIRTH', defaultSelected: false, minWidth: 15 },
+  { id: 'dateOfExpiry', label: 'Passport Expiry', header: 'PASSPORT EXPIRY', defaultSelected: false, minWidth: 16 },
+  { id: 'placeOfBirth', label: 'Place of Birth', header: 'PLACE OF BIRTH', defaultSelected: false, minWidth: 18 },
+  { id: 'gender', label: 'Gender', header: 'GENDER', defaultSelected: false, minWidth: 10 },
+  { id: 'nationality', label: 'Nationality', header: 'NATIONALITY', defaultSelected: false, minWidth: 16 },
+  { id: 'educationLevel', label: 'Education Level', header: 'EDUCATION', defaultSelected: false, minWidth: 16 },
+  { id: 'numberOfChildren', label: 'Number of Children', header: 'CHILDREN', defaultSelected: false, minWidth: 12 },
+  { id: 'height', label: 'Height', header: 'HEIGHT', defaultSelected: false, minWidth: 10 },
+  { id: 'weight', label: 'Weight', header: 'WEIGHT', defaultSelected: false, minWidth: 10 },
+  { id: 'salary', label: 'Salary', header: 'SALARY', defaultSelected: false, minWidth: 12 },
+  { id: 'shelfId', label: 'Shelf ID', header: 'SHELF ID', defaultSelected: false, minWidth: 12 },
+  { id: 'medicalStatus', label: 'Medical Status', header: 'MEDICAL STATUS', defaultSelected: false, minWidth: 16 },
+  { id: 'emergencyContact', label: 'Emergency Contact', header: 'EMERGENCY CONTACT', defaultSelected: false, minWidth: 24 },
+  { id: 'registeredAt', label: 'Registered Date', header: 'REGISTERED DATE', defaultSelected: false, minWidth: 16 },
+];
+
+const DEFAULT_EXCEL_COLUMN_IDS = EXCEL_EXPORT_COLUMNS
+  .filter(col => col.defaultSelected)
+  .map(col => col.id);
+
 const getYouTubeEmbedUrl = (url: string) => {
   if (!url) return '';
   const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
@@ -558,6 +602,12 @@ const normalizeLanguageName = (lang: string): string => {
   const [isDownloadingAll, setIsDownloadingAll] = useState(false);
   const [exportExcelOpen, setExportExcelOpen] = useState(false);
   const [isExportingExcel, setIsExportingExcel] = useState(false);
+  const [excelModalState, setExcelModalState] = useState<{ open: boolean; onlySelected: boolean }>({
+    open: false,
+    onlySelected: false,
+  });
+  const [selectedExcelColumns, setSelectedExcelColumns] = useState<string[]>(DEFAULT_EXCEL_COLUMN_IDS);
+  const [includeExcelRowNumber, setIncludeExcelRowNumber] = useState<boolean>(true);
   const [previewCv, setPreviewCv] = useState<any | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [cvStatusFilter, setCvStatusFilter] = useState<'cv-available' | 'cv-downloaded'>('cv-available');
@@ -1965,7 +2015,181 @@ const normalizeLanguageName = (lang: string): string => {
   const allSelected = activeCVs.length > 0 && activeCVs.every(cv => selectedCVIds.has(cv.id));
 
   // ── Export Candidates to Excel ─────────────────────────────────────────────
+  const openExcelExportModal = (onlySelected = false) => {
+    setExportExcelOpen(false);
+    const targetCount = onlySelected && selectedCVIds.size > 0
+      ? activeCVs.filter(c => selectedCVIds.has(c.id)).length
+      : activeCVs.length;
+    if (targetCount === 0) {
+      showToast('No candidates available to export', 'error');
+      return;
+    }
+    setExcelModalState({
+      open: true,
+      onlySelected: Boolean(onlySelected && selectedCVIds.size > 0),
+    });
+  };
+
+  const toggleExcelColumn = (columnId: string) => {
+    setSelectedExcelColumns(prev =>
+      prev.includes(columnId)
+        ? prev.filter(id => id !== columnId)
+        : [...prev, columnId]
+    );
+  };
+
+  const getExcelCellValue = (colId: string, cv: any): string | number => {
+    const cand = cv.candidate || {};
+    const pData = cand.passportData || {};
+    const pInfo = cand.personalInfo || {};
+
+    switch (colId) {
+      case 'name': {
+        const givenNames = String(pData.givenNames || cand.givenNames || '').trim();
+        const surname = String(pData.surname || cand.surname || '').trim();
+        return `${givenNames} ${surname}`.trim().toUpperCase();
+      }
+      case 'passportNumber':
+        return String(pData.passportNumber || cand.passportNumber || '').trim().toUpperCase();
+      case 'laborID':
+        return String(cand.laborID || pInfo.laborID || '').trim().toUpperCase();
+      case 'religion': {
+        const raw = String(pInfo.religion || cand.religion || '').trim().toUpperCase();
+        if (!raw) return '';
+        if (raw.includes('NON')) return 'NON MUSLIM';
+        if (raw === 'MUSLIM' || raw === 'ISLAM' || raw.includes('MUSLIM') || raw.includes('ISLAM')) return 'MUSLIM';
+        return raw;
+      }
+      case 'maritalStatus':
+        return String(pInfo.maritalStatus || cand.maritalStatus || '').trim().toUpperCase();
+      case 'age': {
+        const ageVal = getAge(pData.dateOfBirth || cand.dateOfBirth);
+        return ageVal !== null ? ageVal : '';
+      }
+      case 'language': {
+        const rawLangs = pInfo.languages ?? cand.languages;
+        let list: string[] = [];
+        if (Array.isArray(rawLangs)) {
+          list = rawLangs.map((l: any) => String(l));
+        } else if (rawLangs) {
+          const s = String(rawLangs);
+          try {
+            const parsed = JSON.parse(s);
+            list = Array.isArray(parsed) ? parsed.map((l: any) => String(l)) : s.split(',');
+          } catch {
+            list = s.split(',');
+          }
+        }
+        const cleaned = Array.from(
+          new Set(
+            list
+              .map(l => normalizeLanguageName(l))
+              .filter(l => l && !['NONE', 'N/A', 'NULL', 'UNDEFINED'].includes(l))
+          )
+        );
+        return cleaned.join(', ');
+      }
+      case 'broker':
+        return String(cand.broker?.name || cand.brokerName || '').trim().toUpperCase();
+      case 'experience': {
+        const rawExp = pInfo.workExperience ?? cand.workExperience;
+        let entries: any[] = [];
+        if (Array.isArray(rawExp)) entries = rawExp;
+        else if (typeof rawExp === 'string' && rawExp.trim()) {
+          try {
+            const parsed = JSON.parse(rawExp);
+            if (Array.isArray(parsed)) entries = parsed;
+          } catch {
+            return rawExp.trim().toUpperCase();
+          }
+        }
+        const expParts: string[] = [];
+        for (const e of entries) {
+          if (typeof e === 'string' && e.trim()) {
+            const lower = e.toLowerCase();
+            if (!lower.includes('no exp') && !lower.includes('first') && lower !== 'new') {
+              expParts.push(e.trim().toUpperCase());
+            }
+          } else if (e && typeof e === 'object') {
+            const status = String(e.experienceStatus || '').toLowerCase();
+            const country = String(e.country || '').trim().toUpperCase();
+            const years = String(e.yearsOfExperience || '').trim();
+            const hasExp =
+              status === 'have experience' ||
+              status === 'experienced' ||
+              Boolean(country) ||
+              (Boolean(years) && years !== '0');
+            if (hasExp) {
+              const detail = country && years ? `${country} (${years}Y)` : (country || (years ? `${years}Y` : 'EXPERIENCED'));
+              expParts.push(detail);
+            }
+          }
+        }
+        return expParts.length > 0 ? expParts.join(', ') : 'NEW';
+      }
+      case 'phone': {
+        const phones = [
+          pInfo.phone || cand.phone,
+          ...(Array.isArray(pInfo.additionalPhones) ? pInfo.additionalPhones : []),
+        ]
+          .map(p => String(p || '').trim())
+          .filter(Boolean);
+        return phones.join(' / ');
+      }
+      case 'deploymentCountry':
+        return String(cand.deploymentCountry || pInfo.deploymentCountry || '').trim().toUpperCase();
+      case 'cvAgency':
+        return String(TEMPLATES.find(t => t.id === cv.templateId)?.name || cv.templateId || '').trim().toUpperCase();
+      case 'dateOfBirth':
+        return pData.dateOfBirth ? String(pData.dateOfBirth).split('T')[0] : '';
+      case 'dateOfExpiry':
+        return pData.dateOfExpiry ? String(pData.dateOfExpiry).split('T')[0] : '';
+      case 'placeOfBirth':
+        return String(pData.placeOfBirth || cand.placeOfBirth || '').trim().toUpperCase();
+      case 'gender':
+        return String(pData.gender || cand.gender || '').trim().toUpperCase();
+      case 'nationality':
+        return String(pData.nationality || cand.nationality || resolveCandidateNationality(cand) || '').trim().toUpperCase();
+      case 'educationLevel':
+        return String(pInfo.educationLevel || cand.educationLevel || '').trim().toUpperCase();
+      case 'numberOfChildren': {
+        const val = pInfo.numberOfChildren ?? cand.numberOfChildren;
+        return val !== undefined && val !== null && val !== '' ? Number(val) : 0;
+      }
+      case 'height':
+        return String(pInfo.height || cand.height || '').trim().toUpperCase();
+      case 'weight':
+        return String(pInfo.weight || cand.weight || '').trim().toUpperCase();
+      case 'salary':
+        return String(pInfo.salary || cand.salary || '').trim().toUpperCase();
+      case 'shelfId':
+        return String(cand.shelfId || '').trim().toUpperCase();
+      case 'medicalStatus':
+        return String(pInfo.medicalStatus || cand.medicalStatus || '').trim().toUpperCase();
+      case 'emergencyContact':
+        return [
+          pInfo.emergencyContactName,
+          pInfo.emergencyContactRelation ? `(${pInfo.emergencyContactRelation})` : '',
+          pInfo.emergencyContactPhone,
+        ]
+          .map(s => String(s || '').trim())
+          .filter(Boolean)
+          .join(' ')
+          .toUpperCase();
+      case 'registeredAt':
+        return cand.registeredAt ? String(cand.registeredAt).split('T')[0] : '';
+      default:
+        return '';
+    }
+  };
+
   const handleExportExcel = (onlySelected = false) => {
+    const activeColumns = EXCEL_EXPORT_COLUMNS.filter(col => selectedExcelColumns.includes(col.id));
+    if (!includeExcelRowNumber && activeColumns.length === 0) {
+      showToast('Please select at least one column to export', 'error');
+      return;
+    }
+
     try {
       setIsExportingExcel(true);
       const targetCvs = onlySelected && selectedCVIds.size > 0
@@ -1977,37 +2201,33 @@ const normalizeLanguageName = (lang: string): string => {
         return;
       }
 
-      const rows = targetCvs.map((cv, index) => {
-        const cand = cv.candidate || {};
-        const pData = cand.passportData || {};
-        const givenNames = (pData.givenNames || cand.givenNames || '').trim();
-        const surname = (pData.surname || cand.surname || '').trim();
-        const fullName = `${givenNames} ${surname}`.trim().toUpperCase() || '—';
-        const passportNumber = (pData.passportNumber || cand.passportNumber || '').trim().toUpperCase() || '—';
-        const brokerName = (cand.broker?.name || cand.brokerName || '').trim() || '—';
+      const headers = [
+        ...(includeExcelRowNumber ? ['NO'] : []),
+        ...activeColumns.map(col => col.header),
+      ];
 
-        return {
-          'No': index + 1,
-          'Name': fullName,
-          'Passport Number': passportNumber,
-          'Broker': brokerName,
-        };
+      const rows = targetCvs.map((cv, index) => {
+        const row: Record<string, string | number> = {};
+        if (includeExcelRowNumber) {
+          row['NO'] = index + 1;
+        }
+        for (const col of activeColumns) {
+          row[col.header] = getExcelCellValue(col.id, cv);
+        }
+        return row;
       });
 
-      const ws = XLSX.utils.json_to_sheet(rows);
+      const ws = XLSX.utils.json_to_sheet(rows, { header: headers });
 
-      // Auto-fit column widths so no text overlaps or truncates
       const columnDefs = [
-        { key: 'No', header: 'No', minWidth: 8 },
-        { key: 'Name', header: 'Name', minWidth: 32 },
-        { key: 'Passport Number', header: 'Passport Number', minWidth: 22 },
-        { key: 'Broker', header: 'Broker', minWidth: 24 },
+        ...(includeExcelRowNumber ? [{ header: 'NO', minWidth: 7 }] : []),
+        ...activeColumns.map(col => ({ header: col.header, minWidth: col.minWidth })),
       ];
 
       ws['!cols'] = columnDefs.map(col => {
         let maxLength = col.header.length;
         for (const row of rows) {
-          const val = row[col.key as keyof typeof row];
+          const val = row[col.header];
           if (val !== undefined && val !== null) {
             const len = String(val).length;
             if (len > maxLength) {
@@ -2015,7 +2235,7 @@ const normalizeLanguageName = (lang: string): string => {
             }
           }
         }
-        return { wch: Math.max(col.minWidth, maxLength + 5) };
+        return { wch: Math.max(col.minWidth, maxLength + 4) };
       });
 
       const wb = XLSX.utils.book_new();
@@ -2030,6 +2250,7 @@ const normalizeLanguageName = (lang: string): string => {
       const filename = `${safeTemplateName}_${statusLabel}_${categoryLabel}${selectionSuffix}_${dateStr}.xlsx`;
 
       XLSX.writeFile(wb, filename);
+      setExcelModalState(prev => ({ ...prev, open: false }));
       showToast(`Exported ${rows.length} candidate${rows.length !== 1 ? 's' : ''} to Excel`, 'success');
     } catch (err: any) {
       console.error('Failed to export to Excel:', err);
@@ -2494,7 +2715,7 @@ const normalizeLanguageName = (lang: string): string => {
                   if (selectedCVIds.size > 0) {
                     setExportExcelOpen(p => !p);
                   } else {
-                    handleExportExcel(false);
+                    openExcelExportModal(false);
                   }
                 }}
                 disabled={activeCVs.length === 0 || isExportingExcel}
@@ -2530,7 +2751,7 @@ const normalizeLanguageName = (lang: string): string => {
                       type="button"
                       onClick={() => {
                         setExportExcelOpen(false);
-                        handleExportExcel(false);
+                        openExcelExportModal(false);
                       }}
                       className="w-full flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-text-primary hover:bg-surface transition-colors whitespace-nowrap cursor-pointer"
                     >
@@ -2541,7 +2762,7 @@ const normalizeLanguageName = (lang: string): string => {
                       type="button"
                       onClick={() => {
                         setExportExcelOpen(false);
-                        handleExportExcel(true);
+                        openExcelExportModal(true);
                       }}
                       className="w-full flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-text-primary hover:bg-surface transition-colors border-t border-border whitespace-nowrap cursor-pointer"
                     >
@@ -2633,7 +2854,7 @@ const normalizeLanguageName = (lang: string): string => {
                 <span className="text-xs font-bold text-primary">{selectedCVIds.size} selected</span>
                 <button
                   type="button"
-                  onClick={() => handleExportExcel(true)}
+                  onClick={() => openExcelExportModal(true)}
                   disabled={actionLoading || isExportingExcel}
                   className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-bold hover:bg-emerald-700 transition-colors disabled:opacity-50 cursor-pointer shadow-sm"
                   title="Export selected candidates to Excel"
@@ -3474,6 +3695,223 @@ const normalizeLanguageName = (lang: string): string => {
         prompt={downloadOptionPrompt}
         onClose={() => setDownloadOptionPrompt(null)}
       />
+
+      {/* Export Excel Column Selector Modal */}
+      {excelModalState.open && (
+        <div
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[75] flex items-center justify-center p-4 animate-fade-in"
+          onClick={() => { if (!isExportingExcel) setExcelModalState(prev => ({ ...prev, open: false })); }}
+        >
+          <div
+            className="bg-white border border-border rounded-[2rem] w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-scale-in"
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="flex items-start justify-between gap-4 px-6 py-5 border-b border-border bg-emerald-50/50">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-600/10 border border-emerald-600/20 flex items-center justify-center text-emerald-700 shrink-0">
+                  <FileSpreadsheet size={22} />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-text-primary">Export Candidates to Excel</h3>
+                  <p className="text-xs text-text-secondary mt-0.5">
+                    Select which columns to include for{' '}
+                    <span className="font-bold text-text-primary">
+                      {excelModalState.onlySelected && selectedCVIds.size > 0
+                        ? `${activeCVs.filter(c => selectedCVIds.has(c.id)).length} selected candidate${activeCVs.filter(c => selectedCVIds.has(c.id)).length !== 1 ? 's' : ''}`
+                        : `${activeCVs.length} candidate${activeCVs.length !== 1 ? 's' : ''}`}
+                    </span>. Column widths adjust automatically.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExcelModalState(prev => ({ ...prev, open: false }))}
+                disabled={isExportingExcel}
+                className="p-2 rounded-xl text-text-tertiary hover:text-text-primary hover:bg-white transition-colors cursor-pointer"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Scope & Quick Selection Bar */}
+            <div className="px-6 py-3.5 border-b border-border/60 bg-gray-50/60 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIncludeExcelRowNumber(v => !v)}
+                  className={cn(
+                    'inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer',
+                    includeExcelRowNumber
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300 shadow-xs'
+                      : 'bg-white text-text-secondary border-border hover:bg-gray-50'
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'w-4 h-4 rounded flex items-center justify-center border transition-colors',
+                      includeExcelRowNumber ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-gray-300 bg-white'
+                    )}
+                  >
+                    {includeExcelRowNumber && <Check size={11} strokeWidth={3} />}
+                  </span>
+                  Row No. (NO)
+                </button>
+
+                {selectedCVIds.size > 0 && (
+                  <div className="inline-flex items-center bg-white border border-border rounded-xl p-0.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setExcelModalState(prev => ({ ...prev, onlySelected: false }))}
+                      className={cn(
+                        'px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer',
+                        !excelModalState.onlySelected
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-text-secondary hover:text-text-primary'
+                      )}
+                    >
+                      All ({activeCVs.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setExcelModalState(prev => ({ ...prev, onlySelected: true }))}
+                      className={cn(
+                        'px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer',
+                        excelModalState.onlySelected
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-text-secondary hover:text-text-primary'
+                      )}
+                    >
+                      Selected ({selectedCVIds.size})
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedExcelColumns(DEFAULT_EXCEL_COLUMN_IDS);
+                    setIncludeExcelRowNumber(true);
+                  }}
+                  className="px-2.5 py-1.5 text-[11px] font-bold rounded-lg bg-white border border-border text-text-secondary hover:text-emerald-700 hover:border-emerald-300 transition-colors cursor-pointer"
+                >
+                  Default (7)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedExcelColumns(EXCEL_EXPORT_COLUMNS.map(c => c.id));
+                    setIncludeExcelRowNumber(true);
+                  }}
+                  className="px-2.5 py-1.5 text-[11px] font-bold rounded-lg bg-white border border-border text-text-secondary hover:text-primary hover:border-primary/40 transition-colors cursor-pointer"
+                >
+                  Select All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedExcelColumns([])}
+                  className="px-2.5 py-1.5 text-[11px] font-bold rounded-lg bg-white border border-border text-text-secondary hover:text-red-600 hover:border-red-300 transition-colors cursor-pointer"
+                >
+                  Clear Fields
+                </button>
+              </div>
+            </div>
+
+            {/* Selectable Fields Grid */}
+            <div className="p-6 overflow-y-auto flex-1 space-y-5">
+              {[
+                {
+                  key: 'default',
+                  title: 'Default Columns (Selected by Default)',
+                  titleClass: 'text-emerald-700',
+                  showCount: true,
+                  cols: EXCEL_EXPORT_COLUMNS.filter(col => col.defaultSelected),
+                },
+                {
+                  key: 'additional',
+                  title: 'Additional Candidate Fields',
+                  titleClass: 'text-text-tertiary',
+                  showCount: false,
+                  cols: EXCEL_EXPORT_COLUMNS.filter(col => !col.defaultSelected),
+                },
+              ].map((section, idx) => (
+                <div key={section.key} className={idx > 0 ? 'pt-4 border-t border-border/60' : undefined}>
+                  <div className="flex items-center justify-between mb-2.5">
+                    <p className={cn('text-[11px] font-extrabold uppercase tracking-wider', section.titleClass)}>
+                      {section.title}
+                    </p>
+                    {section.showCount && (
+                      <span className="text-[11px] font-bold text-text-tertiary">
+                        {selectedExcelColumns.length} of {EXCEL_EXPORT_COLUMNS.length} fields selected
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                    {section.cols.map(col => {
+                      const isChecked = selectedExcelColumns.includes(col.id);
+                      return (
+                        <button
+                          key={col.id}
+                          type="button"
+                          onClick={() => toggleExcelColumn(col.id)}
+                          className={cn(
+                            'flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-left text-xs font-bold transition-all cursor-pointer',
+                            isChecked
+                              ? 'bg-emerald-50 border-emerald-400 text-emerald-900 shadow-xs'
+                              : 'bg-white border-border text-text-secondary hover:border-gray-300 hover:bg-gray-50'
+                          )}
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate">{col.label}</div>
+                            <div className="text-[10px] font-mono font-semibold text-text-tertiary truncate">
+                              {col.header}
+                            </div>
+                          </div>
+                          <span
+                            className={cn(
+                              'w-4 h-4 rounded shrink-0 flex items-center justify-center border transition-colors',
+                              isChecked ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-gray-300 bg-white'
+                            )}
+                          >
+                            {isChecked && <Check size={11} strokeWidth={3} />}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 py-4 border-t border-border bg-gray-50/60 flex items-center justify-end gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setExcelModalState(prev => ({ ...prev, open: false }))}
+                disabled={isExportingExcel}
+              >
+                Cancel
+              </Button>
+              <button
+                type="button"
+                onClick={() => handleExportExcel(excelModalState.onlySelected)}
+                disabled={isExportingExcel || (!includeExcelRowNumber && selectedExcelColumns.length === 0)}
+                className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm shadow-emerald-600/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
+              >
+                {isExportingExcel ? (
+                  <Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <FileSpreadsheet size={15} />
+                )}
+                <span>Export Excel (.xlsx)</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

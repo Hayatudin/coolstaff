@@ -124,10 +124,13 @@ const formatCandidate = (c) => {
             candidateIdImageUrl: safeCandId,
             relativeIdImageUrl: safeRelId,
             labourIdUrl: safeLabourId,
+            laborID: c.laborID || null,
             salary: (0, cvHelpers_1.resolveCandidateSalary)(c, 'SR'),
         },
         brokerId: c.brokerId,
         broker: c.broker,
+        laborID: c.laborID || null,
+        agency: c.agency || 'daera',
         passportImageUrl: safePassportImg,
         facePhotoUrl: safeFacePhoto,
         fullBodyPhotoUrl: safeFullBodyPhoto,
@@ -197,13 +200,25 @@ async function buildGeneratedCvsList() {
         }
     }
     catch (_) { }
+    let qrLaborMap = new Map();
+    try {
+        const [qrRows] = await db_1.pool.query('SELECT UPPER(TRIM(passportNumber)) AS pNo, laborID FROM `QuickRegistration` WHERE laborID IS NOT NULL AND TRIM(laborID) != ""');
+        for (const qr of qrRows || []) {
+            if (qr.pNo && qr.laborID) {
+                qrLaborMap.set(qr.pNo, String(qr.laborID).trim());
+            }
+        }
+    }
+    catch (_) { }
     const candMap = new Map(candidatesList.map(c => {
         const pNum = (c.passportNumber || '').trim().toUpperCase();
         const profile = videoProfileMap.get(pNum);
         const facePhotoUrl = profile?.facePhotoUrl || c.facePhotoUrl || c.passportImageUrl || '';
         const fullBodyPhotoUrl = profile?.fullBodyPhotoUrl || c.fullBodyPhotoUrl || '';
+        const resolvedLaborId = c.laborID || (pNum ? qrLaborMap.get(pNum) || null : null);
         return [c.id, {
                 ...c,
+                laborID: resolvedLaborId,
                 facePhotoUrl,
                 fullBodyPhotoUrl,
                 videoUrl: c.videoUrl || c.Youtube_URL || profile?.videoUrl || c.quickVideoUrl || null,
@@ -236,6 +251,7 @@ async function buildGeneratedCvsList() {
                 const brokerObj = cand.brokerId ? brokerMap.get(cand.brokerId) || null : null;
                 const mergedCand = {
                     ...cand,
+                    laborID: cand.laborID || (pNum ? qrLaborMap.get(pNum) || null : null),
                     facePhotoUrl: facePhotoUrl || '',
                     fullBodyPhotoUrl: fullBodyPhotoUrl || '',
                     videoUrl: cand.videoUrl || cand.Youtube_URL || profile?.videoUrl || cand.quickVideoUrl || null,
@@ -295,6 +311,7 @@ async function buildGeneratedCvsList() {
                     continue;
                 const mergedCand = {
                     ...cand,
+                    laborID: cand.laborID || (pNum ? qrLaborMap.get(pNum) || null : null),
                     facePhotoUrl: facePhotoUrl || '',
                     fullBodyPhotoUrl: fullBodyPhotoUrl || '',
                     videoUrl: cand.videoUrl || cand.Youtube_URL || profile?.videoUrl || cand.quickVideoUrl || null,
