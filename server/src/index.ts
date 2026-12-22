@@ -43,7 +43,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   }
   
   res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, PATCH');
-  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, Cookie');
+  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, Cookie, X-Idempotency-Key');
   res.header('Access-Control-Expose-Headers', 'Content-Disposition');
   res.header('Access-Control-Allow-Credentials', 'true');
   res.header('Access-Control-Max-Age', '86400');
@@ -79,7 +79,7 @@ app.all('/api/auth/*', async (req: Request, res: Response) => {
     res.header('Access-Control-Allow-Origin', origin);
   }
   res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, PATCH');
-  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, Cookie');
+  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, Cookie, X-Idempotency-Key');
   res.header('Access-Control-Expose-Headers', 'Content-Disposition');
   res.header('Access-Control-Allow-Credentials', 'true');
   res.header('Access-Control-Max-Age', '86400');
@@ -286,6 +286,83 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
+// Idempotency guard for POST creates retried across weak-network fallbacks (prevents false duplicates)
+type CachedIdempotentResult = { status: number; body: any; expiresAt: number };
+const idempotencyCache = new Map<string, CachedIdempotentResult>();
+const idempotencyInFlight = new Map<
+  string,
+  {
+    promise: Promise<CachedIdempotentResult | null>;
+    resolve: (value: CachedIdempotentResult | null) => void;
+  }
+>();
+
+app.use(async (req: Request, res: Response, next: NextFunction) => {
+  if (req.method !== 'POST') return next();
+  const rawKey = req.headers['x-idempotency-key'];
+  const keyStr = typeof rawKey === 'string' ? rawKey.trim() : '';
+  if (!keyStr || keyStr.length > 128) return next();
+
+  const cacheKey = `${req.originalUrl.split('?')[0]}:${keyStr}`;
+  const now = Date.now();
+  const cached = idempotencyCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return res.status(cached.status).json(cached.body);
+  }
+  if (cached) {
+    idempotencyCache.delete(cacheKey);
+  }
+
+  const inFlight = idempotencyInFlight.get(cacheKey);
+  if (inFlight) {
+    try {
+      const result = await inFlight.promise;
+      if (result && !res.headersSent) {
+        return res.status(result.status).json(result.body);
+      }
+    } catch {}
+    if (res.headersSent) return;
+  }
+
+  let resolveInFlight!: (val: CachedIdempotentResult | null) => void;
+  const promise = new Promise<CachedIdempotentResult | null>((resolve) => {
+    resolveInFlight = resolve;
+  });
+  idempotencyInFlight.set(cacheKey, { promise, resolve: resolveInFlight });
+
+  let settled = false;
+  const finalize = (val: CachedIdempotentResult | null) => {
+    if (settled) return;
+    settled = true;
+    idempotencyInFlight.delete(cacheKey);
+    resolveInFlight(val);
+  };
+
+  const originalJson = res.json.bind(res);
+  res.json = ((body: any) => {
+    const status = res.statusCode || 200;
+    if (status >= 200 && status < 300) {
+      if (idempotencyCache.size >= 500) {
+        const oldest = idempotencyCache.keys().next().value;
+        if (oldest) idempotencyCache.delete(oldest);
+      }
+      const entry: CachedIdempotentResult = {
+        status,
+        body,
+        expiresAt: Date.now() + 5 * 60 * 1000,
+      };
+      idempotencyCache.set(cacheKey, entry);
+      finalize(entry);
+    } else {
+      finalize(null);
+    }
+    return originalJson(body);
+  }) as any;
+
+  res.on('close', () => finalize(null));
+  next();
+});
+
 import { decryptPath } from './lib/crypto';
 
 // Static files
@@ -466,6 +543,7 @@ const server = app.listen(PORT, async () => {
   // Startup database self-healing completed above
 });
 
-// Configure keep-alive timeout to prevent ECONNRESET / socket drop on desktop
+// Configure timeouts for slow low-network uploads without ECONNRESET drops
 server.keepAliveTimeout = 65000;
 server.headersTimeout = 66000;
+server.requestTimeout = 300000;

@@ -474,11 +474,11 @@ function QuickRegistrationContent() {
         compressedCandidateId,
         compressedRelativeId,
       ] = await Promise.all([
-        passportImage ? compressImage(passportImage, 1200, 0.72) : Promise.resolve(null),
-        facePhotoUrl ? compressImage(facePhotoUrl, 800, 0.72) : Promise.resolve(null),
-        cocDocumentUrl ? compressImage(cocDocumentUrl, 1200, 0.72) : Promise.resolve(null),
-        candidateIdImageUrl ? compressImage(candidateIdImageUrl, 1200, 0.72) : Promise.resolve(null),
-        relativeIdImageUrl ? compressImage(relativeIdImageUrl, 1200, 0.72) : Promise.resolve(null),
+        passportImage ? compressImage(passportImage, 1000, 0.64, 220000) : Promise.resolve(null),
+        facePhotoUrl ? compressImage(facePhotoUrl, 720, 0.65, 140000) : Promise.resolve(null),
+        cocDocumentUrl ? compressImage(cocDocumentUrl, 1000, 0.64, 220000) : Promise.resolve(null),
+        candidateIdImageUrl ? compressImage(candidateIdImageUrl, 1000, 0.64, 220000) : Promise.resolve(null),
+        relativeIdImageUrl ? compressImage(relativeIdImageUrl, 1000, 0.64, 220000) : Promise.resolve(null),
       ]);
 
       const url = isCalling
@@ -606,7 +606,21 @@ function QuickRegistrationContent() {
         }
       }
     } catch (err: any) {
-      setError(err.message || 'Something went wrong');
+      const rawMsg = String(err?.message || '');
+      const lower = rawMsg.toLowerCase();
+      const isNetErr =
+        Boolean(err?.data?.isNetworkError) ||
+        err instanceof TypeError ||
+        err?.name === 'AbortError' ||
+        lower.includes('networkerror') ||
+        lower.includes('failed to fetch') ||
+        lower.includes('load failed') ||
+        lower.includes('timed out');
+      setError(
+        isNetErr
+          ? 'Unable to save right now due to a weak or interrupted network connection. Your form data and images are preserved — please try again.'
+          : rawMsg || 'Something went wrong'
+      );
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
       setIsSubmitting(false);

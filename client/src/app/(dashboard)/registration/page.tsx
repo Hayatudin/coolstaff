@@ -3,7 +3,7 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { PassportData, CandidatePersonalInfo, RegistrationStep, Broker } from '@/types';
-import { cn, compressImage, getApiBaseUrl } from '@/lib/utils';
+import { cn, compressImage, fetchWithApiFallback, getApiBaseUrl } from '@/lib/utils';
 import { resolveCandidateNationality } from '@/lib/cvHelpers';
 import { api } from '@/lib/api';
 import StepIndicator from '@/components/registration/StepIndicator';
@@ -169,6 +169,7 @@ function formatRegistrationError(err: unknown): { title: string; message: string
   const lower = raw.toLowerCase();
 
   const isNetworkLike =
+    Boolean((err as any)?.data?.isNetworkError) ||
     status === 0 && (err instanceof TypeError || (err as any)?.name === 'AbortError') ||
     status === 408 ||
     status === 502 ||
@@ -176,6 +177,8 @@ function formatRegistrationError(err: unknown): { title: string; message: string
     status === 504 ||
     lower.includes('failed to fetch') ||
     lower.includes('networkerror') ||
+    lower.includes('network connection') ||
+    lower.includes('weak network') ||
     lower.includes('network request failed') ||
     lower.includes('load failed') ||
     lower.includes('timed out') ||
@@ -584,7 +587,9 @@ function RegistrationContent() {
 
     const delayDebounce = setTimeout(async () => {
       try {
-        const response = await fetch(`${getApiBaseUrl()}/api/video-uploads/match?passportNumber=${encodeURIComponent(passportNumber)}`);
+        const response = await fetchWithApiFallback(
+          `${getApiBaseUrl()}/api/video-uploads/match?passportNumber=${encodeURIComponent(passportNumber)}`
+        );
         if (response.ok) {
           const data = await response.json();
           if (data.matchFound) {
@@ -717,7 +722,9 @@ function RegistrationContent() {
 
   // ── Musaned PDF handler ──
   const handleMusanedFile = useCallback(async (file: File) => {
-    if (file.type !== 'application/pdf') {
+    const fileType = String(file.type || '').toLowerCase();
+    const isPdf = fileType.includes('pdf') || String(file.name || '').toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
       setMusanedError('Please upload a valid PDF document.');
       return;
     }
@@ -922,13 +929,23 @@ function RegistrationContent() {
         return;
       }
 
-      const compressedPassport = passportImage ? await compressImage(passportImage, 1200, 0.7) : null;
-      const compressedFace = facePhoto ? await compressImage(facePhoto, 800, 0.7) : null;
-      const compressedFullBody = fullBodyPhoto ? await compressImage(fullBodyPhoto, 1200, 0.7) : null;
-      const compressedCoc = personalInfo.cocDocumentUrl ? await compressImage(personalInfo.cocDocumentUrl, 1200, 0.7) : null;
-      const compressedMedical = personalInfo.medicalDocumentUrl ? await compressImage(personalInfo.medicalDocumentUrl, 1200, 0.7) : null;
-      const compressedCandidateId = personalInfo.candidateIdImageUrl ? await compressImage(personalInfo.candidateIdImageUrl, 1200, 0.7) : null;
-      const compressedRelativeId = personalInfo.relativeIdImageUrl ? await compressImage(personalInfo.relativeIdImageUrl, 1200, 0.7) : null;
+      const [
+        compressedPassport,
+        compressedFace,
+        compressedFullBody,
+        compressedCoc,
+        compressedMedical,
+        compressedCandidateId,
+        compressedRelativeId,
+      ] = await Promise.all([
+        passportImage ? compressImage(passportImage, 1000, 0.65, 220000) : Promise.resolve(null),
+        facePhoto ? compressImage(facePhoto, 720, 0.65, 140000) : Promise.resolve(null),
+        fullBodyPhoto ? compressImage(fullBodyPhoto, 1000, 0.65, 220000) : Promise.resolve(null),
+        personalInfo.cocDocumentUrl ? compressImage(personalInfo.cocDocumentUrl, 1000, 0.65, 220000) : Promise.resolve(null),
+        personalInfo.medicalDocumentUrl ? compressImage(personalInfo.medicalDocumentUrl, 1000, 0.65, 220000) : Promise.resolve(null),
+        personalInfo.candidateIdImageUrl ? compressImage(personalInfo.candidateIdImageUrl, 1000, 0.65, 220000) : Promise.resolve(null),
+        personalInfo.relativeIdImageUrl ? compressImage(personalInfo.relativeIdImageUrl, 1000, 0.65, 220000) : Promise.resolve(null),
+      ]);
 
       const { cocDocumentUrl, medicalDocumentUrl, candidateIdImageUrl, relativeIdImageUrl, labourIdUrl, laborID, ...cleanPersonalInfo } = personalInfo;
       const finalLaborId = (laborID || quickRegData?.laborID || '').trim() || null;

@@ -8,14 +8,27 @@ const multer_1 = __importDefault(require("multer"));
 const musaned_1 = require("../lib/parsers/musaned");
 const pdfParse = require('pdf-parse');
 const router = (0, express_1.Router)();
-const upload = (0, multer_1.default)();
-router.post('/musaned', upload.single('file'), async (req, res) => {
+const upload = (0, multer_1.default)({
+    limits: {
+        fileSize: 25 * 1024 * 1024, // 25MB max for Musaned PDFs
+    },
+});
+router.post('/musaned', (req, res, next) => {
+    upload.single('file')(req, res, (err) => {
+        if (err) {
+            return res.status(400).json({ error: err?.message || 'Failed to upload PDF file' });
+        }
+        next();
+    });
+}, async (req, res) => {
     try {
         const file = req.file;
         if (!file) {
             return res.status(400).json({ error: 'No file provided' });
         }
-        if (file.mimetype !== 'application/pdf') {
+        const mime = String(file.mimetype || '').toLowerCase();
+        const isPdf = mime.includes('pdf') || String(file.originalname || '').toLowerCase().endsWith('.pdf');
+        if (!isPdf) {
             return res.status(400).json({ error: 'File must be a PDF' });
         }
         const pdfData = await pdfParse(file.buffer);

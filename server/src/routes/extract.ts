@@ -4,9 +4,20 @@ import { parseMusanedText } from '../lib/parsers/musaned';
 const pdfParse = require('pdf-parse');
 
 const router = Router();
-const upload = multer();
+const upload = multer({
+  limits: {
+    fileSize: 25 * 1024 * 1024, // 25MB max for Musaned PDFs
+  },
+});
 
-router.post('/musaned', upload.single('file'), async (req: Request, res: Response) => {
+router.post('/musaned', (req: Request, res: Response, next) => {
+  upload.single('file')(req, res, (err: any) => {
+    if (err) {
+      return res.status(400).json({ error: err?.message || 'Failed to upload PDF file' });
+    }
+    next();
+  });
+}, async (req: Request, res: Response) => {
   try {
     const file = req.file;
 
@@ -14,7 +25,9 @@ router.post('/musaned', upload.single('file'), async (req: Request, res: Respons
       return res.status(400).json({ error: 'No file provided' });
     }
 
-    if (file.mimetype !== 'application/pdf') {
+    const mime = String(file.mimetype || '').toLowerCase();
+    const isPdf = mime.includes('pdf') || String(file.originalname || '').toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
       return res.status(400).json({ error: 'File must be a PDF' });
     }
 

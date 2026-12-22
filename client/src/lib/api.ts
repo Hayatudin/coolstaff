@@ -175,6 +175,31 @@ const VIEW_ONLY_ALLOWED_MUTATION_PREFIXES = [
   '/api/cv/download',
 ];
 
+const estimateBodyBytes = (body: RequestInit['body']): number => {
+  if (!body) return 0;
+  if (typeof body === 'string') return body.length;
+  if (typeof Blob !== 'undefined' && body instanceof Blob) return body.size;
+  if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) return body.byteLength;
+  if (typeof FormData !== 'undefined' && body instanceof FormData) {
+    let total = 0;
+    try {
+      body.forEach((value) => {
+        if (typeof value === 'string') total += value.length;
+        else if (value && typeof (value as Blob).size === 'number') total += (value as Blob).size;
+      });
+    } catch {}
+    return total;
+  }
+  return 0;
+};
+
+const createClientRequestKey = (): string => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+};
+
 export async function api(path: string, options: RequestInit = {}) {
   // Ensure path starts with a slash
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
@@ -192,17 +217,26 @@ export async function api(path: string, options: RequestInit = {}) {
       { readOnly: true }
     );
   }
-  const bodyLength = typeof options.body === 'string' ? options.body.length : 0;
+  const bodyLength = estimateBodyBytes(options.body);
   const isRegistrationWrite =
     isMutation &&
     (cleanPath.startsWith('/api/candidates') || cleanPath.startsWith('/api/quick-registrations'));
+  const isExtractOrOcr =
+    cleanPath.startsWith('/api/extract/') ||
+    cleanPath.startsWith('/api/ocr/') ||
+    cleanPath.startsWith('/api/search') ||
+    cleanPath.startsWith('/api/cv/download');
+  const isGuardedCreate =
+    method === 'POST' &&
+    (cleanPath === '/api/quick-registrations' ||
+      cleanPath === '/api/candidates' ||
+      cleanPath === '/api/passports');
   const isIdempotentMutation = method === 'PATCH' || method === 'PUT';
-  const isHeavyPayload = bodyLength > 100 * 1024 || options.body instanceof FormData;
-  // Route heavy uploads and POST registration creates directly to the backend to avoid proxy payload limits,
-  // while small PATCH/PUT updates (Select, Flag, status toggles) use same-origin first (no CORS preflight)
-  // with automatic direct-backend fallback via fetchWithApiFallback.
-  const useDirectBackend =
-    isMutation && (isHeavyPayload || (method === 'POST' && isRegistrationWrite));
+  const isHeavyPayload = bodyLength > 1500 * 1024;
+  // Prefer same-origin (/api/* Next.js proxy) for normal and moderate uploads (<= 1.5MB) so requests
+  // reuse the browser's warm TLS/HTTP2 socket without cross-origin CORS preflights; fetchWithApiFallback
+  // automatically fails over bidirectionally to getDirectApiBaseUrl() (and back) on any 413/5xx/network drop.
+  const useDirectBackend = isMutation && isHeavyPayload;
 
   const primaryBase = useDirectBackend ? getDirectApiBaseUrl() : getApiBaseUrl();
   const url = `${primaryBase}${cleanPath}`;
@@ -213,6 +247,7 @@ export async function api(path: string, options: RequestInit = {}) {
   const headers: Record<string, string> = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(isGuardedCreate ? { 'X-Idempotency-Key': createClientRequestKey() } : {}),
     ...(options.headers as Record<string, string>),
   };
   
@@ -222,16 +257,23 @@ export async function api(path: string, options: RequestInit = {}) {
     credentials: 'include',
   };
 
+  const needsExtendedTimeout =
+    bodyLength > 100 * 1024 || isFormData || isRegistrationWrite || isExtractOrOcr;
   const timeoutConfig = isMutation
     ? {
-        primaryTimeoutMs: isHeavyPayload || (method === 'POST' && isRegistrationWrite) ? 60000 : 25000,
-        fallbackTimeoutMs: isHeavyPayload || (method === 'POST' && isRegistrationWrite) ? 75000 : 40000,
+        primaryTimeoutMs: needsExtendedTimeout ? 75000 : 25000,
+        fallbackTimeoutMs: needsExtendedTimeout ? 95000 : 45000,
       }
     : { primaryTimeoutMs: 25000, fallbackTimeoutMs: 45000 };
 
-  // Avoid blindly retrying POST writes on timeout to prevent duplicate submission errors on slow networks,
-  // while retrying idempotent PATCH/PUT state toggles (Select/Unselect/Flag/Unflag) safely on transient drops.
-  const maxRetries = method === 'POST' ? 1 : (isIdempotentMutation ? 3 : (isMutation ? 2 : 3));
+  // Retry reads, idempotent mutations (PUT/PATCH), read-only POSTs (Musaned extract/OCR),
+  // and X-Idempotency-Key protected registration creates cleanly on transient network drops.
+  const maxRetries =
+    isExtractOrOcr || isIdempotentMutation || !isMutation
+      ? 3
+      : isGuardedCreate
+      ? 2
+      : 1;
   let delay = 500; // ms
   let retried401 = false;
   
@@ -298,32 +340,48 @@ export async function api(path: string, options: RequestInit = {}) {
       return response;
     } catch (err: any) {
       const isRetryableHtmlGateway = err instanceof ApiError && Boolean(err.data?.isHtml);
-      if (err instanceof ApiError && !isRetryableHtmlGateway) {
+      const isTransientGatewayStatus =
+        err instanceof ApiError && [408, 429, 502, 503, 504].includes(err.status);
+      if (err instanceof ApiError && !isRetryableHtmlGateway && !isTransientGatewayStatus) {
         throw err;
       }
 
-      const canRetryTransientNetwork = !isMutation || isIdempotentMutation;
-      const isNetworkError =
-        canRetryTransientNetwork && (
-          err instanceof TypeError ||
-          err.name === 'AbortError' ||
-          err.name === 'TypeError' ||
-          err.message?.includes('fetch') ||
-          err.message?.includes('NetworkError') ||
-          err.message?.includes('network') ||
-          err.message?.includes('timed out')
-        );
+      const canRetryTransientNetwork =
+        !isMutation || isIdempotentMutation || isExtractOrOcr || isGuardedCreate;
+      const errMsgLower = String(err?.message || '').toLowerCase();
+      const isRawNetworkError =
+        err instanceof TypeError ||
+        err?.name === 'AbortError' ||
+        err?.name === 'TypeError' ||
+        errMsgLower.includes('fetch') ||
+        errMsgLower.includes('networkerror') ||
+        errMsgLower.includes('network') ||
+        errMsgLower.includes('load failed') ||
+        errMsgLower.includes('timed out');
+      const isNetworkError = canRetryTransientNetwork && isRawNetworkError;
       const isServerTemporarilyDown =
         isRetryableHtmlGateway ||
-        err.message?.includes('502') ||
-        err.message?.includes('503') ||
-        err.message?.includes('504');
+        (isTransientGatewayStatus && canRetryTransientNetwork) ||
+        errMsgLower.includes('502') ||
+        errMsgLower.includes('503') ||
+        errMsgLower.includes('504');
 
       if ((isNetworkError || isServerTemporarilyDown) && attempt < maxRetries) {
         console.warn(`[API] Attempt ${attempt} failed (${err?.message || 'network delay'}). Retrying in ${delay}ms...`);
         await new Promise(resolve => setTimeout(resolve, delay));
         delay *= 2; // exponential backoff
         continue;
+      }
+      if (isRawNetworkError) {
+        const isTimeout =
+          err?.name === 'AbortError' || errMsgLower.includes('timed out');
+        throw new ApiError(
+          isTimeout
+            ? 'The connection is taking too long due to a weak network. Please check your connection and try again.'
+            : 'Network connection was interrupted on a weak connection. Please try again.',
+          isTimeout ? 408 : 503,
+          { isNetworkError: true }
+        );
       }
       throw err;
     }

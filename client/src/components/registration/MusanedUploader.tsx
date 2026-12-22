@@ -19,7 +19,9 @@ export default function MusanedUploader({ onDataExtracted, isProcessing, setIsPr
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.type !== 'application/pdf') {
+    const fileType = String(file.type || '').toLowerCase();
+    const isPdf = fileType.includes('pdf') || String(file.name || '').toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
       setError('Please upload a valid PDF document.');
       return;
     }

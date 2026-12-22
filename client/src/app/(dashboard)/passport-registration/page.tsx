@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { useBrokersQuery, useInvalidateQueries } from '@/hooks/useQueryHooks';
+import { compressImage } from '@/lib/utils';
 import FileUpload from '@/components/ui/FileUpload';
 import { Save, Loader2, CheckCircle2, Info, AlertTriangle } from 'lucide-react';
 import Input from '@/components/ui/Input';
@@ -188,6 +189,9 @@ export default function PassportRegistrationPage() {
     setSuccessShelfNo(null);
 
     try {
+      const compressedPassportImage = passportImage
+        ? await compressImage(passportImage, 1000, 0.65, 220000)
+        : null;
       const response = await api('/api/passports', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -195,7 +199,7 @@ export default function PassportRegistrationPage() {
           passportNumber: form.passportNumber.trim(),
           fullName: form.fullName.trim(),
           brokerName: form.brokerName.trim(),
-          passportImageUrl: passportImage,
+          passportImageUrl: compressedPassportImage,
         }),
       });
 

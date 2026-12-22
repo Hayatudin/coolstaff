@@ -8,7 +8,7 @@ import { QUERY_KEYS, useQuickRegistrationsQuery, useBrokersQuery, useInvalidateQ
 import { matchesCountryFilter } from '@/lib/cvCountries';
 import Select from '@/components/ui/Select';
 import { useSession } from '@/lib/auth-client';
-import { getFileUrl } from '@/lib/utils';
+import { compressImage, getFileUrl } from '@/lib/utils';
 import BrokerSelect from '@/components/ui/BrokerSelect';
 import { Loader2, ClipboardList, Search, Eye, Calendar, User, ShieldCheck, X, Upload, CheckCircle2, XCircle, ArrowRight, FileText, Trash2, MoreVertical, Edit2, Plus, Phone, Briefcase, GraduationCap, Heart, Baby, Globe, ChevronLeft, ChevronRight, Download, Video, AlertTriangle, RotateCcw, PauseCircle, PlayCircle } from 'lucide-react';
 
@@ -379,7 +379,9 @@ export default function QuickRegisteredPage() {
 
   // Handle Musaned PDF upload for verification
   const handleMusanedUpload = async (file: File) => {
-    if (file.type !== 'application/pdf') {
+    const fileType = String(file.type || '').toLowerCase();
+    const isPdf = fileType.includes('pdf') || String(file.name || '').toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
       setVerifyError('Please upload a valid PDF document.');
       return;
     }
@@ -410,7 +412,21 @@ export default function QuickRegisteredPage() {
       }
       setVerifyStep('result');
     } catch (err: any) {
-      setVerifyError(err.message || 'An error occurred while extracting data.');
+      const rawMsg = String(err?.message || '');
+      const lower = rawMsg.toLowerCase();
+      const isNetErr =
+        Boolean(err?.data?.isNetworkError) ||
+        err instanceof TypeError ||
+        err?.name === 'AbortError' ||
+        lower.includes('networkerror') ||
+        lower.includes('failed to fetch') ||
+        lower.includes('load failed') ||
+        lower.includes('timed out');
+      setVerifyError(
+        isNetErr
+          ? 'Weak or interrupted internet connection while uploading Musaned CV. Please try again.'
+          : rawMsg || 'An error occurred while extracting data.'
+      );
     } finally {
       setIsExtracting(false);
     }
@@ -625,11 +641,21 @@ export default function QuickRegisteredPage() {
         laborID: editForm.laborID || null,
       };
 
-      if (editForm.passportImageUrl !== undefined) payload.passportImageUrl = editForm.passportImageUrl;
-      if (editForm.cocDocumentUrl !== undefined) payload.cocDocumentUrl = editForm.cocDocumentUrl;
-      if (editForm.labourIdUrl !== undefined) payload.labourIdUrl = editForm.labourIdUrl;
-      if (editForm.candidateIdImageUrl !== undefined) payload.candidateIdImageUrl = editForm.candidateIdImageUrl;
-      if (editForm.relativeIdImageUrl !== undefined) payload.relativeIdImageUrl = editForm.relativeIdImageUrl;
+      if (editForm.passportImageUrl !== undefined) {
+        payload.passportImageUrl = await compressImage(editForm.passportImageUrl, 1000, 0.64, 220000);
+      }
+      if (editForm.cocDocumentUrl !== undefined) {
+        payload.cocDocumentUrl = await compressImage(editForm.cocDocumentUrl, 1000, 0.64, 220000);
+      }
+      if (editForm.labourIdUrl !== undefined) {
+        payload.labourIdUrl = await compressImage(editForm.labourIdUrl, 1000, 0.64, 220000);
+      }
+      if (editForm.candidateIdImageUrl !== undefined) {
+        payload.candidateIdImageUrl = await compressImage(editForm.candidateIdImageUrl, 1000, 0.64, 220000);
+      }
+      if (editForm.relativeIdImageUrl !== undefined) {
+        payload.relativeIdImageUrl = await compressImage(editForm.relativeIdImageUrl, 1000, 0.64, 220000);
+      }
       if (editForm.videoUrl !== undefined) payload.videoUrl = editForm.videoUrl;
 
       const res = await api(`/api/quick-registrations/${editTarget.id}`, {

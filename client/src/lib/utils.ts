@@ -49,7 +49,7 @@ export function getApiBaseUrl(): string {
   return getDirectApiBaseUrl();
 }
 
-export function getDirectFallbackUrl(requestUrl: string): string | null {
+export function getAlternateApiUrl(requestUrl: string): string | null {
   if (typeof window === 'undefined') return null;
 
   const hostname = window.location.hostname;
@@ -65,14 +65,25 @@ export function getDirectFallbackUrl(requestUrl: string): string | null {
 
   try {
     const parsed = new URL(requestUrl, origin);
-    if (parsed.origin === origin && (parsed.pathname === '/api' || parsed.pathname.startsWith('/api/'))) {
+    const directOrigin = new URL(directBase).origin;
+    const isApiPath = parsed.pathname === '/api' || parsed.pathname.startsWith('/api/');
+    if (!isApiPath) return null;
+
+    if (parsed.origin === origin) {
       return `${directBase}${parsed.pathname}${parsed.search}`;
+    }
+    if (parsed.origin === directOrigin) {
+      return `${origin}${parsed.pathname}${parsed.search}`;
     }
   } catch {
     return null;
   }
 
   return null;
+}
+
+export function getDirectFallbackUrl(requestUrl: string): string | null {
+  return getAlternateApiUrl(requestUrl);
 }
 
 export async function isUnexpectedHtmlResponse(response: Response): Promise<boolean> {
@@ -116,8 +127,8 @@ export async function fetchWithApiFallback(
   options: ApiFallbackFetchOptions = {}
 ): Promise<Response> {
   const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-  const fallbackUrl = getDirectFallbackUrl(urlStr);
-  const { primaryTimeoutMs = fallbackUrl ? 8000 : 30000, fallbackTimeoutMs = 15000 } = options;
+  const fallbackUrl = getAlternateApiUrl(urlStr);
+  const { primaryTimeoutMs = fallbackUrl ? 20000 : 45000, fallbackTimeoutMs = 45000 } = options;
 
   const externalSignal = init.signal;
   if (externalSignal?.aborted) {
@@ -165,7 +176,12 @@ export async function fetchWithApiFallback(
       return primaryResponse;
     }
 
-    const badStatus = primaryResponse.status === 404 || primaryResponse.status >= 500;
+    const badStatus =
+      primaryResponse.status === 404 ||
+      primaryResponse.status === 408 ||
+      primaryResponse.status === 413 ||
+      primaryResponse.status === 429 ||
+      primaryResponse.status >= 500;
     const isHtml = await isUnexpectedHtmlResponse(primaryResponse);
     primaryBadOrHtml = badStatus || isHtml;
     if (!primaryBadOrHtml) {
@@ -264,7 +280,12 @@ export function delay(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-export async function compressImage(dataUrl: string, maxWidth = 1200, quality = 0.7): Promise<string> {
+export async function compressImage(
+  dataUrl: string,
+  maxWidth = 1200,
+  quality = 0.7,
+  maxDataUrlLength?: number
+): Promise<string> {
   return new Promise((resolve, _reject) => {
     if (!dataUrl) return resolve(dataUrl);
     // Only compress image data URLs; leave hosted URLs, paths, and PDFs untouched
@@ -286,9 +307,20 @@ export async function compressImage(dataUrl: string, maxWidth = 1200, quality = 
         canvas.height = height;
         const ctx = canvas.getContext('2d');
         if (!ctx) return resolve(dataUrl);
-        
+
         ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
+        let compressed = canvas.toDataURL('image/jpeg', quality);
+
+        // If a target payload budget is specified (e.g. low-network multi-photo forms), step down quality cleanly
+        if (maxDataUrlLength && compressed.length > maxDataUrlLength && quality > 0.45) {
+          const fallbackQuality = Math.max(0.45, Number((quality - 0.16).toFixed(2)));
+          const tighter = canvas.toDataURL('image/jpeg', fallbackQuality);
+          if (tighter.length < compressed.length) {
+            compressed = tighter;
+          }
+        }
+
+        resolve(compressed);
       } catch (err) {
         console.error('Compression error:', err);
         resolve(dataUrl); // Fallback to original

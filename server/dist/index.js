@@ -72,7 +72,7 @@ app.use((req, res, next) => {
         res.header('Access-Control-Allow-Origin', origin);
     }
     res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, PATCH');
-    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, Cookie');
+    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, Cookie, X-Idempotency-Key');
     res.header('Access-Control-Expose-Headers', 'Content-Disposition');
     res.header('Access-Control-Allow-Credentials', 'true');
     res.header('Access-Control-Max-Age', '86400');
@@ -102,7 +102,7 @@ app.all('/api/auth/*', async (req, res) => {
         res.header('Access-Control-Allow-Origin', origin);
     }
     res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, PATCH');
-    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, Cookie');
+    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, Cookie, X-Idempotency-Key');
     res.header('Access-Control-Expose-Headers', 'Content-Disposition');
     res.header('Access-Control-Allow-Credentials', 'true');
     res.header('Access-Control-Max-Age', '86400');
@@ -297,6 +297,74 @@ app.use((req, res, next) => {
     });
     next();
 });
+const idempotencyCache = new Map();
+const idempotencyInFlight = new Map();
+app.use(async (req, res, next) => {
+    if (req.method !== 'POST')
+        return next();
+    const rawKey = req.headers['x-idempotency-key'];
+    const keyStr = typeof rawKey === 'string' ? rawKey.trim() : '';
+    if (!keyStr || keyStr.length > 128)
+        return next();
+    const cacheKey = `${req.originalUrl.split('?')[0]}:${keyStr}`;
+    const now = Date.now();
+    const cached = idempotencyCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+        return res.status(cached.status).json(cached.body);
+    }
+    if (cached) {
+        idempotencyCache.delete(cacheKey);
+    }
+    const inFlight = idempotencyInFlight.get(cacheKey);
+    if (inFlight) {
+        try {
+            const result = await inFlight.promise;
+            if (result && !res.headersSent) {
+                return res.status(result.status).json(result.body);
+            }
+        }
+        catch { }
+        if (res.headersSent)
+            return;
+    }
+    let resolveInFlight;
+    const promise = new Promise((resolve) => {
+        resolveInFlight = resolve;
+    });
+    idempotencyInFlight.set(cacheKey, { promise, resolve: resolveInFlight });
+    let settled = false;
+    const finalize = (val) => {
+        if (settled)
+            return;
+        settled = true;
+        idempotencyInFlight.delete(cacheKey);
+        resolveInFlight(val);
+    };
+    const originalJson = res.json.bind(res);
+    res.json = ((body) => {
+        const status = res.statusCode || 200;
+        if (status >= 200 && status < 300) {
+            if (idempotencyCache.size >= 500) {
+                const oldest = idempotencyCache.keys().next().value;
+                if (oldest)
+                    idempotencyCache.delete(oldest);
+            }
+            const entry = {
+                status,
+                body,
+                expiresAt: Date.now() + 5 * 60 * 1000,
+            };
+            idempotencyCache.set(cacheKey, entry);
+            finalize(entry);
+        }
+        else {
+            finalize(null);
+        }
+        return originalJson(body);
+    });
+    res.on('close', () => finalize(null));
+    next();
+});
 const crypto_1 = require("./lib/crypto");
 // Static files
 app.use('/uploads', express_1.default.static(path_1.default.join(process.cwd(), 'public/uploads'), {
@@ -451,6 +519,7 @@ const server = app.listen(PORT, async () => {
     }
     // Startup database self-healing completed above
 });
-// Configure keep-alive timeout to prevent ECONNRESET / socket drop on desktop
+// Configure timeouts for slow low-network uploads without ECONNRESET drops
 server.keepAliveTimeout = 65000;
 server.headersTimeout = 66000;
+server.requestTimeout = 300000;
