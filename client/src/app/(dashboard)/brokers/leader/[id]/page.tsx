@@ -14,7 +14,9 @@ import Input from '@/components/ui/Input';
 import { Broker, Leader } from '@/types';
 import { useSession } from '@/lib/auth-client';
 import { cn } from '@/lib/utils';
-import { useLeadersQuery, useBrokersQuery, useInvalidateQueries } from '@/hooks/useQueryHooks';
+import { useQueryClient } from '@tanstack/react-query';
+import { useLeadersQuery, useBrokersQuery, useInvalidateQueries, syncBrokerLockAcrossCaches } from '@/hooks/useQueryHooks';
+import { clearCandidatesCache } from '@/hooks/useCandidates';
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 
@@ -27,6 +29,7 @@ const compareBrokerNames = (a: { name: string }, b: { name: string }) =>
 export default function LeaderBrokersPage() {
   const params = useParams();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const leaderId = params.id as string;
 
   const { data: fetchedLeaders = [], isLoading: isLeadersLoading, refetch: refetchLeaders } = useLeadersQuery();
@@ -490,6 +493,8 @@ export default function LeaderBrokersPage() {
       });
       const updated = await res.json();
       setBrokers(prev => prev.map(b => b.id === broker.id ? { ...b, isLocked: updated.isLocked } : b));
+      clearCandidatesCache();
+      await syncBrokerLockAcrossCaches(queryClient, broker.id, Boolean(updated.isLocked));
       fetchData();
     } catch (err: any) {
       console.error('Failed to toggle lock:', err);

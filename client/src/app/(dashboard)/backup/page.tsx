@@ -381,12 +381,17 @@ export default function BackupPage() {
       const res = await api('/api/generated-cvs', { cache: 'no-store' });
       if (!res.ok) throw new Error('Failed');
       const data = await res.json();
-      setCvs(data.filter((c: any) => 
-        c.candidate.isRequested || 
-        c.candidate.medicalStatus === 'Unfit' || 
-        c.candidate.visaSelected ||
-        c.candidate.isLocked === true ||
-        c.candidate?.broker?.isLocked === true
+      setCvs(data.filter((c: any) =>
+        c?.candidate && (
+          c.candidate.isRequested ||
+          c.candidate.medicalStatus === 'Unfit' ||
+          c.candidate.personalInfo?.medicalStatus === 'Unfit' ||
+          c.candidate.visaSelected ||
+          c.candidate.isLocked === true ||
+          c.candidate.isLocked === 1 ||
+          c.candidate?.broker?.isLocked === true ||
+          c.candidate?.broker?.isLocked === 1
+        )
       ));
     } catch {
       if (showLoading) showToast('Failed to load CVs', 'error');

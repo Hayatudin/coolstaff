@@ -477,6 +477,14 @@ function GeneratedCVsContent() {
     );
   }, [fetchedLeaders]);
 
+  const isCvLocked = (cv: any): boolean =>
+    Boolean(
+      cv?.candidate?.isLocked === true ||
+      cv?.candidate?.isLocked === 1 ||
+      cv?.candidate?.broker?.isLocked === true ||
+      cv?.candidate?.broker?.isLocked === 1
+    );
+
   useEffect(() => {
     if (fetchedCVs) {
       setCvs(fetchedCVs.filter((c: any) => 
@@ -485,7 +493,8 @@ function GeneratedCVsContent() {
         c.candidate.personalInfo?.medicalStatus !== 'Unfit' && 
         c.candidate.medicalStatus !== 'Unfit' && 
         !c.candidate.visaSelected &&
-        !c.candidate.isFlagged
+        !c.candidate.isFlagged &&
+        !isCvLocked(c)
       ));
     }
   }, [fetchedCVs]);
@@ -511,18 +520,19 @@ function GeneratedCVsContent() {
     return !isOldLeaderName(cv.candidate?.broker?.leader?.name);
   };
 
-  // Filter CVs based on selected Leader filter or New/Old toggle
+  // Filter CVs based on selected Leader filter or New/Old toggle (always excluding locked candidates/brokers)
   const categorizedCvs = useMemo(() => {
+    const unlockedCvs = cvs.filter(cv => !isCvLocked(cv));
     if (selectedLeaderFilter !== 'all') {
-      return cvs.filter(cv => {
+      return unlockedCvs.filter(cv => {
         const lid = cv.candidate?.broker?.leaderId || cv.candidate?.broker?.leader?.id || '';
         return lid === selectedLeaderFilter;
       });
     }
     if (officeCategory === 'new') {
-      return cvs.filter(cv => isNewActiveLeader(cv));
+      return unlockedCvs.filter(cv => isNewActiveLeader(cv));
     } else {
-      return cvs.filter(cv => !isNewActiveLeader(cv));
+      return unlockedCvs.filter(cv => !isNewActiveLeader(cv));
     }
   }, [cvs, officeCategory, selectedLeaderFilter]);
 
@@ -1300,6 +1310,10 @@ const normalizeLanguageName = (lang: string): string => {
   }, [downloadingCv, downloadFormat, isDlPreloading, downloadIncludeVideo]);
 
   const startDownload = (cv: any, format: 'pdf' | 'jpg' | 'doc', includeVideoOverride?: boolean) => {
+    if (isCvLocked(cv)) {
+      showToast('Locked candidates cannot be downloaded', 'error');
+      return;
+    }
     if (cv.candidate?.personalInfo?.medicalStatus?.toLowerCase() === 'fit') {
       showToast('Fit candidates can only be downloaded from the Fit Candidates page', 'error');
       return;
@@ -1347,9 +1361,9 @@ const normalizeLanguageName = (lang: string): string => {
     return fullName.includes(q) || passportNumber.includes(q);
   }, []);
 
-  // ── Group by template and filter out locked broker candidates ─────────────
+  // ── Group by template and filter out locked candidate/broker CVs ─────────
   const processedFolders = TEMPLATES.map(t => {
-    const folderCvs = categorizedCvs.filter(c => c.templateId === t.id && c.candidate?.isLocked !== true && c.candidate?.broker?.isLocked !== true);
+    const folderCvs = categorizedCvs.filter(c => c.templateId === t.id && !isCvLocked(c));
     return {
       ...t,
       cvs: folderCvs,
@@ -1935,8 +1949,8 @@ const normalizeLanguageName = (lang: string): string => {
     : TEMPLATES.find(t => t.id === selectedFolder)!;
 
   const allFolderCVs = isBackupFolder
-    ? categorizedCvs.filter(c => c.candidate?.isLocked === true || c.candidate?.broker?.isLocked === true)
-    : categorizedCvs.filter(c => c.templateId === selectedFolder && c.candidate?.isLocked !== true && c.candidate?.broker?.isLocked !== true);
+    ? categorizedCvs.filter(c => isCvLocked(c))
+    : categorizedCvs.filter(c => c.templateId === selectedFolder && !isCvLocked(c));
 
   const activeCVs = allFolderCVs.filter(cv => {
     const matchesCvStatus = cvStatusFilter === 'cv-downloaded'
@@ -2266,11 +2280,13 @@ const normalizeLanguageName = (lang: string): string => {
       ? activeCVs.filter(c => selectedCVIds.has(c.id)) 
       : activeCVs;
 
-    // Filter out candidates whose medical status is Fit
-    cvsToDownload = cvsToDownload.filter(c => c.candidate?.personalInfo?.medicalStatus?.toLowerCase() !== 'fit');
+    // Filter out locked candidates and Fit medical candidates
+    cvsToDownload = cvsToDownload.filter(
+      c => c.candidate?.personalInfo?.medicalStatus?.toLowerCase() !== 'fit' && !isCvLocked(c)
+    );
 
     if (cvsToDownload.length === 0) {
-      showToast('No downloadable candidates found (Fit candidates can only be downloaded from the Fit Candidates page)', 'error');
+      showToast('No downloadable candidates found (Locked or Fit candidates cannot be downloaded here)', 'error');
       return;
     }
     

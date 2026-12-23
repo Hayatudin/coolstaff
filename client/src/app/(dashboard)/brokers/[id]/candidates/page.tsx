@@ -1172,6 +1172,8 @@ export default function BrokerCandidatesPage() {
       syncBrokerCandidates(prev => prev.map(c =>
         c.id === candidateId ? { ...c, isLocked: !currentlyLocked } : c
       ));
+      clearCandidatesCache();
+      await syncCandidatePatchAcrossCaches(queryClient, candidateId, { isLocked: !currentlyLocked });
       await invalidateCandidateStateQueries(queryClient, candidateId);
       showToast(currentlyLocked ? 'Candidate unlocked' : 'Candidate locked');
     } catch {

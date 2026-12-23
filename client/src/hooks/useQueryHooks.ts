@@ -307,6 +307,68 @@ export async function syncCandidatePatchAcrossCaches(
   ]);
 }
 
+// Sync broker lock/unlock state across Generated CVs, Candidates, Brokers, and Leaders caches
+export async function syncBrokerLockAcrossCaches(
+  queryClient: QueryClient,
+  brokerId: string,
+  isLocked: boolean
+) {
+  await Promise.all([
+    queryClient.cancelQueries({ queryKey: QUERY_KEYS.candidates }),
+    queryClient.cancelQueries({ queryKey: QUERY_KEYS.generatedCVs }),
+    queryClient.cancelQueries({ queryKey: QUERY_KEYS.brokers }),
+    queryClient.cancelQueries({ queryKey: ['broker-candidates', brokerId] }),
+  ]);
+
+  queryClient.setQueryData<any[]>(QUERY_KEYS.brokers, (old) =>
+    Array.isArray(old)
+      ? old.map((b) => (b?.id === brokerId ? { ...b, isLocked } : b))
+      : old
+  );
+
+  queryClient.setQueryData<any[]>(QUERY_KEYS.candidates, (old) =>
+    Array.isArray(old)
+      ? old.map((c) =>
+          c?.brokerId === brokerId || c?.broker?.id === brokerId
+            ? {
+                ...c,
+                isLocked: isLocked ? true : c.isLocked,
+                broker: c.broker ? { ...c.broker, isLocked } : c.broker,
+              }
+            : c
+        )
+      : old
+  );
+
+  queryClient.setQueryData<any[]>(QUERY_KEYS.generatedCVs, (old) =>
+    Array.isArray(old)
+      ? old.map((cv) =>
+          cv?.candidate?.brokerId === brokerId || cv?.candidate?.broker?.id === brokerId
+            ? {
+                ...cv,
+                candidate: {
+                  ...cv.candidate,
+                  broker: cv.candidate.broker ? { ...cv.candidate.broker, isLocked } : cv.candidate.broker,
+                },
+              }
+            : cv
+        )
+      : old
+  );
+
+  queryClient.setQueryData<any>(['broker-candidates', brokerId], (old: any) =>
+    old && typeof old === 'object' ? { ...old, isLocked } : old
+  );
+
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.generatedCVs, refetchType: 'active' }),
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.candidates, refetchType: 'active' }),
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.brokers, refetchType: 'active' }),
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.leaders, refetchType: 'none' }),
+    queryClient.invalidateQueries({ queryKey: ['broker-candidates', brokerId], refetchType: 'active' }),
+  ]);
+}
+
 // --- Global Query Cache Invalidation Helper Hook ---
 export async function invalidateCandidateStateQueries(
   queryClient: QueryClient,
