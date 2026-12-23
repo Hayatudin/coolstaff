@@ -229,7 +229,7 @@ router.post('/generate', async (req, res) => {
         if (!candidateId || !templateId) {
             return res.status(400).json({ error: 'Missing required fields' });
         }
-        const [cands] = await db_1.pool.query('SELECT c.*, b.name as brokerName FROM Candidate c LEFT JOIN Broker b ON c.brokerId = b.id WHERE c.id = ? LIMIT 1', [candidateId]);
+        const [cands] = await db_1.pool.query('SELECT c.*, b.name as brokerName, b.isLocked as brokerIsLocked FROM Candidate c LEFT JOIN Broker b ON c.brokerId = b.id WHERE c.id = ? LIMIT 1', [candidateId]);
         if (!cands || cands.length === 0) {
             return res.status(404).json({ error: 'Candidate not found' });
         }
@@ -251,7 +251,10 @@ router.post('/generate', async (req, res) => {
         if (candidate.brokerName === 'Calling') {
             return res.status(400).json({ error: 'CV is not available for Calling candidates.' });
         }
-        if (candidate.isLocked === 1 || candidate.isLocked === true) {
+        if (candidate.isLocked === 1 ||
+            candidate.isLocked === true ||
+            candidate.brokerIsLocked === 1 ||
+            candidate.brokerIsLocked === true) {
             return res.status(403).json({ error: 'This candidate is locked. CV downloading is restricted.' });
         }
         const templateRef = TEMPLATE_MAP[templateId];
@@ -521,6 +524,15 @@ router.post('/generate', async (req, res) => {
         res.status(500).json({ error: 'Failed to generate CV' });
     }
 });
+async function getLockedBrokerIdSet() {
+    try {
+        const [rows] = await db_1.pool.query('SELECT id FROM `Broker` WHERE `isLocked` = 1');
+        return new Set((rows || []).map((b) => b.id).filter(Boolean));
+    }
+    catch {
+        return new Set();
+    }
+}
 router.post('/bulk-generate', async (req, res) => {
     try {
         const { candidateIds, format, includeVideo } = req.body;
@@ -541,7 +553,10 @@ router.post('/bulk-generate', async (req, res) => {
             const zip = new jszip_1.default();
             try {
                 const dbCandidates = await db_1.db.select().from(db_1.candidate).where((0, drizzle_orm_1.inArray)(db_1.candidate.id, candidateIds));
-                const candidates = dbCandidates.filter(c => c.isLocked !== true);
+                const lockedBrokerIds = await getLockedBrokerIdSet();
+                const candidates = dbCandidates.filter((c) => c.isLocked !== true &&
+                    c.isLocked !== 1 &&
+                    !(c.brokerId && lockedBrokerIds.has(c.brokerId)));
                 let videoProfileMap = new Map();
                 const passportListForVp = Array.from(new Set(candidates.map(c => (c.passportNumber || '').trim().toUpperCase()).filter(Boolean)));
                 if (passportListForVp.length > 0) {
@@ -1035,7 +1050,10 @@ router.post('/candidates-batch', async (req, res) => {
         })
             .from(db_1.candidate)
             .where((0, drizzle_orm_1.inArray)(db_1.candidate.id, candidateIds));
-        const candidates = dbCandidates.filter(c => c.isLocked !== true);
+        const lockedBrokerIds = await getLockedBrokerIdSet();
+        const candidates = dbCandidates.filter((c) => c.isLocked !== true &&
+            c.isLocked !== 1 &&
+            !(c.brokerId && lockedBrokerIds.has(c.brokerId)));
         if (candidates.length === 0) {
             return res.json([]);
         }

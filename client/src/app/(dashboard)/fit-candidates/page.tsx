@@ -552,6 +552,10 @@ const normalizeLanguageName = (lang: string): string => {
   };
 
   const startDownload = (cv: any, format: 'pdf' | 'jpg' | 'doc', includeVideoOverride?: boolean) => {
+    if (cv?.candidate?.isLocked || cv?.candidate?.broker?.isLocked || cv?.isLocked) {
+      showToast('Locked candidates cannot be downloaded', 'error');
+      return;
+    }
     const execute = (includeVideo: boolean) => {
       isCancelledRef.current = false;
       setDownloadIncludeVideo(includeVideo);
@@ -802,6 +806,15 @@ const normalizeLanguageName = (lang: string): string => {
   const handleBulkDownload = async (format: 'pdf' | 'jpg' | 'doc', includeVideoOverride?: boolean) => {
     if (selectedIds.length === 0) return;
 
+    const downloadableIds = selectedIds.filter(id => {
+      const c = fitCandidates.find(cand => cand.id === id);
+      return c && !isCallingCandidate(c);
+    });
+    if (downloadableIds.length === 0) {
+      showToast('Selected candidates cannot be downloaded (locked or calling candidates)', 'error');
+      return;
+    }
+
     const executeBulk = async (includeVideo: boolean) => {
     setIsDownloadingAll(true);
     setDownloadAllOpen(false);
@@ -812,10 +825,10 @@ const normalizeLanguageName = (lang: string): string => {
       format,
       includeVideo,
       progress: 0,
-      total: selectedIds.length,
+      total: downloadableIds.length,
       status: 'pending',
       message: 'Initializing bulk export...',
-      candidateIds: selectedIds
+      candidateIds: downloadableIds
     });
 
     const timerWorker = (() => {
@@ -842,7 +855,7 @@ const normalizeLanguageName = (lang: string): string => {
         const initRes = await api('/api/cv/bulk-generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ candidateIds: selectedIds, format, includeVideo })
+          body: JSON.stringify({ candidateIds: downloadableIds, format, includeVideo })
         });
         
         if (isCancelledRef.current) throw new Error('Cancelled');
@@ -886,14 +899,14 @@ const normalizeLanguageName = (lang: string): string => {
         document.body.appendChild(a);
         a.click();
         setTimeout(() => { document.body.removeChild(a); window.URL.revokeObjectURL(url); }, 2000);
-        setDownloadTask(prev => prev ? { ...prev, progress: selectedIds.length, status: 'complete', message: 'Download complete!' } : null);
+        setDownloadTask(prev => prev ? { ...prev, progress: downloadableIds.length, status: 'complete', message: 'Download complete!' } : null);
       } else {
         // PDF and JPG format download via optimized client zipping
         setDownloadTask(prev => prev ? { ...prev, status: 'processing', message: 'Fetching candidate details in batch...' } : null);
         const batchRes = await api('/api/cv/candidates-batch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ candidateIds: selectedIds })
+          body: JSON.stringify({ candidateIds: downloadableIds })
         });
         if (isCancelledRef.current) throw new Error('Cancelled');
         if (!batchRes.ok) throw new Error('Failed to fetch candidate details');
@@ -1036,12 +1049,12 @@ const normalizeLanguageName = (lang: string): string => {
         await api('/api/candidates/bulk-cv-downloaded', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ candidateIds: selectedIds, cvDownloaded: true }),
+          body: JSON.stringify({ candidateIds: downloadableIds, cvDownloaded: true }),
         });
       }
 
       // Local state updates
-      mutate(prev => prev ? prev.map(c => selectedIds.includes(c.id) ? { ...c, cvDownloaded: true } : c) : prev);
+      mutate(prev => prev ? prev.map(c => downloadableIds.includes(c.id) ? { ...c, cvDownloaded: true } : c) : prev);
       setSelectedIds([]);
     } catch (err: any) {
       console.error(err);
@@ -1066,7 +1079,7 @@ const normalizeLanguageName = (lang: string): string => {
     setDownloadAllOpen(false);
     setDownloadOptionPrompt({
       format,
-      count: selectedIds.length,
+      count: downloadableIds.length,
       onConfirm: (includeVideo) => { void executeBulk(includeVideo); },
     });
   };

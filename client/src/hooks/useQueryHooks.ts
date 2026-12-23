@@ -58,7 +58,7 @@ export async function fetchDeploymentsApi() {
 }
 
 export async function fetchGeneratedCVsApi() {
-  const res = await api('/api/generated-cvs', { cache: 'no-store' });
+  const res = await api('/api/generated-cvs?excludeLocked=1', { cache: 'no-store' });
   if (!res.ok) throw new Error('Failed to fetch generated CVs');
   const data = await res.json();
   return Array.isArray(data) ? data : [];

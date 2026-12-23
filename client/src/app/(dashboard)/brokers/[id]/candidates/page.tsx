@@ -31,6 +31,7 @@ import {
 import CvDownloadOptionModal, { CvDownloadPromptState } from '@/components/modals/CvDownloadOptionModal';
 import { useSession } from '@/lib/auth-client';
 import { useLeadersQuery, useInvalidateQueries, invalidateCandidateStateQueries, syncCandidatePatchAcrossCaches, useCvCountriesQuery } from '@/hooks/useQueryHooks';
+import { clearCandidatesCache } from '@/hooks/useCandidates';
 import { filterTemplatesForCountry } from '@/lib/cvCountries';
 
 // Import CV templates
@@ -683,6 +684,10 @@ export default function BrokerCandidatesPage() {
 
   // Single CV download handler
   const startDownload = (cv: any, format: 'pdf' | 'jpg' | 'doc', includeVideoOverride?: boolean) => {
+    if (cv?.candidate?.isLocked || cv?.candidate?.broker?.isLocked || broker?.isLocked) {
+      showToast('Locked candidates cannot be downloaded', 'error');
+      return;
+    }
     if (cv.candidate?.personalInfo?.medicalStatus?.toLowerCase() === 'fit') {
       showToast('Fit candidates can only be downloaded from the Fit Candidates page', 'error');
       return;

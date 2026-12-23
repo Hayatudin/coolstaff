@@ -142,6 +142,7 @@ const formatCandidate = (c) => {
         isRequested: c.isRequested || false,
         visaOrContractNumber: c.visaOrContractNumber || null,
         isFlagged: c.isFlagged || false,
+        isLocked: c.isLocked === 1 || c.isLocked === true,
         videoUrl: safeVideo,
         quickVideoUrl: safeQuickVideo,
         allowVideo: Boolean(c.allowVideo || safeVideo || safeQuickVideo),
@@ -348,9 +349,10 @@ async function buildGeneratedCvsList() {
         .map((cv) => {
         const formattedCandidateObj = formatCandidate(cv.candidate);
         if (formattedCandidateObj) {
+            formattedCandidateObj.isLocked = Boolean(cv.candidate?.isLocked === 1 || cv.candidate?.isLocked === true);
             formattedCandidateObj.cvDownloaded = cvDownloadedMap[formattedCandidateObj.id] ?? false;
             if (formattedCandidateObj.broker) {
-                formattedCandidateObj.broker.isLocked = lockMap[formattedCandidateObj.broker.id] ?? false;
+                formattedCandidateObj.broker.isLocked = Boolean(lockMap[formattedCandidateObj.broker.id] ?? formattedCandidateObj.broker.isLocked);
             }
         }
         return {
@@ -368,7 +370,12 @@ router.get('/', async (req, res) => {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
         res.setHeader('Pragma', 'no-cache');
         res.setHeader('Expires', '0');
-        res.json(await buildGeneratedCvsList());
+        const allCvs = await buildGeneratedCvsList();
+        const excludeLocked = req.query.excludeLocked === '1' || req.query.excludeLocked === 'true';
+        const result = excludeLocked
+            ? allCvs.filter((cv) => cv?.candidate?.isLocked !== true && cv?.candidate?.broker?.isLocked !== true)
+            : allCvs;
+        res.json(result);
     }
     catch (error) {
         console.error('Error fetching generated CVs:', error);
