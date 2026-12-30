@@ -1,4 +1,4 @@
-import { resolveCandidateNationality } from '../cvHelpers';
+import { resolveCandidateNationality, parseSalaryInfo } from '../cvHelpers';
 
 export interface ExtractedMusanedData {
   passportNumber?: string;
@@ -7,6 +7,7 @@ export interface ExtractedMusanedData {
   nationality?: string;
   issuingCountry?: string;
   job?: string;
+  salary?: string;
   dateOfBirth?: string;
   religion?: string;
   maritalStatus?: string;
@@ -41,13 +42,16 @@ export function parseMusanedText(text: string): ExtractedMusanedData {
   
   const labelsToSeparate = [
     'ID number', 'DoB', 'Gender', 'Marital status', 'Religion', 
-    'Job', 'Mobile', 'Skills', 'Education level', 'E-Mail', 
+    'Job', 'Monthly Salary', 'Monthly salary', 'Expected Salary', 'Expected salary',
+    'Basic Salary', 'Basic salary', 'Agreed Salary', 'Agreed salary', 'Net Salary', 'Salary', 'Wage',
+    'Mobile', 'Skills', 'Education level', 'E-Mail', 
     'Languages', 'Height', 'Weight', 'Number of Children', 'Passport No', 
     'Expiration date', 'Issue date', 'Issue place', 'Place of Issue', 'Passport Issue Place',
     'Country', 'City', 'Address', 'Name', 'Kinship', 'Place of birth', 'Place of Birth', 'Birth place', 'Birth Place',
     'Mobile No', 'Address Information', 'Emergency Contact',
     'Passport Information', 'Personal Information', 'First Name', 'Last Name', 'Surname', 'Given Names',
-    'Work Experience', 'Years of Experience', 'Years of experience', 'Experience Country', 'Years of Service'
+    'Work Experience', 'Years of Experience', 'Years of experience', 'Experience Country', 'Years of Service',
+    'Contract Period', 'Contract period'
   ];
 
   let normalized = text.replace(/[\r\n]+/g, ' ');
@@ -56,7 +60,11 @@ export function parseMusanedText(text: string): ExtractedMusanedData {
   for (const label of labelsToSeparate) {
     const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     // Match the label optionally followed by a colon
-    normalized = normalized.replace(new RegExp(`(?<!^)(?=${escaped}:?)`, 'gi'), ' ');
+    if (label.toLowerCase() === 'salary') {
+      normalized = normalized.replace(/(?<!^)(?<!(?:Monthly|Expected|Basic|Agreed|Net)\s)(?=Salary:?)/gi, ' ');
+    } else {
+      normalized = normalized.replace(new RegExp(`(?<!^)(?=${escaped}:?)`, 'gi'), ' ');
+    }
   }
   
   // Collapse extra spaces
@@ -122,6 +130,22 @@ export function parseMusanedText(text: string): ExtractedMusanedData {
 
   // Job
   data.job = extract(/(?:Job|Occupation|Designation)/i);
+
+  // Salary (supports "Salary: 1000", "Monthly Salary: 1,200.00 SAR", "Salary (SAR): 1000", bilingual labels, Arabic digits)
+  const salaryRegex =
+    /(?:Monthly\s+Salary|Expected\s+Salary|Basic\s+Salary|Agreed\s+Salary|Net\s+Salary|Salary|Wage|الراتب\s+الشهري|الراتب)(?:\s*\/\s*(?:Monthly\s+Salary|Salary|الراتب(?:\s+الشهري)?))?(?:\s*\([^)]{1,15}\))?\s*:?\s*((?:(?:SAR|SR|S\.R\.?|RIYALS?|USD|\$|ريال(?:\s*سعودي)?)\s*)?(?:[\d٠-٩۰-۹]{1,3}(?:,[\d٠-٩۰-۹]{3})+|[\d٠-٩۰-۹]+)(?:\.[\d٠-٩۰-۹]{1,2})?(?:\s*(?:SAR|SR|S\.R\.?|RIYALS?|USD|\$|ريال(?:\s*سعودي)?))?)/i;
+  const salaryMatch = normalized.match(salaryRegex);
+  if (salaryMatch && salaryMatch[1]) {
+    const parsedSalary = parseSalaryInfo(salaryMatch[1]);
+    if (parsedSalary.amount !== null && parsedSalary.amount < 1000000) {
+      const formattedAmount = Number.isInteger(parsedSalary.amount)
+        ? parsedSalary.amount.toLocaleString('en-US')
+        : parsedSalary.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      data.salary = parsedSalary.rawCurrency
+        ? `${formattedAmount} ${parsedSalary.rawCurrency}`
+        : formattedAmount;
+    }
+  }
 
   // Religion
   data.religion = extract(/(?:Religion|Sect)/i);
@@ -231,7 +255,7 @@ export function parseMusanedText(text: string): ExtractedMusanedData {
   }
 
   if (!expCountry) {
-    const countryMatch = normalized.match(/Work Experience[\s\S]*?Country:?\s*([A-Za-z\s]+?)(?=\s+(?:Years of Experience|ID number|DoB|Gender|Marital|Religion|Job|Mobile|Skills|Education|E-Mail|Languages|Height|Weight|Number of Children|Passport)|$)/i);
+    const countryMatch = normalized.match(/Work Experience[\s\S]*?Country:?\s*([A-Za-z\s]+?)(?=\s+(?:Years of Experience|ID number|DoB|Gender|Marital|Religion|Job|Monthly Salary|Expected Salary|Basic Salary|Salary|Wage|Mobile|Skills|Education|E-Mail|Languages|Height|Weight|Number of Children|Passport)|$)/i);
     if (countryMatch && countryMatch[1]) {
       expCountry = countryMatch[1].trim();
     }

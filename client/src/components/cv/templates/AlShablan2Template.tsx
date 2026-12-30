@@ -1,6 +1,6 @@
 import React from 'react';
 import { Candidate } from '@/types';
-import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
+import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateSalary, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
 
 interface CVTemplateProps {
   candidate: Candidate;
@@ -129,6 +129,11 @@ export default function AlShablan2Template({ candidate, facePhoto, fullBodyPhoto
                 <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Position</td>
                 <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-center uppercase font-bold text-[12.5px]" style={VALUE_CELL_STYLE}>{candidate.personalInfo?.job || 'HOUSE MAID'}</td>
                 <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">موضع</td>
+              </tr>
+              <tr>
+                <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Salary</td>
+                <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-center uppercase font-bold text-[12.5px]" style={VALUE_CELL_STYLE}>{resolveCandidateSalary(candidate, 'SR')}</td>
+                <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">الراتب</td>
               </tr>
               <tr>
                 <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Age</td>

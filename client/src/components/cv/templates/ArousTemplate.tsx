@@ -1,7 +1,7 @@
 import React from 'react';
 import { Candidate } from '@/types';
 import CVVideoFooter from '../CVVideoFooter';
-import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
+import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateSalary, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
 
 interface CVTemplateProps {
   candidate: Candidate;
@@ -107,31 +107,36 @@ export default function ArousTemplate({ candidate, facePhoto, fullBodyPhoto }: C
               </thead>
               <tbody>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold w-[25%]">Full Name</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 font-black text-center w-[50%] uppercase text-[15px]">{fullName}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold w-[25%]" dir="rtl">الاسم الكامل</td>
+                  <td className="border-[1.5px] border-black px-2 py-1 text-[#0066cc] font-extrabold w-[25%]">Full Name</td>
+                  <td className="border-[1.5px] border-black px-2 py-1 font-black text-center w-[50%] uppercase text-[15px]">{fullName}</td>
+                  <td className="border-[1.5px] border-black px-2 py-1 text-right font-extrabold w-[25%]" dir="rtl">الاسم الكامل</td>
                 </tr>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Telephone</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center font-bold">
+                  <td className="border-[1.5px] border-black px-2 py-1 text-[#0066cc] font-extrabold">Telephone</td>
+                  <td className="border-[1.5px] border-black px-2 py-1 text-center font-bold">
                     {candidate.personalInfo?.phone} {candidate.personalInfo?.emergencyContactPhone ? `/ ${candidate.personalInfo?.emergencyContactPhone}` : ''}
                   </td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">رقم هاتف</td>
+                  <td className="border-[1.5px] border-black px-2 py-1 text-right font-extrabold" dir="rtl">رقم هاتف</td>
                 </tr>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Position</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center uppercase font-black text-[14px]">{candidate.personalInfo?.job || 'HOUSE MAID'}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">موضع</td>
+                  <td className="border-[1.5px] border-black px-2 py-1 text-[#0066cc] font-extrabold">Position</td>
+                  <td className="border-[1.5px] border-black px-2 py-1 text-center uppercase font-black text-[14px]">{candidate.personalInfo?.job || 'HOUSE MAID'}</td>
+                  <td className="border-[1.5px] border-black px-2 py-1 text-right font-extrabold" dir="rtl">موضع</td>
                 </tr>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Age</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center font-bold">{age}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">عمر</td>
+                  <td className="border-[1.5px] border-black px-2 py-1 text-[#0066cc] font-extrabold">Salary</td>
+                  <td className="border-[1.5px] border-black px-2 py-1 text-center uppercase font-black">{resolveCandidateSalary(candidate, 'SR')}</td>
+                  <td className="border-[1.5px] border-black px-2 py-1 text-right font-extrabold" dir="rtl">الراتب</td>
                 </tr>
                 <tr>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Date of Expiry</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-center font-bold">{formatDate(candidate.passportData?.dateOfExpiry)}</td>
-                  <td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">تاريخ الانتهاء</td>
+                  <td className="border-[1.5px] border-black px-2 py-1 text-[#0066cc] font-extrabold">Age</td>
+                  <td className="border-[1.5px] border-black px-2 py-1 text-center font-bold">{age}</td>
+                  <td className="border-[1.5px] border-black px-2 py-1 text-right font-extrabold" dir="rtl">عمر</td>
+                </tr>
+                <tr>
+                  <td className="border-[1.5px] border-black px-2 py-1 text-[#0066cc] font-extrabold">Date of Expiry</td>
+                  <td className="border-[1.5px] border-black px-2 py-1 text-center font-bold">{formatDate(candidate.passportData?.dateOfExpiry)}</td>
+                  <td className="border-[1.5px] border-black px-2 py-1 text-right font-extrabold" dir="rtl">تاريخ الانتهاء</td>
                 </tr>
               </tbody>
             </table>

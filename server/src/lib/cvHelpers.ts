@@ -297,3 +297,68 @@ export function resolveCandidateSalary(
   }
   return `${experienced ? '1200' : '1000'}${unitSuffix}`;
 }
+
+export function normalizeSalaryDigits(input: string): string {
+  return input
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+}
+
+export interface ParsedSalaryInfo {
+  amount: number | null;
+  currency: string | null;
+  rawCurrency: string | null;
+}
+
+export function parseSalaryInfo(value: unknown): ParsedSalaryInfo {
+  if (value === null || value === undefined) {
+    return { amount: null, currency: null, rawCurrency: null };
+  }
+  const normalized = normalizeSalaryDigits(String(value).trim());
+  if (!normalized || normalized === '-' || /^n\/?a$/i.test(normalized)) {
+    return { amount: null, currency: null, rawCurrency: null };
+  }
+
+  let currency: string | null = null;
+  let rawCurrency: string | null = null;
+
+  if (/(?:^|[\s\d.,])(?:SAR|SR|S\.R\.?|RIYALS?)(?=\b|$)|ريال(?:\s*سعودي)?|ر\.?\s*س/i.test(normalized)) {
+    currency = 'SAR';
+    rawCurrency = /(?:^|[\s\d.,])SAR(?=\b|$)/i.test(normalized)
+      ? 'SAR'
+      : /(?:^|[\s\d.,])(?:SR|S\.R\.?)(?=\b|$)/i.test(normalized)
+        ? 'SR'
+        : 'SAR';
+  } else if (/(?:^|[\s\d.,])(?:USD|DOLLARS?)(?=\b|$)|\$|US\$/i.test(normalized)) {
+    currency = 'USD';
+    rawCurrency = 'USD';
+  } else if (/(?:^|[\s\d.,])(?:AED|DIRHAMS?)(?=\b|$)/i.test(normalized)) {
+    currency = 'AED';
+    rawCurrency = 'AED';
+  } else if (/(?:^|[\s\d.,])(?:KWD|KD)(?=\b|$)/i.test(normalized)) {
+    currency = 'KWD';
+    rawCurrency = 'KWD';
+  } else if (/(?:^|[\s\d.,])(?:QAR|QR)(?=\b|$)/i.test(normalized)) {
+    currency = 'QAR';
+    rawCurrency = 'QAR';
+  } else if (/(?:^|[\s\d.,])OMR(?=\b|$)/i.test(normalized)) {
+    currency = 'OMR';
+    rawCurrency = 'OMR';
+  } else if (/(?:^|[\s\d.,])BHD(?=\b|$)/i.test(normalized)) {
+    currency = 'BHD';
+    rawCurrency = 'BHD';
+  }
+
+  const numMatch = normalized.match(/(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?/);
+  if (!numMatch) {
+    return { amount: null, currency, rawCurrency };
+  }
+
+  const numericString = `${numMatch[1].replace(/,/g, '')}${numMatch[2] ? `.${numMatch[2]}` : ''}`;
+  const amount = parseFloat(numericString);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { amount: null, currency, rawCurrency };
+  }
+
+  return { amount, currency, rawCurrency };
+}

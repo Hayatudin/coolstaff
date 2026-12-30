@@ -3,7 +3,7 @@
 import React from 'react';
 import { Candidate } from '@/types';
 import { formatDate } from '@/lib/utils';
-import { resolveCandidateNationality, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
+import { resolveCandidateNationality, resolveCandidateSalary, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
 
 interface TemplateProps { candidate: Candidate; facePhoto: string | null; fullBodyPhoto: string | null; }
 
@@ -27,7 +27,7 @@ export function TemplateClassic({ candidate, facePhoto }: TemplateProps) {
         <div><h3 className="font-bold text-gray-800 border-b border-gray-300 pb-1 mb-2">PERSONAL INFORMATION</h3>
           <p><strong>Date of Birth:</strong> {formatDate(p.dateOfBirth)}</p><p><strong>Gender:</strong> {p.gender}</p>
           <p><strong>Nationality:</strong> {resolvedNationality}</p><p><strong>Marital Status:</strong> {pi.maritalStatus}</p>
-          <p><strong>Religion:</strong> {pi.religion}</p><p><strong>Passport No:</strong> <span className="font-black font-roboto text-[14px] tracking-wider" style={{ fontFamily: "'Roboto', sans-serif", fontWeight: '900', fontSize: '14px' }}>{p.passportNumber}</span></p>
+          <p><strong>Religion:</strong> {pi.religion}</p><p><strong>Salary:</strong> {resolveCandidateSalary(candidate, 'SR')}</p><p><strong>Passport No:</strong> <span className="font-black font-roboto text-[14px] tracking-wider" style={{ fontFamily: "'Roboto', sans-serif", fontWeight: '900', fontSize: '14px' }}>{p.passportNumber}</span></p>
         </div>
         <div><h3 className="font-bold text-gray-800 border-b border-gray-300 pb-1 mb-2">PHYSICAL DETAILS</h3>
           <p><strong>Height:</strong> {pi.height}</p><p><strong>Weight:</strong> {pi.weight}</p>
@@ -53,7 +53,7 @@ export function TemplateModern({ candidate, facePhoto }: TemplateProps) {
     <div className="bg-white w-full aspect-[210/297] text-[10px] leading-relaxed overflow-hidden" style={{fontFamily:'Inter, sans-serif'}}>
       <div className="bg-gradient-to-r from-indigo-600 to-violet-600 text-white p-6 flex items-center gap-4">
         {facePhoto && <img src={facePhoto} alt="Photo" className="w-20 h-24 object-cover rounded-lg border-2 border-white/30" crossOrigin="anonymous" />}
-        <div><h1 className="text-xl font-bold">{p.givenNames} {p.surname}</h1><p className="text-indigo-100 mt-1">{resolvedNationality} • {p.gender}</p><p className="text-indigo-200 text-[9px]">{pi.phone} | {pi.email}</p></div>
+        <div><h1 className="text-xl font-bold">{p.givenNames} {p.surname}</h1><p className="text-indigo-100 mt-1">{resolvedNationality} • {p.gender} • Salary: {resolveCandidateSalary(candidate, 'SR')}</p><p className="text-indigo-200 text-[9px]">{pi.phone} | {pi.email}</p></div>
       </div>
       <div className="p-6 space-y-4">
         <div className="grid grid-cols-3 gap-3">
@@ -92,7 +92,7 @@ export function TemplateProfessional({ candidate, facePhoto, fullBodyPhoto }: Te
       <div className="flex-1 p-6 space-y-4">
         <h1 className="text-lg font-bold text-gray-900 border-b border-gray-200 pb-2">CURRICULUM VITAE</h1>
         <div><h3 className="text-xs font-bold text-gray-800 mb-2">PERSONAL DETAILS</h3>
-          <div className="grid grid-cols-2 gap-2"><p><strong>DOB:</strong> {formatDate(p.dateOfBirth)}</p><p><strong>Gender:</strong> {p.gender}</p><p><strong>Nationality:</strong> {resolvedNationality}</p><p><strong>Marital:</strong> {pi.maritalStatus}</p><p><strong>Religion:</strong> {pi.religion}</p><p><strong>Blood Type:</strong> {pi.bloodType}</p></div>
+          <div className="grid grid-cols-2 gap-2"><p><strong>DOB:</strong> {formatDate(p.dateOfBirth)}</p><p><strong>Gender:</strong> {p.gender}</p><p><strong>Nationality:</strong> {resolvedNationality}</p><p><strong>Marital:</strong> {pi.maritalStatus}</p><p><strong>Religion:</strong> {pi.religion}</p><p><strong>Blood Type:</strong> {pi.bloodType}</p><p><strong>Salary:</strong> {resolveCandidateSalary(candidate, 'SR')}</p></div>
         </div>
         <div><h3 className="text-xs font-bold text-gray-800 mb-2">EDUCATION</h3><p>{pi.educationLevel}</p></div>
         <div><h3 className="text-xs font-bold text-gray-800 mb-2">EXPERIENCE</h3><p>{expStr}</p></div>
@@ -117,7 +117,7 @@ export function TemplateMinimal({ candidate, facePhoto }: TemplateProps) {
       </div>
       <div className="h-px bg-gray-200 mb-6" />
       <div className="space-y-5">
-        {[{t:'Personal',c:`${formatDate(p.dateOfBirth)} • ${p.gender} • ${resolvedNationality} • ${pi.maritalStatus} • ${pi.religion}`},{t:'Education',c:pi.educationLevel},{t:'Languages',c:pi.languages.join(', ')},{t:'Experience',c:expStr},{t:'Skills',c:pi.skills.join(', ')},{t:'Passport',c:''}].map(s=>(
+        {[{t:'Personal',c:`${formatDate(p.dateOfBirth)} • ${p.gender} • ${resolvedNationality} • ${pi.maritalStatus} • ${pi.religion} • Salary: ${resolveCandidateSalary(candidate, 'SR')}`},{t:'Education',c:pi.educationLevel},{t:'Languages',c:pi.languages.join(', ')},{t:'Experience',c:expStr},{t:'Skills',c:pi.skills.join(', ')},{t:'Passport',c:''}].map(s=>(
           <div key={s.t}>
             <h3 className="text-[9px] font-semibold uppercase tracking-widest text-gray-400 mb-1">{s.t}</h3>
             <p className="text-gray-700">
@@ -153,7 +153,7 @@ export function TemplateElegant({ candidate, facePhoto, fullBodyPhoto }: Templat
         <div className="grid grid-cols-2 gap-5">
           <div className="space-y-3">
             <div><h3 className="text-xs font-bold text-amber-700 border-b border-amber-200 pb-1 mb-2">Personal Information</h3>
-              <p>Date of Birth: {formatDate(p.dateOfBirth)}</p><p>Gender: {p.gender}</p><p>Marital Status: {pi.maritalStatus}</p><p>Religion: {pi.religion}</p><p>Children: {pi.numberOfChildren}</p>
+              <p>Date of Birth: {formatDate(p.dateOfBirth)}</p><p>Gender: {p.gender}</p><p>Marital Status: {pi.maritalStatus}</p><p>Religion: {pi.religion}</p><p>Children: {pi.numberOfChildren}</p><p>Salary: {resolveCandidateSalary(candidate, 'SR')}</p>
             </div>
             <div><h3 className="text-xs font-bold text-amber-700 border-b border-amber-200 pb-1 mb-2">Contact</h3><p>{pi.phone}</p><p>{pi.email}</p><p>{pi.city}, {pi.country}</p></div>
           </div>

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Candidate } from '@/types';
-import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
+import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateSalary, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
 
 interface CVTemplateProps {
   candidate: Candidate;
@@ -136,31 +136,36 @@ export default function DubaiDaeraTemplate({ candidate, facePhoto, fullBodyPhoto
               </thead>
               <tbody>
                 <tr>
-                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-semibold w-[24%]" style={LABEL_CELL_STYLE}>Full Name</td>
-                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-bold text-center w-[52%] uppercase text-[13.5px]" style={VALUE_CELL_STYLE}>{fullName}</td>
-                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-right font-bold w-[24%]" style={LABEL_CELL_STYLE} dir="rtl">الاسم الكامل</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-semibold w-[24%]" style={LABEL_CELL_STYLE}>Full Name</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-bold text-center w-[52%] uppercase text-[13.5px]" style={VALUE_CELL_STYLE}>{fullName}</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-right font-bold w-[24%]" style={LABEL_CELL_STYLE} dir="rtl">الاسم الكامل</td>
                 </tr>
                 <tr>
-                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Telephone</td>
-                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-center font-semibold" style={VALUE_CELL_STYLE}>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Telephone</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-center font-semibold" style={VALUE_CELL_STYLE}>
                     {candidate.personalInfo?.phone} {candidate.personalInfo?.emergencyContactPhone ? `/ ${candidate.personalInfo?.emergencyContactPhone}` : ''}
                   </td>
-                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">رقم هاتف</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">رقم هاتف</td>
                 </tr>
                 <tr>
-                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Position</td>
-                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-center uppercase font-bold text-[12.5px]" style={VALUE_CELL_STYLE}>{candidate.personalInfo?.job || 'HOUSE MAID'}</td>
-                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">موضع</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Position</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-center uppercase font-bold text-[12.5px]" style={VALUE_CELL_STYLE}>{candidate.personalInfo?.job || 'HOUSE MAID'}</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">موضع</td>
                 </tr>
                 <tr>
-                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Age</td>
-                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-center font-bold" style={VALUE_CELL_STYLE}>{age}</td>
-                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">عمر</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Salary</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-center uppercase font-bold text-[12.5px]" style={VALUE_CELL_STYLE}>{resolveCandidateSalary(candidate, 'SR')}</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">الراتب</td>
                 </tr>
                 <tr>
-                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] font-semibold" style={LABEL_CELL_STYLE}>Date of Expiry</td>
-                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-center font-bold" style={VALUE_CELL_STYLE}>{formatDate(candidate.passportData?.dateOfExpiry)}</td>
-                  <td className="border border-[#b8b0cc] px-2.5 py-[5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">تاريخ الانتهاء</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Age</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-center font-bold" style={VALUE_CELL_STYLE}>{age}</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">عمر</td>
+                </tr>
+                <tr>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] font-semibold" style={LABEL_CELL_STYLE}>Date of Expiry</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-center font-bold" style={VALUE_CELL_STYLE}>{formatDate(candidate.passportData?.dateOfExpiry)}</td>
+                  <td className="border border-[#b8b0cc] px-2.5 py-[3.5px] text-right font-bold" style={LABEL_CELL_STYLE} dir="rtl">تاريخ الانتهاء</td>
                 </tr>
               </tbody>
             </table>

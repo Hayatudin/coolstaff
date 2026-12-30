@@ -259,6 +259,7 @@ function RegistrationContent() {
   const [isDragOver, setIsDragOver] = useState(false);
   const [musanedError, setMusanedError] = useState<string | null>(null);
   const [musanedSuccess, setMusanedSuccess] = useState(false);
+  const [musanedSalary, setMusanedSalary] = useState<string | null>(null);
   const [candidateExists, setCandidateExists] = useState(false);
   const musanedFileRef = React.useRef<HTMLInputElement>(null);
 
@@ -316,8 +317,11 @@ function RegistrationContent() {
         (e: any) => e?.experienceStatus === 'Have experience' || (e?.country && String(e.country).trim() !== '' && String(e.country).trim() !== '-')
       );
 
+      setMusanedSalary(!isDirectVerify && extractedData?.salary ? String(extractedData.salary) : null);
+
       setPersonalInfo(prev => {
-        const isDefaultSal = !prev.salary || /^(1000|1200)(\s*(sr|sar))?$/i.test(String(prev.salary).trim());
+        const isDefaultSal = !prev.salary || /^1[,.]?[02]00(\s*(sr|sar))?$/i.test(String(prev.salary).trim());
+        const defaultSalary = hasPromoExp ? '1200SR' : '1000SR';
         return {
         ...prev,
         idNumber: extractedData?.passportNumber || quickRegistration.passportNumber || prev.idNumber,
@@ -363,7 +367,7 @@ function RegistrationContent() {
         relativeIdImageUrl: quickRegistration.relativeIdImageUrl || '',
         additionalPhones: prev.additionalPhones,
         workExperience: promoWorkExp,
-        salary: isDefaultSal ? (hasPromoExp ? '1200SR' : '1000SR') : prev.salary,
+        salary: !isDirectVerify ? defaultSalary : (isDefaultSal ? defaultSalary : prev.salary),
       };
       });
 
@@ -620,6 +624,7 @@ function RegistrationContent() {
     setProcessingComplete(false);
     setError(null);
     setOcrProgress(0);
+    setMusanedSalary(null);
     try {
       const preprocessedUrl = await preprocessImageForOcr(imageUrl);
       setPassportImage(preprocessedUrl);
@@ -731,6 +736,7 @@ function RegistrationContent() {
     setIsProcessing(true);
     setMusanedError(null);
     setMusanedSuccess(false);
+    setMusanedSalary(null);
     setCandidateExists(false);
     try {
       const formData = new FormData();
@@ -822,7 +828,6 @@ function RegistrationContent() {
         const hasExtractedExp = Array.isArray(finalWorkExp) && finalWorkExp.some(
           (e: any) => e?.experienceStatus === 'Have experience' || (e?.country && String(e.country).trim() !== '' && String(e.country).trim() !== '-')
         );
-        const isDefaultSal = !prev.salary || /^(1000|1200)(\s*(sr|sar))?$/i.test(String(prev.salary).trim());
 
         return {
           ...prev,
@@ -855,10 +860,11 @@ function RegistrationContent() {
           laborID: (quickReg ? (quickReg.laborID || quickReg.laborId) : '') || prev.laborID || '',
           candidateIdImageUrl: (quickReg ? quickReg.candidateIdImageUrl : '') || prev.candidateIdImageUrl || '',
           relativeIdImageUrl: (quickReg ? quickReg.relativeIdImageUrl : '') || prev.relativeIdImageUrl || '',
-          salary: isDefaultSal ? (hasExtractedExp ? '1200SR' : '1000SR') : prev.salary,
+          salary: hasExtractedExp ? '1200SR' : '1000SR',
         };
       });
 
+      setMusanedSalary(data?.salary ? String(data.salary) : null);
       setProcessingComplete(true);
       setMusanedSuccess(true);
       // Go directly to Complete Profile
@@ -885,7 +891,7 @@ function RegistrationContent() {
             (e?.country && String(e.country).trim() !== '' && String(e.country).trim() !== '-')
         );
         const currentSal = String(prev.salary ?? '').trim();
-        if (!currentSal || /^(1000|1200)(\s*(sr|sar))?$/i.test(currentSal)) {
+        if (!currentSal || /^1[,.]?[02]00(\s*(sr|sar))?$/i.test(currentSal)) {
           next.salary = hasExp ? '1200SR' : '1000SR';
         }
       }
@@ -1045,7 +1051,7 @@ function RegistrationContent() {
             <Button variant="outline" onClick={() => {
               setSubmitted(false); setStep(1); setPassportImage(null); setFacePhoto(null); setFullBodyPhoto(null);
               setProcessingComplete(false); setPassportData(emptyPassportData);
-              setPersonalInfo(emptyPersonalInfo); setCandidateAgency(''); setMusanedSuccess(false);
+              setPersonalInfo(emptyPersonalInfo); setCandidateAgency(''); setMusanedSuccess(false); setMusanedSalary(null);
               setImportMethod('musaned'); setVideoUrl(''); setAllowVideo(false);
               setQuickRegistrationId(null); setQuickRegData(null);
               initializedPromoRef.current = null;
@@ -1125,7 +1131,7 @@ function RegistrationContent() {
           <Button
             variant="outline"
             icon={<ScanLine size={16} />}
-            onClick={() => { setImportMethod('passport'); setMusanedSuccess(false); setMusanedError(null); }}
+            onClick={() => { setImportMethod('passport'); setMusanedSuccess(false); setMusanedError(null); setMusanedSalary(null); }}
           >
             Scan Passport
           </Button>
@@ -1332,6 +1338,7 @@ function RegistrationContent() {
             isQuickRegImport={Boolean(quickRegistrationId)}
             quickRegistrationId={quickRegistrationId}
             quickRegistrationData={quickRegData}
+            musanedSalary={musanedSalary}
           />
         )}
 

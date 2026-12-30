@@ -12,6 +12,7 @@ import {
 import { allCountries } from '@/data/countries';
 import { Plus, Trash2, AlertTriangle, Video } from 'lucide-react';
 import { getFileUrl } from '@/lib/utils';
+import { areSalariesMatching, formatSalaryForDisplay } from '@/lib/cvHelpers';
 import FileUpload from '@/components/ui/FileUpload';
 import { useCvCountriesQuery } from '@/hooks/useQueryHooks';
 
@@ -35,6 +36,7 @@ interface PersonalInfoFormProps {
   isQuickRegImport?: boolean;
   quickRegistrationId?: string | null;
   quickRegistrationData?: any;
+  musanedSalary?: string | null;
 }
 
 const isStringMismatch = (val1?: string | null, val2?: string | null) => {
@@ -135,6 +137,7 @@ export default function PersonalInfoForm({
   videoUrl,
   onVideoUrlChange,
   quickRegistrationData,
+  musanedSalary,
 }: PersonalInfoFormProps) {
   const [isLinkMode, setIsLinkMode] = React.useState(false);
 
@@ -250,6 +253,13 @@ export default function PersonalInfoForm({
   const hasAnyExperience = (data.workExperience || []).some(
     (e: any) => e?.experienceStatus === 'Have experience' || (e?.country && String(e.country).trim() !== '' && String(e.country).trim() !== '-')
   );
+  const defaultSalary = hasAnyExperience ? '1200SR' : '1000SR';
+  const displayedSalary = data.salary ?? defaultSalary;
+  const isMusanedSalaryMismatch = Boolean(
+    musanedSalary &&
+    String(musanedSalary).trim() !== '' &&
+    !areSalariesMatching(displayedSalary, musanedSalary)
+  );
 
   return (
     <div className="space-y-10 animate-slide-in-right max-w-5xl mx-auto">
@@ -259,6 +269,21 @@ export default function PersonalInfoForm({
         <div className="flex items-center justify-between mb-6">
           <h3 className="text-xl font-bold text-text-primary">Personal Information</h3>
         </div>
+
+        {isMusanedSalaryMismatch && (
+          <div
+            role="alert"
+            className="mb-6 p-4 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-3 animate-fade-in"
+          >
+            <AlertTriangle size={18} className="shrink-0 text-amber-600 mt-0.5" />
+            <div className="text-sm text-amber-900">
+              <p className="font-bold">Musaned CV Salary Mismatch</p>
+              <p className="text-xs text-amber-800 mt-0.5">
+                The salary in Personal Info (<strong>{displayedSalary ? formatSalaryForDisplay(displayedSalary) : 'Empty'}</strong>) does not match the Musaned CV salary (<strong>{formatSalaryForDisplay(musanedSalary)}</strong>).
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Profile Photos & Video - Face, Full Body & Video */}
         <div className="flex flex-col sm:flex-row items-start gap-8 mb-8 flex-wrap">
@@ -465,7 +490,22 @@ export default function PersonalInfoForm({
           {/* Row 5 */}
           <Input label="Height (cm)" type="text" value={data.height || ''} onChange={e => onChange('height', e.target.value)} placeholder="e.g. 160" />
           <Input label="Weight (kg)" type="text" value={data.weight || ''} onChange={e => onChange('weight', e.target.value)} placeholder="e.g. 55" />
-          <Input label="Salary" type="text" value={data.salary || (hasAnyExperience ? '1200SR' : '1000SR')} onChange={e => onChange('salary', e.target.value)} placeholder={hasAnyExperience ? 'e.g. 1200SR' : 'e.g. 1000SR'} />
+          <div>
+            <Input
+              label="Salary"
+              type="text"
+              value={displayedSalary}
+              onChange={e => onChange('salary', e.target.value)}
+              placeholder={hasAnyExperience ? 'e.g. 1200SR' : 'e.g. 1000SR'}
+              className={isMusanedSalaryMismatch ? 'border-amber-400 bg-amber-50/30 focus:border-amber-500 focus:ring-amber-500/20' : undefined}
+            />
+            {isMusanedSalaryMismatch && (
+              <p className="text-xs font-semibold text-amber-600 dark:text-amber-400 mt-1 flex items-center gap-1.5 animate-fade-in">
+                <AlertTriangle size={13} className="shrink-0 text-amber-500" />
+                Does not match Musaned CV salary ({formatSalaryForDisplay(musanedSalary)}).
+              </p>
+            )}
+          </div>
 
           {/* Row 6 */}
           <div>

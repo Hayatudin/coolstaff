@@ -2,7 +2,7 @@ import React from 'react';
 import { Candidate } from '@/types';
 import MATemplate from './MATemplate';
 import CVVideoFooter from '../CVVideoFooter';
-import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
+import { resolveCandidateNationality, resolveCandidatePhotos, resolveCandidateSalary, resolveCandidateWorkExperience } from '@/lib/cvHelpers';
 
 // KU2 uses the exact same layout as ALM/MA, just with /KU2.png header
 // We import the shared ALMLayoutWithHeader from MATemplate pattern
@@ -72,11 +72,12 @@ function KU2Layout({ candidate, facePhoto, fullBodyPhoto }: CVTemplateProps) {
             <table className="w-full border-collapse border-[1.5px] border-black text-[13.5px] leading-tight">
               <thead><tr><th colSpan={3} className="border-[1.5px] border-black text-center text-[#0066cc] font-black text-[19px] py-1.5 uppercase">APPLICATION FOR EMPLOYMENT</th></tr></thead>
               <tbody>
-                <tr><td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold w-[25%]">Full Name</td><td className="border-[1.5px] border-black px-2 py-1.5 font-black text-center w-[50%] uppercase text-[15px]">{fullName}</td><td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold w-[25%]" dir="rtl">الاسم الكامل</td></tr>
-                <tr><td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Telephone</td><td className="border-[1.5px] border-black px-2 py-1.5 text-center font-bold">{candidate.personalInfo?.phone}</td><td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">رقم هاتف</td></tr>
-                <tr><td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Position</td><td className="border-[1.5px] border-black px-2 py-1.5 text-center uppercase font-black text-[14px]">{candidate.personalInfo?.job || 'HOUSE MAID'}</td><td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">موضع</td></tr>
-                <tr><td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Age</td><td className="border-[1.5px] border-black px-2 py-1.5 text-center font-bold">{age}</td><td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">عمر</td></tr>
-                <tr><td className="border-[1.5px] border-black px-2 py-1.5 text-[#0066cc] font-extrabold">Date of Expiry</td><td className="border-[1.5px] border-black px-2 py-1.5 text-center font-bold">{formatDate(candidate.passportData?.dateOfExpiry)}</td><td className="border-[1.5px] border-black px-2 py-1.5 text-right font-extrabold" dir="rtl">تاريخ الانتهاء</td></tr>
+                <tr><td className="border-[1.5px] border-black px-2 py-1 text-[#0066cc] font-extrabold w-[25%]">Full Name</td><td className="border-[1.5px] border-black px-2 py-1 font-black text-center w-[50%] uppercase text-[15px]">{fullName}</td><td className="border-[1.5px] border-black px-2 py-1 text-right font-extrabold w-[25%]" dir="rtl">الاسم الكامل</td></tr>
+                <tr><td className="border-[1.5px] border-black px-2 py-1 text-[#0066cc] font-extrabold">Telephone</td><td className="border-[1.5px] border-black px-2 py-1 text-center font-bold">{candidate.personalInfo?.phone}</td><td className="border-[1.5px] border-black px-2 py-1 text-right font-extrabold" dir="rtl">رقم هاتف</td></tr>
+                <tr><td className="border-[1.5px] border-black px-2 py-1 text-[#0066cc] font-extrabold">Position</td><td className="border-[1.5px] border-black px-2 py-1 text-center uppercase font-black text-[14px]">{candidate.personalInfo?.job || 'HOUSE MAID'}</td><td className="border-[1.5px] border-black px-2 py-1 text-right font-extrabold" dir="rtl">موضع</td></tr>
+                <tr><td className="border-[1.5px] border-black px-2 py-1 text-[#0066cc] font-extrabold">Salary</td><td className="border-[1.5px] border-black px-2 py-1 text-center uppercase font-black">{resolveCandidateSalary(candidate, 'SR')}</td><td className="border-[1.5px] border-black px-2 py-1 text-right font-extrabold" dir="rtl">الراتب</td></tr>
+                <tr><td className="border-[1.5px] border-black px-2 py-1 text-[#0066cc] font-extrabold">Age</td><td className="border-[1.5px] border-black px-2 py-1 text-center font-bold">{age}</td><td className="border-[1.5px] border-black px-2 py-1 text-right font-extrabold" dir="rtl">عمر</td></tr>
+                <tr><td className="border-[1.5px] border-black px-2 py-1 text-[#0066cc] font-extrabold">Date of Expiry</td><td className="border-[1.5px] border-black px-2 py-1 text-center font-bold">{formatDate(candidate.passportData?.dateOfExpiry)}</td><td className="border-[1.5px] border-black px-2 py-1 text-right font-extrabold" dir="rtl">تاريخ الانتهاء</td></tr>
               </tbody>
             </table>
           </div>
