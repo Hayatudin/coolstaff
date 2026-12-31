@@ -349,6 +349,7 @@ function parseSalaryInfo(value) {
  */
 function normalizeTemplateKey(templateId) {
     return String(templateId ?? '')
+        .trim()
         .replace(/^tmpl-/i, '')
         .trim()
         .toLowerCase();

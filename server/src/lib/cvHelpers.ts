@@ -369,6 +369,7 @@ export function parseSalaryInfo(value: unknown): ParsedSalaryInfo {
  */
 export function normalizeTemplateKey(templateId: unknown): string {
   return String(templateId ?? '')
+    .trim()
     .replace(/^tmpl-/i, '')
     .trim()
     .toLowerCase();
