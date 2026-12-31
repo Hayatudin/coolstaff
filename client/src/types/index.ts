@@ -89,7 +89,7 @@ export interface Candidate {
    latestCVTemplate?: string | null;
    agency?: string | null;
    deploymentCountry?: string | null;
-  generatedCVs?: ({ id: string; templateId: string; facePhotoUrl?: string; fullBodyPhotoUrl?: string; createdAt?: string } | string)[];
+  generatedCVs?: ({ id: string; templateId: string; facePhotoUrl?: string; fullBodyPhotoUrl?: string; createdAt?: string; templateAssignedAt?: string } | string)[];
   registeredBy?: string;
   hasInvoice?: boolean;
   isInvoiceDelivered?: boolean;

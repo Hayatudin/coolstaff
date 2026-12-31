@@ -9,7 +9,7 @@ import {
   FolderOpen, FileText, ChevronRight, ArrowLeft, Download,
   RefreshCw, Trash2, MoreVertical, LayoutTemplate, X, Check, AlertTriangle,
   FileDown, Image as ImageIcon, ChevronDown, PackageOpen, Flag, Eye, Search, Lock,
-  Loader2, Video, ArrowRightLeft, FileSpreadsheet, Globe, Plus, FolderInput
+  Loader2, Video, ArrowRightLeft, FileSpreadsheet, Globe, Plus, FolderInput, Clock
 } from 'lucide-react';
 import LeaderPickerList from '@/components/ui/LeaderPickerList';
 import * as XLSX from 'xlsx';
@@ -46,7 +46,11 @@ import UssusTemplate from '@/components/cv/templates/UssusTemplate';
 import VisionTemplate from '@/components/cv/templates/VisionTemplate';
 import { clearCandidatesCache } from '@/hooks/useCandidates';
 import { authClient } from '@/lib/auth-client';
-import { resolveCandidateNationality } from '@/lib/cvHelpers';
+import {
+  resolveCandidateNationality,
+  getTemplateAssignedDate,
+  getCvTemplateIntervalDays,
+} from '@/lib/cvHelpers';
 
 const TEMPLATES = [
   { id: 'ussus', name: 'USSUS', category: 'Minimal', color: 'bg-cyan-500', textColor: 'text-cyan-600', bgLight: 'bg-cyan-50', component: UssusTemplate },
@@ -104,6 +108,7 @@ const EXCEL_EXPORT_COLUMNS: ExcelColumnDef[] = [
   { id: 'medicalStatus', label: 'Medical Status', header: 'MEDICAL STATUS', defaultSelected: false, minWidth: 16 },
   { id: 'emergencyContact', label: 'Emergency Contact', header: 'EMERGENCY CONTACT', defaultSelected: false, minWidth: 24 },
   { id: 'registeredAt', label: 'Registered Date', header: 'REGISTERED DATE', defaultSelected: false, minWidth: 16 },
+  { id: 'templateDays', label: 'Date Interval (Days)', header: 'DAYS IN TEMPLATE', defaultSelected: false, minWidth: 18 },
 ];
 
 const DEFAULT_EXCEL_COLUMN_IDS = EXCEL_EXPORT_COLUMNS
@@ -543,6 +548,18 @@ function GeneratedCVsContent() {
   const [flagFilter, setFlagFilter] = useState<'all' | 'flagged' | 'unflagged'>('all');
   const [minAgeFilter, setMinAgeFilter] = useState<string>('');
   const [maxAgeFilter, setMaxAgeFilter] = useState<string>('');
+  const [minIntervalDaysFilter, setMinIntervalDaysFilter] = useState<string>('');
+
+  const clearFolderFilters = (includeSearch = false) => {
+    setReligionFilter('');
+    setExperienceFilter('');
+    setSelectedLanguages([]);
+    setFlagFilter('all');
+    setMinAgeFilter('');
+    setMaxAgeFilter('');
+    setMinIntervalDaysFilter('');
+    if (includeSearch) setSearchQuery('');
+  };
 
 const normalizeLanguageName = (lang: string): string => {
   if (!lang) return '';
@@ -890,8 +907,18 @@ const normalizeLanguageName = (lang: string): string => {
       }
       
       if (!res.ok) throw new Error('Failed');
+      const updatedCV = await res.json().catch(() => null);
+      const nextAssignedAt = updatedCV?.templateAssignedAt || new Date().toISOString();
       const newTemplateName = TEMPLATES.find(t => t.id === newTemplateId)?.name;
-      setCvs(prev => prev.map(c => c.id === changeTarget.id ? { ...c, templateId: newTemplateId, candidate: c.candidate ? { ...c.candidate, cvDownloaded: false } : c.candidate } : c));
+      setCvs(prev => prev.map(c => c.id === changeTarget.id ? {
+        ...c,
+        ...(updatedCV?.id ? { id: updatedCV.id } : {}),
+        ...(updatedCV?.createdAt ? { createdAt: updatedCV.createdAt } : {}),
+        templateAssignedAt: nextAssignedAt,
+        templateId: newTemplateId,
+        candidate: c.candidate ? { ...c.candidate, cvDownloaded: false } : c.candidate,
+      } : c));
+      invalidateQueries('generatedCVs');
       clearCandidatesCache();
       showToast(`Moved to "${newTemplateName}" folder`);
       setChangeTarget(null);
@@ -1098,10 +1125,20 @@ const normalizeLanguageName = (lang: string): string => {
         });
         if (res.ok) {
           successCount++;
-          setCvs(prev => prev.map(c => c.id === id ? { ...c, templateId: newTemplateId, candidate: c.candidate ? { ...c.candidate, cvDownloaded: false } : c.candidate } : c));
+          const updatedCV = await res.json().catch(() => null);
+          const nextAssignedAt = updatedCV?.templateAssignedAt || new Date().toISOString();
+          setCvs(prev => prev.map(c => c.id === id ? {
+            ...c,
+            ...(updatedCV?.id ? { id: updatedCV.id } : {}),
+            ...(updatedCV?.createdAt ? { createdAt: updatedCV.createdAt } : {}),
+            templateAssignedAt: nextAssignedAt,
+            templateId: newTemplateId,
+            candidate: c.candidate ? { ...c.candidate, cvDownloaded: false } : c.candidate,
+          } : c));
         }
       } catch { /* continue */ }
     }
+    invalidateQueries('generatedCVs');
     clearCandidatesCache();
     setSelectedCVIds(new Set());
     setActionLoading(false);
@@ -2021,10 +2058,28 @@ const normalizeLanguageName = (lang: string): string => {
       if (max !== null && age > max) return false;
     }
 
+    const parsedMinInterval =
+      minIntervalDaysFilter.trim() !== '' ? Number(minIntervalDaysFilter.trim()) : null;
+    if (parsedMinInterval !== null && Number.isFinite(parsedMinInterval) && parsedMinInterval >= 0) {
+      const daysInTemplate = getCvTemplateIntervalDays(cv);
+      if (daysInTemplate < parsedMinInterval) return false;
+    }
+
     if (searchQuery && !cvMatchesSearch(cv, searchQuery)) return false;
 
     return true;
   });
+
+  const hasActiveFolderFilters = Boolean(
+    religionFilter ||
+    experienceFilter ||
+    selectedLanguages.length > 0 ||
+    flagFilter !== 'all' ||
+    minAgeFilter ||
+    maxAgeFilter ||
+    minIntervalDaysFilter.trim() ||
+    searchQuery.trim()
+  );
 
   const allSelected = activeCVs.length > 0 && activeCVs.every(cv => selectedCVIds.has(cv.id));
 
@@ -2192,6 +2247,8 @@ const normalizeLanguageName = (lang: string): string => {
           .toUpperCase();
       case 'registeredAt':
         return cand.registeredAt ? String(cand.registeredAt).split('T')[0] : '';
+      case 'templateDays':
+        return getCvTemplateIntervalDays(cv);
       default:
         return '';
     }
@@ -2617,7 +2674,7 @@ const normalizeLanguageName = (lang: string): string => {
         {/* Breadcrumb + Actions Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
-            <button onClick={() => { setSelectedFolder(null); setReligionFilter(''); setExperienceFilter(''); setSelectedLanguages([]); setFlagFilter('all'); setSearchQuery(''); }} className="p-2 rounded-xl hover:bg-surface border border-border transition-colors text-text-secondary hover:text-text-primary cursor-pointer">
+            <button onClick={() => { setSelectedFolder(null); clearFolderFilters(true); }} className="p-2 rounded-xl hover:bg-surface border border-border transition-colors text-text-secondary hover:text-text-primary cursor-pointer">
               <ArrowLeft size={18} />
             </button>
             <div>
@@ -2627,10 +2684,7 @@ const normalizeLanguageName = (lang: string): string => {
                   onClick={() => {
                     setSelectedCountryId(null);
                     setSelectedFolder(null);
-                    setReligionFilter('');
-                    setExperienceFilter('');
-                    setSelectedLanguages([]);
-                    setFlagFilter('all');
+                    clearFolderFilters();
                   }}
                 >
                   Countries
@@ -2643,10 +2697,7 @@ const normalizeLanguageName = (lang: string): string => {
                       onClick={() => {
                         setSelectedCountryId(templateCountryMap[activeTemplate.id.toLowerCase()].countryId);
                         setSelectedFolder(null);
-                        setReligionFilter('');
-                        setExperienceFilter('');
-                        setSelectedLanguages([]);
-                        setFlagFilter('all');
+                        clearFolderFilters();
                       }}
                     >
                       {templateCountryMap[activeTemplate.id.toLowerCase()].countryName}
@@ -2994,10 +3045,32 @@ const normalizeLanguageName = (lang: string): string => {
               </div>
             </div>
 
+            {/* Date Interval Filter */}
+            <div
+              className="flex items-center gap-1.5"
+              title="Show CVs in this template for at least this many days (>=)"
+            >
+              <span className="text-xs font-semibold text-text-secondary whitespace-nowrap">
+                Date Interval (Days ≥):
+              </span>
+              <div className="flex items-center w-24 bg-surface border border-border rounded-xl px-2">
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  placeholder="Days"
+                  aria-label="Date interval minimum days"
+                  value={minIntervalDaysFilter}
+                  onChange={e => setMinIntervalDaysFilter(e.target.value)}
+                  className="w-full py-1 bg-transparent text-text-primary text-xs focus:outline-none text-center font-medium"
+                />
+              </div>
+            </div>
+
             {/* Clear Filters Button */}
-            {(religionFilter || experienceFilter || selectedLanguages.length > 0 || flagFilter !== 'all' || minAgeFilter || maxAgeFilter) && (
+            {(religionFilter || experienceFilter || selectedLanguages.length > 0 || flagFilter !== 'all' || minAgeFilter || maxAgeFilter || minIntervalDaysFilter.trim()) && (
               <button
-                onClick={() => { setReligionFilter(''); setExperienceFilter(''); setSelectedLanguages([]); setFlagFilter('all'); setMinAgeFilter(''); setMaxAgeFilter(''); }}
+                onClick={() => clearFolderFilters()}
                 className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-red-500 hover:bg-red-50 transition-colors flex items-center gap-1 border border-red-200 cursor-pointer"
               >
                 <X size={12} /> Clear
@@ -3011,10 +3084,10 @@ const normalizeLanguageName = (lang: string): string => {
             <div className="w-16 h-16 rounded-2xl bg-gray-50 border border-gray-100 flex items-center justify-center mb-4">
               <FileText size={28} className="text-gray-300" />
             </div>
-            <h3 className="text-base font-semibold text-text-primary mb-1">{religionFilter ? 'No matching candidates' : 'This folder is empty'}</h3>
-            <p className="text-sm text-text-tertiary mb-6 max-w-xs">{religionFilter ? `No ${religionFilter} candidates found in ${activeTemplate.name}.` : isBackupFolder ? 'No locked candidates\' CVs found.' : `No CVs generated with ${activeTemplate.name} yet.`}</p>
-            {religionFilter ? (
-              <Button onClick={() => setReligionFilter('')}>Clear Filter</Button>
+            <h3 className="text-base font-semibold text-text-primary mb-1">{hasActiveFolderFilters ? 'No matching candidates' : 'This folder is empty'}</h3>
+            <p className="text-sm text-text-tertiary mb-6 max-w-xs">{hasActiveFolderFilters ? `No matching candidates found in ${activeTemplate.name} for the selected filters.` : isBackupFolder ? 'No locked candidates\' CVs found.' : `No CVs generated with ${activeTemplate.name} yet.`}</p>
+            {hasActiveFolderFilters ? (
+              <Button onClick={() => clearFolderFilters(true)}>Clear Filters</Button>
             ) : isBackupFolder ? (
               <p className="text-xs text-text-tertiary">All candidate folders are operating normally.</p>
             ) : (
@@ -3226,6 +3299,26 @@ const normalizeLanguageName = (lang: string): string => {
                       <span className="font-extrabold text-slate-800">{cv.candidate.personalInfo?.city || '—'}</span>
                     </div>
                   </div>
+                  {(() => {
+                    const assignedDate = getTemplateAssignedDate(cv);
+                    const daysCount = getCvTemplateIntervalDays(cv);
+                    return (
+                      <div className="flex justify-between items-center gap-2 pt-1.5 mt-0.5 border-t border-pink-50">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <Clock size={12} className="text-[#e2315a] shrink-0" />
+                          <span className="text-slate-400 font-medium">Date Interval : </span>
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-[#e2315a] font-extrabold text-[11px]">
+                            Day {daysCount}
+                          </span>
+                        </div>
+                        {assignedDate && (
+                          <span className="text-[11px] font-medium text-slate-400 shrink-0">
+                            Since {assignedDate.toLocaleDateString()}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
                   {flagFilter === 'flagged' && (() => {
                     const targetDate = cv.candidate.flaggedAt ? new Date(cv.candidate.flaggedAt) : null;
                     let daysAgoText = '-';

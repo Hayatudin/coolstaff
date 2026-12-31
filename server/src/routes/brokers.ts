@@ -12,6 +12,8 @@ import {
 import { eq, inArray, count } from 'drizzle-orm';
 import { getSession } from '../lib/auth-helper';
 import { resolveBrokerForDeploymentCountry } from '../lib/leader-sync';
+import { normalizeTemplateKey } from '../lib/cvHelpers';
+import { ensureGeneratedCvTemplateAssignedAtColumn } from '../lib/db-healing';
 
 const router = Router();
 
@@ -553,17 +555,29 @@ router.post('/:id/change-template', async (req: Request, res: Response) => {
       return res.json({ success: true, updatedCount: 0, message: 'No candidates found under broker' });
     }
 
+    await ensureGeneratedCvTemplateAssignedAtColumn();
+    const now = new Date();
+    const cleanTargetTemplate = normalizeTemplateKey(templateId);
+
     let updatedCount = 0;
     for (const cand of brokerCandidates) {
       const existingCvs = await db.select().from(generatedCvTable).where(eq(generatedCvTable.candidateId, cand.id));
       if (existingCvs.length > 0) {
-        await db.update(generatedCvTable).set({ templateId }).where(eq(generatedCvTable.id, existingCvs[0].id));
+        const isTemplateChanged = normalizeTemplateKey(existingCvs[0].templateId) !== cleanTargetTemplate;
+        await db
+          .update(generatedCvTable)
+          .set({
+            templateId,
+            ...(isTemplateChanged ? { templateAssignedAt: now } : {}),
+          })
+          .where(eq(generatedCvTable.id, existingCvs[0].id));
       } else {
         await db.insert(generatedCvTable).values({
           candidateId: cand.id,
           templateId,
           facePhotoUrl: cand.facePhotoUrl,
           fullBodyPhotoUrl: cand.fullBodyPhotoUrl,
+          templateAssignedAt: now,
         });
       }
       updatedCount++;

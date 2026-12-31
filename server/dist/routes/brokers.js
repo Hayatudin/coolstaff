@@ -5,6 +5,8 @@ const db_1 = require("../db");
 const drizzle_orm_1 = require("drizzle-orm");
 const auth_helper_1 = require("../lib/auth-helper");
 const leader_sync_1 = require("../lib/leader-sync");
+const cvHelpers_1 = require("../lib/cvHelpers");
+const db_healing_1 = require("../lib/db-healing");
 const router = (0, express_1.Router)();
 // Helper: fetch isLocked values for all brokers via raw SQL
 async function getBrokerLockMap() {
@@ -474,11 +476,21 @@ router.post('/:id/change-template', async (req, res) => {
         if (brokerCandidates.length === 0) {
             return res.json({ success: true, updatedCount: 0, message: 'No candidates found under broker' });
         }
+        await (0, db_healing_1.ensureGeneratedCvTemplateAssignedAtColumn)();
+        const now = new Date();
+        const cleanTargetTemplate = (0, cvHelpers_1.normalizeTemplateKey)(templateId);
         let updatedCount = 0;
         for (const cand of brokerCandidates) {
             const existingCvs = await db_1.db.select().from(db_1.generatedCv).where((0, drizzle_orm_1.eq)(db_1.generatedCv.candidateId, cand.id));
             if (existingCvs.length > 0) {
-                await db_1.db.update(db_1.generatedCv).set({ templateId }).where((0, drizzle_orm_1.eq)(db_1.generatedCv.id, existingCvs[0].id));
+                const isTemplateChanged = (0, cvHelpers_1.normalizeTemplateKey)(existingCvs[0].templateId) !== cleanTargetTemplate;
+                await db_1.db
+                    .update(db_1.generatedCv)
+                    .set({
+                    templateId,
+                    ...(isTemplateChanged ? { templateAssignedAt: now } : {}),
+                })
+                    .where((0, drizzle_orm_1.eq)(db_1.generatedCv.id, existingCvs[0].id));
             }
             else {
                 await db_1.db.insert(db_1.generatedCv).values({
@@ -486,6 +498,7 @@ router.post('/:id/change-template', async (req, res) => {
                     templateId,
                     facePhotoUrl: cand.facePhotoUrl,
                     fullBodyPhotoUrl: cand.fullBodyPhotoUrl,
+                    templateAssignedAt: now,
                 });
             }
             updatedCount++;

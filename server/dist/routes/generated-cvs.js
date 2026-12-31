@@ -39,6 +39,7 @@ const db_1 = require("../db");
 const drizzle_orm_1 = require("drizzle-orm");
 const upload_1 = require("../lib/upload");
 const cvHelpers_1 = require("../lib/cvHelpers");
+const db_healing_1 = require("../lib/db-healing");
 const router = (0, express_1.Router)();
 const sanitizeListMedia = (val, maxLen = 50000) => {
     if (!val || typeof val !== 'string')
@@ -171,6 +172,7 @@ async function getBrokerLockMap() {
 // Shared builder for the Generated CVs list (used by GET /api/generated-cvs and the
 // agency Available Candidates endpoint so both always show the same candidates).
 async function buildGeneratedCvsList() {
+    await (0, db_healing_1.ensureGeneratedCvTemplateAssignedAtColumn)();
     const cvRowsList = await db_1.db.select().from(db_1.generatedCv);
     const candidateIds = cvRowsList.map(cv => cv.candidateId);
     const candidatesList = candidateIds.length > 0
@@ -231,6 +233,7 @@ async function buildGeneratedCvsList() {
         const candObj = candMap.get(cv.candidateId) || null;
         return {
             ...cv,
+            templateAssignedAt: cv.templateAssignedAt || cv.createdAt || new Date(),
             facePhotoUrl: cv.facePhotoUrl || candObj?.facePhotoUrl || candObj?.passportImageUrl || null,
             fullBodyPhotoUrl: cv.fullBodyPhotoUrl || candObj?.fullBodyPhotoUrl || null,
             candidate: candObj,
@@ -267,6 +270,7 @@ async function buildGeneratedCvsList() {
                     fullBodyPhotoUrl: fullBodyPhotoUrl,
                     createdAt: cand.registeredAt || new Date(),
                     updatedAt: cand.registeredAt || new Date(),
+                    templateAssignedAt: cand.registeredAt || new Date(),
                     candidate: mergedCand
                 });
             }
@@ -327,6 +331,7 @@ async function buildGeneratedCvsList() {
                     fullBodyPhotoUrl,
                     createdAt: cand.registeredAt || new Date(),
                     updatedAt: cand.registeredAt || new Date(),
+                    templateAssignedAt: cand.registeredAt || new Date(),
                     candidate: mergedCand
                 });
             }
@@ -394,11 +399,13 @@ router.post('/', async (req, res) => {
             return res.status(404).json({ error: 'Candidate not found' });
         }
         const candidate = cands[0];
+        await (0, db_healing_1.ensureGeneratedCvTemplateAssignedAtColumn)();
         const existingCvs = await db_1.db.select().from(db_1.generatedCv).where((0, drizzle_orm_1.eq)(db_1.generatedCv.candidateId, candidateId));
         const duplicateCV = existingCvs[0];
-        const deadline = new Date();
+        const now = new Date();
+        const deadline = new Date(now);
         deadline.setDate(deadline.getDate() + 30);
-        const cleanTemplateId = templateId.replace('tmpl-', '').toLowerCase();
+        const cleanTemplateId = (0, cvHelpers_1.normalizeTemplateKey)(templateId);
         // Safely attempt to upload photos — if they fail, fall back to existing URLs
         let faceUrl = null;
         let fullBodyUrl = null;
@@ -416,7 +423,14 @@ router.post('/', async (req, res) => {
         const hasPhotoChanged = Boolean((faceUrl && faceUrl !== (candidate.facePhotoUrl || '')) ||
             (fullBodyUrl && fullBodyUrl !== (candidate.fullBodyPhotoUrl || '')));
         if (duplicateCV) {
+            const isTemplateChanged = (0, cvHelpers_1.normalizeTemplateKey)(duplicateCV.templateId) !== cleanTemplateId;
             const cvUpdate = { templateId };
+            if (isTemplateChanged) {
+                cvUpdate.templateAssignedAt = now;
+            }
+            else if (!duplicateCV.templateAssignedAt) {
+                cvUpdate.templateAssignedAt = duplicateCV.createdAt || now;
+            }
             if (faceUrl)
                 cvUpdate.facePhotoUrl = faceUrl;
             if (fullBodyUrl)
@@ -447,7 +461,8 @@ router.post('/', async (req, res) => {
             candidateId,
             templateId,
             facePhotoUrl: faceUrl,
-            fullBodyPhotoUrl: fullBodyUrl
+            fullBodyPhotoUrl: fullBodyUrl,
+            templateAssignedAt: now,
         });
         const candUpdate = { cvDeadline: deadline, agency: cleanTemplateId };
         if (faceUrl)
@@ -481,6 +496,9 @@ router.patch('/:id', async (req, res) => {
         if (!templateId) {
             return res.status(400).json({ error: 'Missing templateId' });
         }
+        await (0, db_healing_1.ensureGeneratedCvTemplateAssignedAtColumn)();
+        const now = new Date();
+        const cleanTemplateId = (0, cvHelpers_1.normalizeTemplateKey)(templateId);
         if (id.startsWith('dummy-') || id.startsWith('d2-')) {
             const candidateId = id.replace(/^(dummy|d2)-/, '');
             const cands = await db_1.db.select().from(db_1.candidate).where((0, drizzle_orm_1.eq)(db_1.candidate.id, candidateId));
@@ -488,16 +506,34 @@ router.patch('/:id', async (req, res) => {
                 return res.status(404).json({ error: 'Candidate not found' });
             }
             const candidate = cands[0];
-            const deadline = new Date();
+            const deadline = new Date(now);
             deadline.setDate(deadline.getDate() + 30);
-            const cleanTemplateId = templateId.replace('tmpl-', '').toLowerCase();
+            const existingForCandidate = await db_1.db
+                .select()
+                .from(db_1.generatedCv)
+                .where((0, drizzle_orm_1.eq)(db_1.generatedCv.candidateId, candidateId));
+            if (existingForCandidate.length > 0) {
+                const target = existingForCandidate[0];
+                const isTemplateChanged = (0, cvHelpers_1.normalizeTemplateKey)(target.templateId) !== cleanTemplateId;
+                await db_1.db
+                    .update(db_1.generatedCv)
+                    .set({
+                    templateId,
+                    ...(isTemplateChanged ? { templateAssignedAt: now } : {}),
+                })
+                    .where((0, drizzle_orm_1.eq)(db_1.generatedCv.id, target.id));
+                await db_1.db.update(db_1.candidate).set({ cvDeadline: deadline, agency: cleanTemplateId }).where((0, drizzle_orm_1.eq)(db_1.candidate.id, candidateId));
+                const [updatedExisting] = await db_1.db.select().from(db_1.generatedCv).where((0, drizzle_orm_1.eq)(db_1.generatedCv.id, target.id));
+                return res.json(updatedExisting);
+            }
             const newCvId = (0, db_1.generateId)();
             await db_1.db.insert(db_1.generatedCv).values({
                 id: newCvId,
                 candidateId,
                 templateId,
                 facePhotoUrl: candidate.facePhotoUrl || candidate.passportImageUrl || null,
-                fullBodyPhotoUrl: candidate.fullBodyPhotoUrl || null
+                fullBodyPhotoUrl: candidate.fullBodyPhotoUrl || null,
+                templateAssignedAt: now,
             });
             await db_1.db.update(db_1.candidate).set({ cvDeadline: deadline, agency: cleanTemplateId }).where((0, drizzle_orm_1.eq)(db_1.candidate.id, candidateId));
             const [newCV] = await db_1.db.select().from(db_1.generatedCv).where((0, drizzle_orm_1.eq)(db_1.generatedCv.id, newCvId));
@@ -512,8 +548,14 @@ router.patch('/:id', async (req, res) => {
         if (duplicateCVs.length > 0) {
             return res.json(duplicateCVs[0]);
         }
-        const cleanTemplateId = templateId.replace('tmpl-', '').toLowerCase();
-        await db_1.db.update(db_1.generatedCv).set({ templateId }).where((0, drizzle_orm_1.eq)(db_1.generatedCv.id, id));
+        const isTemplateChanged = (0, cvHelpers_1.normalizeTemplateKey)(existingCV.templateId) !== cleanTemplateId;
+        await db_1.db
+            .update(db_1.generatedCv)
+            .set({
+            templateId,
+            ...(isTemplateChanged ? { templateAssignedAt: now } : {}),
+        })
+            .where((0, drizzle_orm_1.eq)(db_1.generatedCv.id, id));
         await db_1.pool.query('UPDATE `Candidate` SET `cvDownloaded` = 0, `agency` = ? WHERE `id` = ?', [cleanTemplateId, existingCV.candidateId]);
         const [updatedCV] = await db_1.db.select().from(db_1.generatedCv).where((0, drizzle_orm_1.eq)(db_1.generatedCv.id, id));
         res.json(updatedCV);

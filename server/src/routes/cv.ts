@@ -9,6 +9,7 @@ import {
 } from '../db';
 import { desc, eq, inArray } from 'drizzle-orm';
 import { resolveCandidateNationality, resolveCandidateSalary, resolveCandidateWorkExperience } from '../lib/cvHelpers';
+import { ensureGeneratedCvTemplateAssignedAtColumn } from '../lib/db-healing';
 import fs from 'fs';
 import path from 'path';
 import PizZip from 'pizzip';
@@ -974,6 +975,8 @@ router.post('/bulk-generate', async (req: Request, res: Response) => {
 
         await db.update(candidateTable).set({ cvDownloaded: true }).where(inArray(candidateTable.id, candidateIds));
 
+        await ensureGeneratedCvTemplateAssignedAtColumn();
+        const now = new Date();
         for (const candidate of candidates) {
           try {
             const cvs = await db.select().from(generatedCvTable).where(eq(generatedCvTable.candidateId, candidate.id));
@@ -982,7 +985,8 @@ router.post('/bulk-generate', async (req: Request, res: Response) => {
                 candidateId: candidate.id,
                 templateId: 'alm',
                 facePhotoUrl: candidate.facePhotoUrl || '',
-                fullBodyPhotoUrl: candidate.fullBodyPhotoUrl || ''
+                fullBodyPhotoUrl: candidate.fullBodyPhotoUrl || '',
+                templateAssignedAt: now,
               });
             }
           } catch (dbErr) {

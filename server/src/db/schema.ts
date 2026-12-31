@@ -154,6 +154,7 @@ export const generatedCv = mysqlTable('GeneratedCV', {
   fullBodyPhotoUrl: text('fullBodyPhotoUrl'),
   createdAt: datetime('createdAt').notNull().default(sql`CURRENT_TIMESTAMP`),
   updatedAt: datetime('updatedAt').notNull().default(sql`CURRENT_TIMESTAMP`),
+  templateAssignedAt: datetime('templateAssignedAt').notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => ({
   templateIdIdx: index('templateId_idx').on(table.templateId),
   candidateIdIdx: index('candidateId_idx').on(table.candidateId),

@@ -24,6 +24,7 @@ import {
   resolveBrokerForDeploymentCountry,
 } from '../lib/leader-sync';
 import { resolveCandidateSalary } from '../lib/cvHelpers';
+import { ensureGeneratedCvTemplateAssignedAtColumn } from '../lib/db-healing';
 
 const router = Router();
 
@@ -864,10 +865,12 @@ router.post('/', async (req: Request, res: Response) => {
     // Ensure candidate has initial GeneratedCV record under their selected office/template
     if (finalTemplateId) {
       try {
+        await ensureGeneratedCvTemplateAssignedAtColumn();
         const cvId = 'cv' + generateId().slice(0, 23);
+        const now = new Date();
         await pool.query(
-          'INSERT INTO GeneratedCV (id, candidateId, templateId, facePhotoUrl, fullBodyPhotoUrl, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, NOW(3), NOW(3))',
-          [cvId, candidateId, finalTemplateId, facePhotoUrl || null, fullBodyPhotoUrl || null]
+          'INSERT INTO GeneratedCV (id, candidateId, templateId, facePhotoUrl, fullBodyPhotoUrl, createdAt, updatedAt, templateAssignedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          [cvId, candidateId, finalTemplateId, facePhotoUrl || null, fullBodyPhotoUrl || null, now, now, now]
         );
       } catch (cvErr) {
         console.warn('[AUTO-CV] Failed to create initial GeneratedCV:', cvErr);
@@ -1522,6 +1525,8 @@ router.patch('/bulk-cv-downloaded', async (req: Request, res: Response) => {
       .where(inArray(candidateTable.id, candidateIds));
 
     if (cvDownloaded) {
+      await ensureGeneratedCvTemplateAssignedAtColumn();
+      const now = new Date();
       for (const id of candidateIds) {
         try {
           const existingCVs = await db.select().from(generatedCvTable).where(eq(generatedCvTable.candidateId, id));
@@ -1533,7 +1538,8 @@ router.patch('/bulk-cv-downloaded', async (req: Request, res: Response) => {
                 candidateId: id,
                 templateId: resolvedTemplateId,
                 facePhotoUrl: cands[0].facePhotoUrl || '',
-                fullBodyPhotoUrl: cands[0].fullBodyPhotoUrl || ''
+                fullBodyPhotoUrl: cands[0].fullBodyPhotoUrl || '',
+                templateAssignedAt: now,
               });
             }
           }
@@ -1785,6 +1791,7 @@ router.patch('/:id', async (req: Request, res: Response) => {
     }
 
     if (cvDownloadedVal === true) {
+      await ensureGeneratedCvTemplateAssignedAtColumn();
       const existingCVs = await db.select().from(generatedCvTable).where(eq(generatedCvTable.candidateId, id));
       if (existingCVs.length === 0) {
         const [cands]: any = await pool.query('SELECT facePhotoUrl, fullBodyPhotoUrl, agency FROM Candidate WHERE id = ? LIMIT 1', [id]);
@@ -1794,7 +1801,8 @@ router.patch('/:id', async (req: Request, res: Response) => {
             candidateId: id,
             templateId: resolvedTemplateId,
             facePhotoUrl: cands[0].facePhotoUrl || '',
-            fullBodyPhotoUrl: cands[0].fullBodyPhotoUrl || ''
+            fullBodyPhotoUrl: cands[0].fullBodyPhotoUrl || '',
+            templateAssignedAt: new Date(),
           });
         }
       }

@@ -9,7 +9,8 @@ import {
 } from '../db';
 import { eq, inArray, and, ne } from 'drizzle-orm';
 import { uploadToLocal } from '../lib/upload';
-import { resolveCandidateSalary } from '../lib/cvHelpers';
+import { resolveCandidateSalary, normalizeTemplateKey } from '../lib/cvHelpers';
+import { ensureGeneratedCvTemplateAssignedAtColumn } from '../lib/db-healing';
 
 const router = Router();
 
@@ -136,6 +137,7 @@ async function getBrokerLockMap(): Promise<Record<string, boolean>> {
 // Shared builder for the Generated CVs list (used by GET /api/generated-cvs and the
 // agency Available Candidates endpoint so both always show the same candidates).
 export async function buildGeneratedCvsList(): Promise<any[]> {
+    await ensureGeneratedCvTemplateAssignedAtColumn();
     const cvRowsList = await db.select().from(generatedCvTable);
     const candidateIds = cvRowsList.map(cv => cv.candidateId);
 
@@ -205,6 +207,7 @@ export async function buildGeneratedCvsList(): Promise<any[]> {
       const candObj = candMap.get(cv.candidateId) || null;
       return {
         ...cv,
+        templateAssignedAt: cv.templateAssignedAt || cv.createdAt || new Date(),
         facePhotoUrl: cv.facePhotoUrl || candObj?.facePhotoUrl || candObj?.passportImageUrl || null,
         fullBodyPhotoUrl: cv.fullBodyPhotoUrl || candObj?.fullBodyPhotoUrl || null,
         candidate: candObj,
@@ -243,6 +246,7 @@ export async function buildGeneratedCvsList(): Promise<any[]> {
             fullBodyPhotoUrl: fullBodyPhotoUrl,
             createdAt: cand.registeredAt || new Date(),
             updatedAt: cand.registeredAt || new Date(),
+            templateAssignedAt: cand.registeredAt || new Date(),
             candidate: mergedCand
           } as any);
         }
@@ -318,6 +322,7 @@ export async function buildGeneratedCvsList(): Promise<any[]> {
             fullBodyPhotoUrl,
             createdAt: cand.registeredAt || new Date(),
             updatedAt: cand.registeredAt || new Date(),
+            templateAssignedAt: cand.registeredAt || new Date(),
             candidate: mergedCand
           } as any);
         }
@@ -397,12 +402,14 @@ router.post('/', async (req: Request, res: Response) => {
     }
     const candidate = cands[0];
 
+    await ensureGeneratedCvTemplateAssignedAtColumn();
     const existingCvs = await db.select().from(generatedCvTable).where(eq(generatedCvTable.candidateId, candidateId));
     const duplicateCV = existingCvs[0];
 
-    const deadline = new Date();
+    const now = new Date();
+    const deadline = new Date(now);
     deadline.setDate(deadline.getDate() + 30);
-    const cleanTemplateId = templateId.replace('tmpl-', '').toLowerCase();
+    const cleanTemplateId = normalizeTemplateKey(templateId);
 
     // Safely attempt to upload photos — if they fail, fall back to existing URLs
     let faceUrl: string | null = null;
@@ -424,7 +431,13 @@ router.post('/', async (req: Request, res: Response) => {
     );
 
     if (duplicateCV) {
+      const isTemplateChanged = normalizeTemplateKey(duplicateCV.templateId) !== cleanTemplateId;
       const cvUpdate: any = { templateId };
+      if (isTemplateChanged) {
+        cvUpdate.templateAssignedAt = now;
+      } else if (!duplicateCV.templateAssignedAt) {
+        cvUpdate.templateAssignedAt = duplicateCV.createdAt || now;
+      }
       if (faceUrl) cvUpdate.facePhotoUrl = faceUrl;
       if (fullBodyUrl) cvUpdate.fullBodyPhotoUrl = fullBodyUrl;
       await db.update(generatedCvTable).set(cvUpdate).where(eq(generatedCvTable.id, duplicateCV.id));
@@ -454,7 +467,8 @@ router.post('/', async (req: Request, res: Response) => {
       candidateId,
       templateId,
       facePhotoUrl: faceUrl,
-      fullBodyPhotoUrl: fullBodyUrl
+      fullBodyPhotoUrl: fullBodyUrl,
+      templateAssignedAt: now,
     });
 
     const candUpdate: any = { cvDeadline: deadline, agency: cleanTemplateId };
@@ -490,6 +504,10 @@ router.patch('/:id', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Missing templateId' });
     }
     
+    await ensureGeneratedCvTemplateAssignedAtColumn();
+    const now = new Date();
+    const cleanTemplateId = normalizeTemplateKey(templateId);
+
     if (id.startsWith('dummy-') || id.startsWith('d2-')) {
       const candidateId = id.replace(/^(dummy|d2)-/, '');
       const cands = await db.select().from(candidateTable).where(eq(candidateTable.id, candidateId));
@@ -498,9 +516,28 @@ router.patch('/:id', async (req: Request, res: Response) => {
       }
       const candidate = cands[0];
 
-      const deadline = new Date();
+      const deadline = new Date(now);
       deadline.setDate(deadline.getDate() + 30);
-      const cleanTemplateId = templateId.replace('tmpl-', '').toLowerCase();
+
+      const existingForCandidate = await db
+        .select()
+        .from(generatedCvTable)
+        .where(eq(generatedCvTable.candidateId, candidateId));
+
+      if (existingForCandidate.length > 0) {
+        const target = existingForCandidate[0];
+        const isTemplateChanged = normalizeTemplateKey(target.templateId) !== cleanTemplateId;
+        await db
+          .update(generatedCvTable)
+          .set({
+            templateId,
+            ...(isTemplateChanged ? { templateAssignedAt: now } : {}),
+          })
+          .where(eq(generatedCvTable.id, target.id));
+        await db.update(candidateTable).set({ cvDeadline: deadline, agency: cleanTemplateId }).where(eq(candidateTable.id, candidateId));
+        const [updatedExisting] = await db.select().from(generatedCvTable).where(eq(generatedCvTable.id, target.id));
+        return res.json(updatedExisting);
+      }
 
       const newCvId = generateId();
       await db.insert(generatedCvTable).values({
@@ -508,7 +545,8 @@ router.patch('/:id', async (req: Request, res: Response) => {
         candidateId,
         templateId,
         facePhotoUrl: candidate.facePhotoUrl || candidate.passportImageUrl || null,
-        fullBodyPhotoUrl: candidate.fullBodyPhotoUrl || null
+        fullBodyPhotoUrl: candidate.fullBodyPhotoUrl || null,
+        templateAssignedAt: now,
       });
 
       await db.update(candidateTable).set({ cvDeadline: deadline, agency: cleanTemplateId }).where(eq(candidateTable.id, candidateId));
@@ -535,8 +573,14 @@ router.patch('/:id', async (req: Request, res: Response) => {
       return res.json(duplicateCVs[0]);
     }
 
-    const cleanTemplateId = templateId.replace('tmpl-', '').toLowerCase();
-    await db.update(generatedCvTable).set({ templateId }).where(eq(generatedCvTable.id, id));
+    const isTemplateChanged = normalizeTemplateKey(existingCV.templateId) !== cleanTemplateId;
+    await db
+      .update(generatedCvTable)
+      .set({
+        templateId,
+        ...(isTemplateChanged ? { templateAssignedAt: now } : {}),
+      })
+      .where(eq(generatedCvTable.id, id));
     await pool.query('UPDATE `Candidate` SET `cvDownloaded` = 0, `agency` = ? WHERE `id` = ?', [cleanTemplateId, existingCV.candidateId]);
 
     const [updatedCV] = await db.select().from(generatedCvTable).where(eq(generatedCvTable.id, id));

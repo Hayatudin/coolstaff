@@ -362,3 +362,14 @@ export function parseSalaryInfo(value: unknown): ParsedSalaryInfo {
 
   return { amount, currency, rawCurrency };
 }
+
+/**
+ * Normalizes a CV template identifier (stripping any 'tmpl-' prefix and lowercasing)
+ * so template comparisons consistently detect actual template switches.
+ */
+export function normalizeTemplateKey(templateId: unknown): string {
+  return String(templateId ?? '')
+    .replace(/^tmpl-/i, '')
+    .trim()
+    .toLowerCase();
+}

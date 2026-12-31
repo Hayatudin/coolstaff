@@ -7,6 +7,7 @@ const express_1 = require("express");
 const db_1 = require("../db");
 const drizzle_orm_1 = require("drizzle-orm");
 const cvHelpers_1 = require("../lib/cvHelpers");
+const db_healing_1 = require("../lib/db-healing");
 const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
 const pizzip_1 = __importDefault(require("pizzip"));
@@ -924,6 +925,8 @@ router.post('/bulk-generate', async (req, res) => {
                 bulkJobs[jobId].zipBuffer = zipBuf;
                 bulkJobs[jobId].status = 'completed';
                 await db_1.db.update(db_1.candidate).set({ cvDownloaded: true }).where((0, drizzle_orm_1.inArray)(db_1.candidate.id, candidateIds));
+                await (0, db_healing_1.ensureGeneratedCvTemplateAssignedAtColumn)();
+                const now = new Date();
                 for (const candidate of candidates) {
                     try {
                         const cvs = await db_1.db.select().from(db_1.generatedCv).where((0, drizzle_orm_1.eq)(db_1.generatedCv.candidateId, candidate.id));
@@ -932,7 +935,8 @@ router.post('/bulk-generate', async (req, res) => {
                                 candidateId: candidate.id,
                                 templateId: 'alm',
                                 facePhotoUrl: candidate.facePhotoUrl || '',
-                                fullBodyPhotoUrl: candidate.fullBodyPhotoUrl || ''
+                                fullBodyPhotoUrl: candidate.fullBodyPhotoUrl || '',
+                                templateAssignedAt: now,
                             });
                         }
                     }

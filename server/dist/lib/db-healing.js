@@ -33,9 +33,41 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.ensureGeneratedCvTemplateAssignedAtColumn = ensureGeneratedCvTemplateAssignedAtColumn;
 exports.ensureDatabaseSchema = ensureDatabaseSchema;
 const db_1 = require("../db");
 const drizzle_orm_1 = require("drizzle-orm");
+let templateAssignedAtReadyPromise = null;
+/**
+ * Lazily ensures GeneratedCV.templateAssignedAt exists and backfills legacy rows
+ * from their createdAt timestamp so existing CVs preserve their day count.
+ */
+function ensureGeneratedCvTemplateAssignedAtColumn() {
+    if (!templateAssignedAtReadyPromise) {
+        templateAssignedAtReadyPromise = (async () => {
+            try {
+                await db_1.pool.query('ALTER TABLE `GeneratedCV` ADD COLUMN `templateAssignedAt` DATETIME(3) NULL');
+                console.log(`✅ Successfully added column 'templateAssignedAt' to GeneratedCV table.`);
+            }
+            catch (e) {
+                const msg = String(e?.message || e);
+                if (!msg.includes('Duplicate column') && !msg.includes('already exists')) {
+                    throw e;
+                }
+            }
+            await db_1.pool
+                .query('UPDATE `GeneratedCV` SET `templateAssignedAt` = COALESCE(`createdAt`, NOW(3)) WHERE `templateAssignedAt` IS NULL')
+                .catch(() => { });
+            await db_1.pool
+                .query('ALTER TABLE `GeneratedCV` MODIFY COLUMN `templateAssignedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)')
+                .catch(() => { });
+        })().catch((err) => {
+            templateAssignedAtReadyPromise = null;
+            throw err;
+        });
+    }
+    return templateAssignedAtReadyPromise;
+}
 async function ensureDatabaseSchema() {
     console.log('🔧 Starting database self-healing schema checks...');
     const executeRaw = async (query, params = []) => {
@@ -424,12 +456,14 @@ async function ensureDatabaseSchema() {
         \`fullBodyPhotoUrl\` TEXT NULL,
         \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
         \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        \`templateAssignedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
         PRIMARY KEY (\`id\`),
         INDEX \`GeneratedCV_templateId_idx\` (\`templateId\`),
         INDEX \`GeneratedCV_candidateId_idx\` (\`candidateId\`),
         FOREIGN KEY (\`candidateId\`) REFERENCES \`Candidate\`(\`id\`) ON DELETE CASCADE ON UPDATE CASCADE
       ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
     `);
+        await ensureGeneratedCvTemplateAssignedAtColumn();
         console.log(`✅ Verified/Created 'GeneratedCV' table.`);
     }
     catch (e) {

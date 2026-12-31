@@ -7,6 +7,7 @@ exports.isCandidateExperienced = isCandidateExperienced;
 exports.resolveCandidateSalary = resolveCandidateSalary;
 exports.normalizeSalaryDigits = normalizeSalaryDigits;
 exports.parseSalaryInfo = parseSalaryInfo;
+exports.normalizeTemplateKey = normalizeTemplateKey;
 exports.COUNTRY_TO_DEMONYM_MAP = {
     'ETHIOPIA': 'ETHIOPIAN',
     'ETHIOPIAN': 'ETHIOPIAN',
@@ -341,4 +342,14 @@ function parseSalaryInfo(value) {
         return { amount: null, currency, rawCurrency };
     }
     return { amount, currency, rawCurrency };
+}
+/**
+ * Normalizes a CV template identifier (stripping any 'tmpl-' prefix and lowercasing)
+ * so template comparisons consistently detect actual template switches.
+ */
+function normalizeTemplateKey(templateId) {
+    return String(templateId ?? '')
+        .replace(/^tmpl-/i, '')
+        .trim()
+        .toLowerCase();
 }

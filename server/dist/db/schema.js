@@ -142,6 +142,7 @@ exports.generatedCv = (0, mysql_core_1.mysqlTable)('GeneratedCV', {
     fullBodyPhotoUrl: (0, mysql_core_1.text)('fullBodyPhotoUrl'),
     createdAt: (0, mysql_core_1.datetime)('createdAt').notNull().default((0, drizzle_orm_1.sql) `CURRENT_TIMESTAMP`),
     updatedAt: (0, mysql_core_1.datetime)('updatedAt').notNull().default((0, drizzle_orm_1.sql) `CURRENT_TIMESTAMP`),
+    templateAssignedAt: (0, mysql_core_1.datetime)('templateAssignedAt').notNull().default((0, drizzle_orm_1.sql) `CURRENT_TIMESTAMP`),
 }, (table) => ({
     templateIdIdx: (0, mysql_core_1.index)('templateId_idx').on(table.templateId),
     candidateIdIdx: (0, mysql_core_1.index)('candidateId_idx').on(table.candidateId),

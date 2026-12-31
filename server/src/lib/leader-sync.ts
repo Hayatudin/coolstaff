@@ -535,10 +535,13 @@ export async function checkAndMoveCandidateToDaera2(candidateId: string): Promis
       }
 
       if (!existingCvs || existingCvs.length === 0) {
+        const { ensureGeneratedCvTemplateAssignedAtColumn } = await import('./db-healing');
+        await ensureGeneratedCvTemplateAssignedAtColumn();
         const newCvId = 'cv' + generateId().slice(0, 23);
+        const now = new Date();
         await pool.query(
-          'INSERT INTO GeneratedCV (id, candidateId, templateId, facePhotoUrl, fullBodyPhotoUrl, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, NOW(3), NOW(3))',
-          [newCvId, candidateId, targetAgency, cand.facePhotoUrl || null, cand.fullBodyPhotoUrl || null]
+          'INSERT INTO GeneratedCV (id, candidateId, templateId, facePhotoUrl, fullBodyPhotoUrl, createdAt, updatedAt, templateAssignedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          [newCvId, candidateId, targetAgency, cand.facePhotoUrl || null, cand.fullBodyPhotoUrl || null, now, now, now]
         );
         console.log(`[LEADER-SYNC] Created GeneratedCV for candidate ${candidateId} under template "${targetAgency}"`);
       } else {

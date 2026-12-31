@@ -408,3 +408,49 @@ export function formatSalaryForDisplay(value: unknown): string {
   }
   return String(value ?? '').trim();
 }
+
+/**
+ * Resolves the date a CV was placed into its current template,
+ * falling back to its initial creation date when legacy records lack templateAssignedAt.
+ */
+export function getTemplateAssignedDate(cv: any): Date | null {
+  const raw = cv?.templateAssignedAt || cv?.createdAt || null;
+  if (!raw) return null;
+  const parsed = raw instanceof Date ? raw : new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+/**
+ * Computes whole calendar days elapsed since the CV was placed into its current template.
+ * Day 0 is the assignment day, incrementing by 1 each subsequent day (Day 1, Day 2, ...).
+ */
+export function calculateTemplateIntervalDays(
+  assignedAt: string | Date | null | undefined,
+  referenceDate: Date = new Date()
+): number {
+  if (!assignedAt) return 0;
+  const assigned = assignedAt instanceof Date ? assignedAt : new Date(assignedAt);
+  if (Number.isNaN(assigned.getTime())) return 0;
+
+  const refUtc = Date.UTC(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate()
+  );
+  const assignedUtc = Date.UTC(
+    assigned.getFullYear(),
+    assigned.getMonth(),
+    assigned.getDate()
+  );
+
+  const diffDays = Math.floor((refUtc - assignedUtc) / (1000 * 60 * 60 * 24));
+  return diffDays > 0 ? diffDays : 0;
+}
+
+/**
+ * Returns the elapsed days in template for a generated CV record.
+ */
+export function getCvTemplateIntervalDays(cv: any, referenceDate: Date = new Date()): number {
+  const assignedDate = getTemplateAssignedDate(cv);
+  return calculateTemplateIntervalDays(assignedDate, referenceDate);
+}
