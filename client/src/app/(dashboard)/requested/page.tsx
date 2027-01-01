@@ -51,6 +51,26 @@ const TEMPLATES = [
   { id: 'vision', name: 'Vision Layout' },
 ];
 
+const TEMPLATE_NAME_BY_ID: Record<string, string> = Object.fromEntries(
+  TEMPLATES.map(t => [t.id, t.name])
+);
+
+const getCandidateAgencyTemplateId = (c: Candidate): string => {
+  const firstCv = c.generatedCVs?.[0];
+  const fromGeneratedCvs = typeof firstCv === 'string' ? firstCv : firstCv?.templateId;
+  const raw = (c.latestCVTemplate || fromGeneratedCvs || '')
+    .replace(/^tmpl-/i, '')
+    .trim()
+    .toLowerCase();
+  if (raw) return raw;
+
+  const rawAgency = (c.agency || '').replace(/^tmpl-/i, '').trim().toLowerCase();
+  if (rawAgency && !['daera', 'coolstaff', 'boss'].includes(rawAgency)) {
+    return rawAgency;
+  }
+  return '';
+};
+
 export default function RequestedPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -59,6 +79,7 @@ export default function RequestedPage() {
   const deploymentCountries = cvCountriesData?.countries || [];
   const [searchQuery, setSearchQuery] = useState('');
   const [countryFilter, setCountryFilter] = useState('');
+  const [agencyFilter, setAgencyFilter] = useState('');
   const [dateFilter, setDateFilter] = useState<string>('all');
   const [activeTab, setActiveTab] = useState<'Available' | 'Arrived'>('Available');
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
@@ -128,6 +149,24 @@ export default function RequestedPage() {
     defaults.forEach(d => langSet.add(d));
 
     return Array.from(langSet).sort().map(l => ({ value: l, label: l }));
+  }, [allCandidates]);
+
+  const agencyOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const items: { value: string; label: string }[] = [{ value: '', label: 'All Agencies' }];
+    for (const t of TEMPLATES) {
+      seen.add(t.id);
+      items.push({ value: t.id, label: t.name });
+    }
+    for (const c of allCandidates) {
+      if (!c.visaSelected && !c.isRequested) continue;
+      const tmplId = getCandidateAgencyTemplateId(c);
+      if (tmplId && !seen.has(tmplId)) {
+        seen.add(tmplId);
+        items.push({ value: tmplId, label: tmplId.toUpperCase() });
+      }
+    }
+    return items;
   }, [allCandidates]);
 
   const handleSetAgency = async (candidateId: string, templateId: string) => {
@@ -585,13 +624,16 @@ export default function RequestedPage() {
       deploymentCountries
     );
 
-    return matchesSearch && matchesTab && matchesDate && matchesReligion && matchesAge && matchesExperience && matchesLanguage && matchesCountry;
+    const candidateAgencyTemplate = getCandidateAgencyTemplateId(c);
+    const matchesAgency = !agencyFilter || candidateAgencyTemplate === agencyFilter.toLowerCase();
+
+    return matchesSearch && matchesTab && matchesDate && matchesReligion && matchesAge && matchesExperience && matchesLanguage && matchesCountry && matchesAgency;
   });
 
   useEffect(() => {
     setCurrentPage(1);
     setSelectedIds([]);
-  }, [searchQuery, dateFilter, activeTab, religionFilter, minAgeFilter, maxAgeFilter, experienceFilter, selectedLanguages, countryFilter]);
+  }, [searchQuery, dateFilter, activeTab, religionFilter, minAgeFilter, maxAgeFilter, experienceFilter, selectedLanguages, countryFilter, agencyFilter]);
 
   const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE);
   const paginated = filtered.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE);
@@ -666,7 +708,7 @@ export default function RequestedPage() {
         })}
       </div>
 
-      <div className="flex flex-col gap-4 bg-white/60 backdrop-blur-md p-4 rounded-3xl border border-white/20 shadow-sm">
+      <div className="relative z-20 flex flex-col gap-4 bg-white/60 backdrop-blur-md p-4 rounded-3xl border border-white/20 shadow-sm">
         <div className="flex flex-col md:flex-row md:items-center gap-4">
           <div className="flex-1">
             <Input placeholder="Search by name or passport..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
@@ -760,12 +802,24 @@ export default function RequestedPage() {
             />
           </div>
 
+          {/* Agency (CV Template) Filter */}
+          <div className="w-full md:w-48">
+            <Select
+              placeholder="All Agencies"
+              value={agencyFilter}
+              onChange={setAgencyFilter}
+              searchable={true}
+              options={agencyOptions}
+            />
+          </div>
+
           {/* Clear Filters Button */}
-          {(religionFilter || countryFilter || minAgeFilter || maxAgeFilter || experienceFilter || selectedLanguages.length > 0 || dateFilter !== 'all' || searchQuery) && (
+          {(religionFilter || countryFilter || agencyFilter || minAgeFilter || maxAgeFilter || experienceFilter || selectedLanguages.length > 0 || dateFilter !== 'all' || searchQuery) && (
             <button
               onClick={() => {
                 setReligionFilter('');
                 setCountryFilter('');
+                setAgencyFilter('');
                 setMinAgeFilter('');
                 setMaxAgeFilter('');
                 setExperienceFilter('');
@@ -895,9 +949,17 @@ export default function RequestedPage() {
 
                       {/* CV Agency */}
                       <td className="px-6 py-4 whitespace-nowrap">
-                        <span className="inline-flex items-center px-2.5 py-1 text-xs font-bold rounded-xl bg-cyan-50 text-cyan-700 border border-cyan-100 uppercase">
-                          {c.latestCVTemplate ? (TEMPLATES.find(t => t.id === c.latestCVTemplate?.replace('tmpl-', '').toLowerCase())?.name || c.latestCVTemplate?.replace('tmpl-', '').toUpperCase()) : '—'}
-                        </span>
+                        {(() => {
+                          const tmplId = getCandidateAgencyTemplateId(c);
+                          const tmplLabel = tmplId
+                            ? (TEMPLATE_NAME_BY_ID[tmplId] || tmplId.toUpperCase())
+                            : '';
+                          return (
+                            <span className="inline-flex items-center px-2.5 py-1 text-xs font-bold rounded-xl bg-cyan-50 text-cyan-700 border border-cyan-100 uppercase">
+                              {tmplLabel || '—'}
+                            </span>
+                          );
+                        })()}
                       </td>
 
                       {/* Selected Date (Days Ago) */}
@@ -1026,7 +1088,13 @@ export default function RequestedPage() {
                   );
                 })
               ) : (
-                <tr><td colSpan={10} className="px-6 py-12 text-center text-text-tertiary text-sm">No Visa Selected candidates. Mark candidates as &quot;Visa Selected&quot; from the Candidates page.</td></tr>
+                <tr>
+                  <td colSpan={10} className="px-6 py-12 text-center text-text-tertiary text-sm">
+                    {candidates.length > 0
+                      ? 'No candidates match the selected filters.'
+                      : 'No Visa Selected candidates. Mark candidates as "Visa Selected" from the Candidates page.'}
+                  </td>
+                </tr>
               )}
             </tbody>
           </table>
