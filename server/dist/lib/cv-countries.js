@@ -12,7 +12,6 @@ exports.DEFAULT_DEPLOYMENT_COUNTRIES = [
 ];
 exports.DEFAULT_TEMPLATE_COUNTRIES = {
     'ussus': 'saudi-arabia',
-    'al-shablan': 'saudi-arabia',
     'al-shablan-2': 'saudi-arabia',
     'alm': 'saudi-arabia',
     'almala': 'saudi-arabia',

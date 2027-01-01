@@ -264,10 +264,9 @@ export default function DashboardPage() {
 
     const templates = [
       { id: 'ussus', name: 'USSUS', color: '#06b6d4' },
-      { id: 'al-shablan', name: 'AL-Shablan', color: '#eab308' },
       { id: 'al-shablan-2', name: 'AL-Shablan 2', color: '#7c3aed' },
       { id: 'alm', name: 'ALMERSAH', color: '#3b82f6' },
-      { id: 'almala', name: 'ALMALA', color: '#14b8a6' },
+      { id: 'almala', name: 'ALMADAR', color: '#14b8a6' },
       { id: 'arous', name: 'AROUS', color: '#b45309' },
       { id: 'darbasel', name: 'Darbasel', color: '#ca8a04' },
       { id: 'dubai-daera', name: 'Dubai Daera', color: '#9333ea' },

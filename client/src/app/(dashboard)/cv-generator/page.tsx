@@ -19,19 +19,17 @@ import KU2Template from '@/components/cv/templates/KU2Template';
 import MATemplate from '@/components/cv/templates/MATemplate';
 import RATemplate from '@/components/cv/templates/RATemplate';
 import RSTemplate from '@/components/cv/templates/RSTemplate';
-import AlShablanTemplate from '@/components/cv/templates/AlShablanTemplate';
 import AlShablan2Template from '@/components/cv/templates/AlShablan2Template';
 import UssusTemplate from '@/components/cv/templates/UssusTemplate';
 import VisionTemplate from '@/components/cv/templates/VisionTemplate';
-import { generateAlShablanNativeDocx, generateUssusNativeDocx } from '@/lib/docxGenerators';
+import { generateUssusNativeDocx } from '@/lib/docxGenerators';
 import Button from '@/components/ui/Button';
 
 const TEMPLATES: any[] = [
   { id: 'ussus', name: 'USSUS', category: 'minimal', description: 'USSUS template layout', thumbnail: '/Ussus.png' },
-  { id: 'al-shablan', name: 'AL-Shablan', category: 'elegant', description: 'AL-Shablan template layout', thumbnail: '/Al-shablan.png' },
   { id: 'al-shablan-2', name: 'AL-Shablan 2', category: 'classic', description: 'AL-Shablan second CV layout', thumbnail: '/Alshablan-2.jpeg' },
   { id: 'alm', name: 'ALMERSAH', category: 'classic', description: 'Standard ALMERSAH CV layout', thumbnail: '/Almersah-header.png' },
-  { id: 'almala', name: 'ALMALA', category: 'classic', description: 'Standard ALMALA CV layout', thumbnail: '/AlmalaNew.jpeg' },
+  { id: 'almala', name: 'ALMADAR', category: 'classic', description: 'Standard ALMADAR CV layout', thumbnail: '/AlmalaNew.jpeg' },
   { id: 'arous', name: 'AROUS', category: 'classic', description: 'Standard AROUS CV layout', thumbnail: '/AROUS-Header.jpg' },
   { id: 'darbasel', name: 'Darbasel', category: 'classic', description: 'Standard Dar Basel CV layout', thumbnail: '/Derbasil-Background.png' },
   { id: 'dubai-daera', name: 'Dubai Daera', category: 'classic', description: 'Dubai Daera CV layout', thumbnail: '/DubaiDaera.jpeg' },
@@ -75,7 +73,7 @@ function CVGeneratorContent() {
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(urlCandidateId);
   const [directCandidate, setDirectCandidate] = useState<Candidate | null>(null);
   const [isDirectLoading, setIsDirectLoading] = useState(false);
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('al-shablan');
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('ussus');
   const userPickedTemplateRef = useRef(false);
   const syncedCandidateTemplateRef = useRef<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -229,7 +227,7 @@ function CVGeneratorContent() {
       }
     } else if (syncedCandidateTemplateRef.current === null && poolToCheck.length > 0) {
       syncedCandidateTemplateRef.current = `${selectedCandidateId}:default`;
-      const fallback = poolToCheck.find((t) => t.id === 'al-shablan') || poolToCheck[0];
+      const fallback = poolToCheck[0];
       if (fallback) setSelectedTemplateId(fallback.id);
     }
   }, [selectedCandidateId, generatedCvs, selectedCandidate?.latestCVTemplate, visibleTemplates]);
@@ -867,7 +865,6 @@ function CVGeneratorContent() {
                       ) : (
                         <>
                           {selectedTemplateId === 'ussus' && <UssusTemplate candidate={candidateWithFullUrls as any} facePhoto={facePhotoB64} fullBodyPhoto={fullBodyPhotoB64} />}
-                          {selectedTemplateId === 'al-shablan' && <AlShablanTemplate candidate={candidateWithFullUrls as any} facePhoto={facePhotoB64} fullBodyPhoto={fullBodyPhotoB64} />}
                           {selectedTemplateId === 'al-shablan-2' && <AlShablan2Template candidate={candidateWithFullUrls as any} facePhoto={facePhotoB64} fullBodyPhoto={fullBodyPhotoB64} />}
                           {selectedTemplateId === 'alm' && <ALMTemplate candidate={candidateWithFullUrls as any} facePhoto={facePhotoB64} fullBodyPhoto={fullBodyPhotoB64} />}
                           {selectedTemplateId === 'almala' && <AlmalaTemplate candidate={candidateWithFullUrls as any} facePhoto={facePhotoB64} fullBodyPhoto={fullBodyPhotoB64} />}

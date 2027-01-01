@@ -52,7 +52,7 @@ function inferAgencyFromEmail(email) {
         return 'ku2';
     if (e.includes('kafaat') || e.includes('ka7'))
         return 'ka7';
-    if (e.includes('almala'))
+    if (e.includes('almala') || e.includes('almadar'))
         return 'almala';
     if (e.includes('almersah') || e.includes('alaalam') || e.includes('alm'))
         return 'alm';
@@ -60,8 +60,6 @@ function inferAgencyFromEmail(email) {
         return 'ra';
     if (e.includes('shablan-2') || e.includes('shablan2'))
         return 'al-shablan-2';
-    if (e.includes('shablan'))
-        return 'al-shablan';
     if (e.includes('vision'))
         return 'vision';
     if (e.includes('ma'))

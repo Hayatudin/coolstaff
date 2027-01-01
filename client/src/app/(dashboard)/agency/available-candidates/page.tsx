@@ -44,17 +44,15 @@ import KU2Template from '@/components/cv/templates/KU2Template';
 import MATemplate from '@/components/cv/templates/MATemplate';
 import RATemplate from '@/components/cv/templates/RATemplate';
 import RSTemplate from '@/components/cv/templates/RSTemplate';
-import AlShablanTemplate from '@/components/cv/templates/AlShablanTemplate';
 import AlShablan2Template from '@/components/cv/templates/AlShablan2Template';
 import UssusTemplate from '@/components/cv/templates/UssusTemplate';
 import VisionTemplate from '@/components/cv/templates/VisionTemplate';
 
 const TEMPLATES = [
   { id: 'ussus', name: 'USSUS', component: UssusTemplate },
-  { id: 'al-shablan', name: 'AL-Shablan', component: AlShablanTemplate },
   { id: 'al-shablan-2', name: 'AL-Shablan 2', component: AlShablan2Template },
   { id: 'alm', name: 'ALMERSAH', component: ALMTemplate },
-  { id: 'almala', name: 'ALMALA', component: AlmalaTemplate },
+  { id: 'almala', name: 'ALMADAR', component: AlmalaTemplate },
   { id: 'arous', name: 'AROUS', component: ArousTemplate },
   { id: 'darbasel', name: 'Darbasel', component: DarbaselTemplate },
   { id: 'dubai-daera', name: 'Dubai Daera', component: DubaiDaeraTemplate },
@@ -69,10 +67,9 @@ const TEMPLATES = [
 
 const AGENCY_MAP: Record<string, string> = {
   'ussus': 'USSUS',
-  'al-shablan': 'AL-Shablan',
   'al-shablan-2': 'AL-Shablan 2',
   'alm': 'ALMERSAH',
-  'almala': 'ALMALA',
+  'almala': 'ALMADAR',
   'arous': 'AROUS',
   'darbasel': 'Darbasel',
   'dubai-daera': 'Dubai Daera',

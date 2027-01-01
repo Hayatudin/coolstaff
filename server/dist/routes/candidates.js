@@ -10,7 +10,7 @@ const leader_sync_1 = require("../lib/leader-sync");
 const cvHelpers_1 = require("../lib/cvHelpers");
 const db_healing_1 = require("../lib/db-healing");
 const router = (0, express_1.Router)();
-const VALID_AGENCY_TEMPLATES = ['ussus', 'al-shablan', 'al-shablan-2', 'alm', 'almala', 'arous', 'darbasel', 'dubai-daera', 'kuwait-daera', 'ka7', 'ku2', 'ma', 'ra', 'rs', 'vision'];
+const VALID_AGENCY_TEMPLATES = ['ussus', 'al-shablan-2', 'alm', 'almala', 'arous', 'darbasel', 'dubai-daera', 'kuwait-daera', 'ka7', 'ku2', 'ma', 'ra', 'rs', 'vision'];
 const normalizeTemplateId = (val) => {
     if (typeof val !== 'string')
         return null;

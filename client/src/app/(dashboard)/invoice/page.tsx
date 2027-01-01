@@ -12,10 +12,9 @@ import { useInvoicesQuery, useInvalidateQueries } from '@/hooks/useQueryHooks';
 const TEMPLATES: Record<string, { name: string; fullName: string }> = {
   'all': { name: 'ALL', fullName: '' },
   'ussus': { name: 'USSUS', fullName: 'USSUS ALENJAZ RECRUITMENT COMPANY' },
-  'al-shablan': { name: 'AL-Shablan', fullName: 'AL-SHABLAN RECRUITMENT COMPANY' },
   'al-shablan-2': { name: 'AL-Shablan 2', fullName: 'AL-SHABLAN RECRUITMENT COMPANY' },
   'alm': { name: 'ALMERSAH', fullName: 'ALMERSAH RECRUITMENT AGENCY' },
-  'almala': { name: 'ALMALA', fullName: 'ALMALA RECRUITMENT COMPANY' },
+  'almala': { name: 'ALMADAR', fullName: 'ALMADAR RECRUITMENT COMPANY' },
   'arous': { name: 'AROUS', fullName: 'AROUS ALSHAMAL RECRUITMENT COMPANY' },
   'darbasel': { name: 'Darbasel', fullName: 'DAR BASEL RECRUITMENT COMPANY' },
   'dubai-daera': { name: 'Dubai Daera', fullName: 'DUBAI DAERA RECRUITMENT COMPANY' },

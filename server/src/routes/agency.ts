@@ -57,11 +57,10 @@ function inferAgencyFromEmail(email: string): string | null {
   if (e.includes('kuwait-daera') || e.includes('kuwaitdaera') || e.includes('kuwait-daira') || e.includes('kuwaitdaira') || e.includes('kuwait')) return 'kuwait-daera';
   if (e.includes('khuzam') || e.includes('ku2')) return 'ku2';
   if (e.includes('kafaat') || e.includes('ka7')) return 'ka7';
-  if (e.includes('almala')) return 'almala';
+  if (e.includes('almala') || e.includes('almadar')) return 'almala';
   if (e.includes('almersah') || e.includes('alaalam') || e.includes('alm')) return 'alm';
   if (e.includes('rayaat') || e.includes('ra')) return 'ra';
   if (e.includes('shablan-2') || e.includes('shablan2')) return 'al-shablan-2';
-  if (e.includes('shablan')) return 'al-shablan';
   if (e.includes('vision')) return 'vision';
   if (e.includes('ma')) return 'ma';
   if (/(^|[^a-z])rs([^a-z]|$)/i.test(e) || e.includes('rsagency') || e.includes('rsmega')) return 'rs';

@@ -182,16 +182,14 @@ const TEMPLATE_MAP = {
     'tmpl-ma': 'CV MA.docx',
     'tmpl-ra': 'CV RA.docx',
     'tmpl-rs': 'CV Almala.docx',
-    'tmpl-al-shablan': 'CV Al-shablan.docx',
     'tmpl-al-shablan-2': 'CV Almala.docx',
     'tmpl-ussus': 'CV Ussus.docx',
 };
 const TEMPLATE_NAMES = {
     'ussus': 'USSUS',
-    'al-shablan': 'ALShablan',
     'al-shablan-2': 'ALShablan_2',
     'alm': 'ALMERSAH',
-    'almala': 'ALMALA',
+    'almala': 'ALMADAR',
     'arous': 'AROUS',
     'darbasel': 'DARBASEL',
     'dubai-daera': 'DUBAI_DAERA',
@@ -337,10 +335,6 @@ router.post('/generate', async (req, res) => {
                             maxWidth = 220;
                             maxHeight = 270;
                         }
-                        else if (templateId === 'tmpl-al-shablan') {
-                            maxWidth = 150;
-                            maxHeight = 165;
-                        }
                         else {
                             maxWidth = 150;
                             maxHeight = 180;
@@ -350,10 +344,6 @@ router.post('/generate', async (req, res) => {
                         if (templateId === 'tmpl-ussus') {
                             maxWidth = 250;
                             maxHeight = 500;
-                        }
-                        else if (templateId === 'tmpl-al-shablan') {
-                            maxWidth = 240;
-                            maxHeight = 600;
                         }
                         else {
                             maxWidth = 320;
@@ -790,10 +780,6 @@ router.post('/bulk-generate', async (req, res) => {
                                                 maxWidth = 220;
                                                 maxHeight = 270;
                                             }
-                                            else if (templateId === 'tmpl-al-shablan') {
-                                                maxWidth = 150;
-                                                maxHeight = 165;
-                                            }
                                             else {
                                                 maxWidth = 150;
                                                 maxHeight = 180;
@@ -803,10 +789,6 @@ router.post('/bulk-generate', async (req, res) => {
                                             if (templateId === 'tmpl-ussus') {
                                                 maxWidth = 250;
                                                 maxHeight = 500;
-                                            }
-                                            else if (templateId === 'tmpl-al-shablan') {
-                                                maxWidth = 240;
-                                                maxHeight = 600;
                                             }
                                             else {
                                                 maxWidth = 320;

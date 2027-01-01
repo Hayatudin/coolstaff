@@ -159,12 +159,11 @@ export default function SettingsPage() {
 
   const templates = [
     { id: 'alm', name: 'ALM Template' },
-    { id: 'almala', name: 'ALMALA Template' },
+    { id: 'almala', name: 'ALMADAR Template' },
     { id: 'arous', name: 'AROUS Template' },
     { id: 'darbasel', name: 'Darbasel Template' },
     { id: 'dubai-daera', name: 'Dubai Daera Template' },
     { id: 'kuwait-daera', name: 'Kuwait Daera Template' },
-    { id: 'alshablan', name: 'Al Shablan Template' },
     { id: 'alshablan2', name: 'Al Shablan 2 Template' },
     { id: 'ka7', name: 'KA-7 Template' },
     { id: 'ku2', name: 'KU-2 Template' },

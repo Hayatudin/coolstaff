@@ -28,7 +28,7 @@ import { ensureGeneratedCvTemplateAssignedAtColumn } from '../lib/db-healing';
 
 const router = Router();
 
-const VALID_AGENCY_TEMPLATES = ['ussus', 'al-shablan', 'al-shablan-2', 'alm', 'almala', 'arous', 'darbasel', 'dubai-daera', 'kuwait-daera', 'ka7', 'ku2', 'ma', 'ra', 'rs', 'vision'] as const;
+const VALID_AGENCY_TEMPLATES = ['ussus', 'al-shablan-2', 'alm', 'almala', 'arous', 'darbasel', 'dubai-daera', 'kuwait-daera', 'ka7', 'ku2', 'ma', 'ra', 'rs', 'vision'] as const;
 
 const normalizeTemplateId = (val: unknown): string | null => {
   if (typeof val !== 'string') return null;
